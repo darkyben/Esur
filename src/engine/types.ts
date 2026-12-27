@@ -15,6 +15,8 @@ export interface MapDef {
 export interface Settings {
   mode: GameMode; fog: FogMode; mapId: string;
   attack: number; defense: number; baseIncome: number; startArmies: number;
+  /** Une armée doit rester sur chaque territoire. Faux : on peut tout envoyer et laisser un territoire à 0. */
+  guard: boolean;
   /** Ordre de passage : tiré au sort à chaque tour, ou cycle ABCD puis DCBA. Les deux existent dans war.app. */
   order: 'aleatoire' | 'cyclique';
   /** Fragments nécessaires pour une carte Renfort ; un fragment par tour avec au moins une conquête. */

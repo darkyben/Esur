@@ -1,4 +1,4 @@
-import { FACTIONS, MAPS, UNKNOWN, fight, type Card, type CardType, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import { FACTIONS, MAPS, UNKNOWN, fight, guardOf, type Card, type CardType, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
 import { MapView, type Arrow } from './mapview';
 import type { Session } from './session';
@@ -11,12 +11,14 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
   eclaireur: { name: 'Éclaireur', desc: 'Révèle toute la carte au prochain tour.', pick: [] },
   rempart: { name: 'Rempart', desc: 'Un de tes territoires défend à 1,0 au lieu de 0,7 pendant ce tour.', pick: ['Choisis le territoire à protéger'] },
 };
+type Mode = 'explorer' | 'renforts' | 'ordres';
+const MODES: [Mode, string, string][] = [['explorer', 'Explorer', 'eclaireur'], ['renforts', 'Renforts', 'renfort'], ['ordres', 'Ordres', 'next']];
 type Tab = 'ordres' | 'zones' | 'cartes' | 'journal';
 interface Draft extends Orders { hold: number[] }
 
 export class GameScreen {
   root: HTMLElement; view!: MapView;
-  private phase: 'renforts' | 'ordres' = 'renforts';
+  private phase: Mode = 'renforts'; private links = new Set<number>();
   private draft: Draft = { cards: [], deploy: [], moves: [], hold: [] };
   private sel: number | null = null; private edit: Move | null = null; private region: number | null = null;
   private picking: { card: Card; got: number[] } | null = null;
@@ -30,7 +32,8 @@ export class GameScreen {
       h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.dock);
     document.documentElement.dataset.theme = p.theme;
     document.body.replaceChildren(this.root);
-    this.view = new MapView(stage, this.map, p.theme);
+    this.view = new MapView(stage, this.map, p.theme); this.view.showHills = p.settings.mode === 'collines';
+    if (location.hash === '#test') (window as any).esur = this;
     this.view.onTap = (t) => this.tap(t); this.view.onRegion = (r) => { if (this.mode === 'plan' && !this.picking) this.showRegion(r === this.region ? null : r); };
     ses.onChange = () => this.sync();
     document.addEventListener('keydown', this.key);
@@ -47,7 +50,7 @@ export class GameScreen {
   private rn(r: number) { const d = this.map.regions[r]; return this.p.theme === 'spatial' ? d.sci : d.name; }
   private who(p: number) { return p < 0 ? 'Neutre' : p === this.p.me ? 'Toi' : this.p.seats[p].name; }
 
-  destroy() { this.rp.abort++; clearInterval(this.clock); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  destroy() { this.rp.abort++; this.view.destroy(); clearInterval(this.clock); document.removeEventListener('keydown', this.key); this.ses.close(); }
   private leave = () => { this.destroy(); this.exit(); };
 
   // ---------- Synchronisation avec la partie ----------
@@ -55,10 +58,9 @@ export class GameScreen {
     if (this.p.status === 'lobby' || !this.p.view) return;
     const key = this.p.code + ':' + this.v.turn + ':' + this.p.status;
     if (key !== this.turnKey) {
-      this.rp.abort++; this.turnKey = key; this.sel = this.edit = this.region = this.picking = null; this.phase = 'renforts';
+      this.rp.abort++; this.turnKey = key; this.sel = this.edit = this.region = this.picking = null; this.phase = 'renforts'; this.links.clear();
       const saved = store.get<{ key: string; d: Draft } | null>('draft:' + this.p.code, null);
       this.draft = this.p.orders ? { ...structuredClone(this.p.orders), hold: [] } : saved?.key === key ? saved.d : { cards: [], deploy: [], moves: [], hold: [] };
-      if (this.draft.moves.length) this.phase = 'ordres';
       const seen = store.get('seen:' + this.p.code, 0);
       if (this.p.replay && this.p.replay.turn > seen) {
         if (this.ses.local && !first) this.replay();
@@ -75,7 +77,7 @@ export class GameScreen {
   private save() { store.set('draft:' + this.p.code, { key: this.turnKey, d: this.draft }); }
   private mine() { return this.v.owner.flatMap((o, t) => (o === this.p.me ? [t] : [])); }
   /** Cadre mes territoires et leurs voisins. */
-  private home(animate = true) { this.measure(); const m = this.mine(); this.view.fit(animate, m.length ? m : undefined, 0.62); }
+  private home(animate = true) { this.measure(); const m = this.mine(); this.view.fit(animate, m.length ? m : undefined, 17); }
   private measure() {
     const d = this.dock.getBoundingClientRect(), H = this.hud.getBoundingClientRect();
     this.view.pad = this.wide ? { top: H.height + 10, bottom: d.height + 34, left: 10, right: 340 } : { top: H.height + 6, bottom: d.height + 14, left: 0, right: 0 };
@@ -96,23 +98,24 @@ export class GameScreen {
   private enemy(t: number) { const a = this.v.armies[t]; if (a === null) return null; return this.draft.cards.some((c) => c.target === t && this.typeOf(c.id) === 'bombe') ? Math.floor(a / 2) : a; }
   private typeOf(id: number) { return this.v.cards.find((k) => k.id === id)?.type; }
   private defRate(t: number) { const o = this.v.owner[t]; return o >= 0 ? FACTIONS[this.v.players[o].faction].defense ?? this.p.settings.defense : this.p.settings.defense; }
-  private forecast(m: Move) { const d = this.enemy(m.to); return d === null ? null : { d, ...fight(m.n, d, this.p.settings.attack, this.defRate(m.to)) }; }
+  private forecast(m: Move) { const d = this.enemy(m.to); return d === null ? null : { d, ...fight(m.n, d, this.p.settings.attack, this.defRate(m.to), this.p.settings.guard) }; }
   /** Armées pouvant recevoir un ordre depuis t (conquête prévue comprise pour la Horde). */
   private movable(t: number): number {
-    if (this.v.owner[t] === this.p.me) return this.strength(t) - 1;
+    if (this.v.owner[t] === this.p.me) return this.strength(t) - this.guard;
     if (!FACTIONS[this.v.players[this.p.me].faction].twice) return 0;
     const m = this.draft.moves.find((x) => x.to === t && this.v.owner[x.from] === this.p.me); if (!m) return 0;
-    const f = this.forecast(m); return f?.captured ? m.n - f.lostA - 1 : 0;
+    const f = this.forecast(m); return f?.captured ? m.n - f.lostA - this.guard : 0;
   }
+  private get guard() { return guardOf(this.p); }
   private avail(t: number) { return this.movable(t) - this.draft.moves.filter((m) => m.from === t).reduce((a, m) => a + m.n, 0); }
-  private todo(): number[] { return this.mine().filter((t) => this.movable(t) > 0 && !this.draft.hold.includes(t) && !this.draft.moves.some((m) => m.from === t)); }
+  private todo(): number[] { return this.mine().filter((t) => this.movable(t) > 0 && !this.draft.hold.includes(t) && !this.draft.moves.some((m) => m.from === t && m.n > 0)); }
   /** Après un changement de renforts, aucun ordre ne doit dépasser les armées disponibles. */
   private trim() {
     for (const t of new Set(this.draft.moves.map((m) => m.from))) {
       let over = -this.avail(t);
       for (const m of this.draft.moves.filter((x) => x.from === t).reverse()) { const c = Math.min(over, m.n); if (c > 0) { m.n -= c; over -= c; } }
     }
-    this.draft.moves = this.draft.moves.filter((m) => m.n > 0);
+    this.draft.moves = this.draft.moves.filter((m) => m.n > 0 || m === this.edit); // à 0, l'ordre s'efface dès qu'on passe à autre chose
     if (this.edit && !this.draft.moves.includes(this.edit)) this.edit = null;
   }
 
@@ -123,26 +126,28 @@ export class GameScreen {
     if (this.tab && !this.wide) { this.tab = null; }
     this.region = null;
     if (this.picking) return this.pick(t);
-    if (this.locked || t === null) { this.sel = t; this.edit = null; return this.draw(); }
-    const mine = this.v.owner[t] === this.p.me;
+    if (this.phase === 'explorer') { if (t === null) this.links.clear(); else if (!this.links.delete(t)) this.links.add(t); this.sel = t !== null && this.links.has(t) ? t : [...this.links].at(-1) ?? null; this.edit = null; return this.draw(); }
+    if (this.locked || t === null) { this.select(t); return this.draw(); }
     if (this.phase === 'renforts') {
-      if (mine) { if (this.left() > 0) this.setDeploy(t, this.added(t) + 1); this.sel = t; } else this.sel = t;
-      return this.changed();
+      if (this.v.owner[t] === this.p.me) { if (this.left() > 0) this.setDeploy(t, this.added(t) + 1); else if (this.sel === t) toast('Tous les renforts sont placés'); }
+      this.select(t); return this.changed();
     }
     // Ordres : source → cible
-    if (this.sel !== null && this.sel !== t && this.movable(this.sel) > 0 && this.map.territories[this.sel].adj.includes(t)) {
-      const old = this.draft.moves.find((m) => m.from === this.sel && m.to === t);
-      if (old) { this.edit = old; return this.draw(); }
-      const n = this.avail(this.sel);
-      if (n > 0) return this.order({ from: this.sel, to: t, n });
-      const big = this.draft.moves.filter((m) => m.from === this.sel).sort((a, b) => b.n - a.n)[0];
-      if (big && big.n > 1) { const half = big.n >> 1; big.n -= half; toast('Armées partagées entre les deux ordres'); return this.order({ from: this.sel, to: t, n: half }); }
+    const from = this.sel;
+    if (from !== null && from !== t && this.movable(from) > 0 && this.map.territories[from].adj.includes(t)) {
+      const old = this.draft.moves.find((m) => m.from === from && m.to === t);
+      if (old) { this.edit = old; this.trim(); return this.draw(); }
+      const n = this.avail(from);
+      if (n > 0) return this.order({ from, to: t, n });
+      const big = this.draft.moves.filter((m) => m.from === from).sort((x, y) => y.n - x.n)[0];
+      if (big && big.n > 1) { const half = big.n >> 1; big.n -= half; toast('Armées partagées entre les deux ordres'); return this.order({ from, to: t, n: half }); }
     }
-    this.edit = null; this.sel = t;
-    if (this.movable(t) > 0) { const m = this.draft.moves.filter((x) => x.from === t); if (m.length === 1) this.edit = m[0]; }
-    this.draw();
+    this.select(t === from ? null : t); this.draw();
   }
-  private order(m: Move) { this.draft.moves.push(m); this.draft.hold = this.draft.hold.filter((t) => t !== m.from); this.edit = m; this.changed(); }
+  private select(t: number | null) { this.sel = t; this.edit = null; this.trim(); }
+  /** Les trois modes se changent à tout moment ; la sélection et les ordres déjà donnés sont gardés. */
+  private setMode(m: Mode) { this.phase = m; this.edit = null; this.region = null; this.tab = null; this.picking = null; this.links.clear(); if (m === 'explorer' && this.sel !== null) this.links.add(this.sel); this.trim(); this.draw(); }
+  private order(m: Move) { this.draft.moves.push(m); this.draft.hold = this.draft.hold.filter((t) => t !== m.from); this.edit = m; this.trim(); this.changed(); }
   private setDeploy(t: number, n: number) {
     const cur = this.added(t); n = Math.max(0, Math.min(n, cur + this.left()));
     this.draft.deploy = this.draft.deploy.filter((d) => d.t !== t); if (n) this.draft.deploy.push({ t, n });
@@ -154,9 +159,9 @@ export class GameScreen {
     // La plus proche de la sélection actuelle, pour ne pas faire sauter la carte dans tous les sens.
     const T = this.map.territories, o = this.sel !== null ? T[this.sel] : T[l[0]], rest = l.filter((t) => t !== this.sel);
     const t = rest.sort((a, b) => Math.hypot(T[a].x - o.x, T[a].y - o.y) - Math.hypot(T[b].x - o.x, T[b].y - o.y))[0] ?? l[0];
-    this.sel = t; this.edit = null; this.region = null; this.tab = null; this.draw(); this.measure(); this.view.center(t);
+    this.select(t); this.region = null; this.tab = null; this.draw(); this.measure(); this.view.center(t);
   };
-  private holdHere = () => { if (this.sel === null) return; this.draft.hold.push(this.sel); this.save(); if (this.todo().length) this.next(); else { this.sel = null; this.draw(); } };
+  private holdHere = () => { if (this.sel === null) return; this.draft.hold.push(this.sel); this.save(); if (this.todo().length) this.next(); else { this.select(null); this.draw(); } };
   private showRegion(r: number | null) { this.region = r; this.sel = null; this.edit = null; if (r !== null) { if (!this.wide) this.tab = null; this.draw(); this.measure(); this.view.fit(true, this.map.regions[r].members); } else this.draw(); }
   private startCard(c: Card) {
     if (!CARDS[c.type].pick.length) { this.draft.cards.push({ id: c.id }); toast(CARDS[c.type].name + ' jouée'); if (c.type === 'renfort') { this.phase = 'renforts'; } this.tab = null; return this.changed(); }
@@ -180,19 +185,19 @@ export class GameScreen {
     const k = e.key.toLowerCase();
     if (k === 'escape') { this.picking = null; this.sel = this.edit = this.region = null; this.tab = null; this.draw(); }
     else if (this.locked) return;
+    else if (k === '1' || k === '2' || k === '3') this.setMode(MODES[+k - 1][0]);
     else if (k === 'n' || (k === ' ' && !(e.target as HTMLElement).closest('button'))) { e.preventDefault(); this.next(); }
     else if (k === 'r' && this.phase === 'ordres' && this.sel !== null) this.holdHere();
-    else if (k === 'delete' && this.edit) this.dropMove(this.edit);
+    else if ((k === 'delete' || k === '0') && this.edit) { this.edit.n = 0; this.trimChains(); this.changed(); }
   };
-  private dropMove(m: Move) { this.draft.moves = this.draft.moves.filter((x) => x !== m); if (this.edit === m) this.edit = null; this.trimChains(); this.changed(); }
   /** Un second ordre de la Horde disparaît avec la conquête dont il dépend. */
-  private trimChains() { this.draft.moves = this.draft.moves.filter((m) => this.movable(m.from) > 0); this.trim(); }
+  private trimChains() { this.draft.moves = this.draft.moves.filter((m) => m === this.edit || this.movable(m.from) > 0); this.trim(); }
 
   private confirm = () => {
     const l = this.left(), t = this.todo();
     const go = async () => {
       if (this.busy) return; this.busy = true; this.draw();
-      try { this.sel = this.edit = null; await this.ses.commit({ cards: this.draft.cards, deploy: this.draft.deploy, moves: this.draft.moves }); }
+      try { this.select(null); await this.ses.commit({ cards: this.draft.cards, deploy: this.draft.deploy, moves: this.draft.moves.filter((m) => m.n > 0) }); }
       catch (e) { toast((e as Error).message); }
       this.busy = false; if (this.mode === 'plan') this.draw();
     };
@@ -213,7 +218,7 @@ export class GameScreen {
   private drawHud() {
     const v = this.v, over = this.p.status === 'over', owner = this.hillOwners ?? (this.mode === 'replay' ? this.view.scene?.owner ?? v.owner : v.owner);
     const hills = this.p.settings.mode === 'collines' ? h('div', { class: 'hills', title: 'Tenir les trois collines en fin de tour donne la victoire' }, this.map.hills.map((t) => {
-      const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t, 1.1); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.draw(); } } }, icon('hill', 17));
+      const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.draw(); } } }, icon('hill', 17));
     })) : null;
     this.hud.replaceChildren(
       h('div', { class: 'hud-top' }, this.ib('back', 'Quitter vers l’accueil', this.leave),
@@ -235,11 +240,15 @@ export class GameScreen {
     const v = this.v, d = this.draft, plan = !this.locked || this.p.seats[this.p.me]?.committed;
     const armies = v.armies.slice(), added = new Map<number, number>();
     if (plan) { for (const t of this.mine()) armies[t] = this.strength(t); for (const x of d.deploy) added.set(x.t, x.n); }
-    const arrows: Arrow[] = d.moves.map((m) => ({ ...m, kind: m === this.edit ? 'actif' : v.owner[m.to] === this.p.me ? 'transfert' : 'ordre' }));
+    const kind = (to: number) => (v.owner[to] === this.p.me || d.moves.some((m) => m.to === to && this.movable(to) > 0) ? 'transfert' : 'attaque') as Arrow['kind'], sel = this.sel;
+    const arrows: Arrow[] = this.phase === 'explorer' ? [] : d.moves.map((m) => ({ from: m.from, to: m.to, n: m.n, active: m === this.edit, kind: v.owner[m.to] === this.p.me ? 'transfert' : 'attaque' }));
     let targets: Set<number> | undefined;
     if (this.picking) targets = this.pickable();
-    else if (!this.locked && this.phase === 'ordres' && this.sel !== null && this.movable(this.sel) > 0) targets = new Set(this.map.territories[this.sel].adj);
-    this.view.render({ owner: v.owner, armies, me: this.p.me, added, todo: !this.locked && this.phase === 'ordres' ? new Set(this.todo()) : undefined, selected: this.sel, targets, arrows, region: this.region });
+    else if (!this.locked && this.phase === 'ordres' && sel !== null && this.movable(sel) > 0) {
+      targets = new Set(this.map.territories[sel].adj);
+      for (const t of targets) if (!d.moves.some((m) => m.from === sel && m.to === t)) arrows.unshift({ from: sel, to: t, n: null, kind: kind(t) });
+    }
+    this.view.render({ owner: v.owner, armies, me: this.p.me, added, todo: !this.locked && this.phase === 'ordres' ? new Set(this.todo()) : undefined, selected: this.phase === 'explorer' ? this.links : sel !== null ? new Set([sel]) : undefined, targets, arrows, region: this.region, links: this.phase === 'explorer' ? this.links : undefined });
   }
 
   private slider(val: number, max: number, set: (n: number) => void, min = 1) {
@@ -249,6 +258,7 @@ export class GameScreen {
   }
   private live: ((n: number) => void) | null = null;
   private foreText(m: Move): [string, string] {
+    if (!m.n) return ['mid', 'À 0, l’ordre est annulé'];
     const f = this.forecast(m), o = this.v.owner[m.to];
     if (o === this.p.me) return ['ok', `Transfert de ${plural(m.n, 'armée')}`];
     if (!f) return ['mid', 'Effectif ennemi inconnu : issue incertaine'];
@@ -272,16 +282,17 @@ export class GameScreen {
       kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…')), alive && h('button', { class: 'btn', disabled: this.busy, onclick: async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } } }, 'Modifier')));
     } else {
       if (this.region !== null) kids.push(this.regionLine(this.region));
-      else if (this.phase === 'renforts') kids.push(...this.deployDock(sel)); else kids.push(...this.orderDock(sel));
+      else if (this.phase === 'explorer') kids.push(this.exploreDock()); else if (this.phase === 'renforts') kids.push(...this.deployDock(sel)); else kids.push(...this.orderDock(sel));
       const todo = this.todo().length, left = this.left();
-      kids.push(h('div', { class: 'actions' },
-        this.phase === 'renforts'
-          ? [h('button', { class: left ? 'btn' : 'btn primary', onclick: () => { this.phase = 'ordres'; this.sel = this.edit = null; this.draw(); } }, 'Donner les ordres', icon('next', 17))]
-          : [h('button', { class: 'btn', onclick: () => { this.phase = 'renforts'; this.sel = this.edit = null; this.draw(); }, 'aria-label': 'Revenir aux renforts' }, icon('renfort', 18), left ? h('b', {}, left) : null, h('span', { class: 'opt' }, 'Renforts')),
-            todo ? h('button', { class: 'btn primary grow next', title: 'Raccourci : N', onclick: this.next }, icon('next', 18), 'Unité sans ordre', h('em', {}, todo)) : null,
-            h('button', { class: todo ? 'btn' : 'btn primary grow', disabled: this.busy, onclick: this.confirm }, icon('check', 18), todo ? 'Valider' : 'Valider le tour')]));
+      kids.unshift(h('div', { class: 'modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic], i) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), title: 'Raccourci : ' + (i + 1), onclick: () => this.setMode(m) }, icon(ic, 18), label, m === 'renforts' && left > 0 && h('em', {}, left)))));
+      kids.push(h('div', { class: 'actions' }, todo ? h('button', { class: 'btn primary grow next', title: 'Raccourci : N', onclick: this.next }, icon('next', 18), 'Unité sans ordre', h('em', {}, todo)) : null,
+        h('button', { class: todo ? 'btn' : 'btn primary grow', disabled: this.busy, onclick: this.confirm }, icon('check', 18), todo ? 'Valider' : 'Valider le tour')));
     }
     this.dock.replaceChildren(...kids.filter(Boolean), ...(tabs && this.mode === 'plan' && !this.picking ? [tabs] : []));
+  }
+  private exploreDock() {
+    if (this.sel === null) return h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, 'Explorer la carte'), h('p', {}, 'Touche des régions pour voir leurs liens, ou un carré de bonus pour voir sa zone.')));
+    return h('div', { class: 'line' }, h('div', { class: 'grow' }, this.info(this.sel), h('p', {}, 'Voisins : ' + this.map.territories[this.sel].adj.map((t) => this.tn(t)).join(', '))), this.links.size > 1 && h('button', { class: 'btn small', onclick: () => { this.links.clear(); this.sel = null; this.draw(); } }, 'Effacer'));
   }
   private info(t: number) {
     const o = this.v.owner[t], a = this.v.armies[t], r = this.map.territories[t].region;
@@ -294,7 +305,7 @@ export class GameScreen {
       out.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, left ? `${plural(left, 'armée')} encore à placer` : 'Toutes les armées sont placées')), left > 0 && h('button', { class: 'btn', onclick: () => { this.setDeploy(sel, n + left); this.changed(); } }, 'Tout ici')),
         this.slider(n, n + left, (x) => { this.setDeploy(sel, x); this.changed(); }, 0));
     } else {
-      out.push(h('div', { class: 'line' }, h('b', { class: 'count' }, left), h('div', { class: 'grow' }, h('strong', {}, left > 1 ? 'armées à placer' : 'armée à placer'), h('p', {}, left ? 'Touche un de tes territoires pour en ajouter une.' : 'Tout est placé. Passe aux ordres.'))));
+      out.push(h('div', { class: 'line' }, h('b', { class: 'count' }, left), h('div', { class: 'grow' }, h('strong', {}, left > 1 ? 'armées à placer' : 'armée à placer'), h('p', {}, left ? 'Touche une de tes régions pour en ajouter une.' : 'Tout est placé.'))));
       if (sel !== null) out.push(this.info(sel));
     }
     return out;
@@ -303,21 +314,21 @@ export class GameScreen {
     if (this.edit) {
       const m = this.edit, max = m.n + this.avail(m.from), f0 = this.foreText(m), fore = h('p', { class: 'fore ' + f0[0] }, f0[1]);
       this.live = (n) => { const f = this.foreText({ ...m, n }); fore.className = 'fore ' + f[0]; fore.textContent = f[1]; };
-      const set = (n: number) => { m.n = n; this.trimChains(); this.changed(); };
+      const set = (n: number) => { m.n = n; this.trimChains(); this.changed(); }; this.live = ((show) => (n: number) => { show(n); m.n = n; this.drawMap(); })(this.live!);
       const d = this.enemy(m.to); let min = 0;
-      if (d !== null && this.v.owner[m.to] !== this.p.me) { min = 1; while (min <= max && !fight(min, d, this.p.settings.attack, this.defRate(m.to)).captured) min++; }
-      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, `${this.tn(m.from)} vers ${this.tn(m.to)}`), fore), min > 0 && min < max && m.n !== min && h('button', { class: 'btn small', onclick: () => set(min) }, `Juste assez (${min})`), m.n < max && !(min > 0 && min < max && m.n !== min) && h('button', { class: 'btn small', onclick: () => set(max) }, 'Tout'), this.ib('trash', 'Retirer cet ordre', () => this.dropMove(m))), this.slider(m.n, max, set)];
+      if (d !== null && this.v.owner[m.to] !== this.p.me) { min = 1; while (min <= max && !fight(min, d, this.p.settings.attack, this.defRate(m.to), this.p.settings.guard).captured) min++; }
+      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, `${this.tn(m.from)} vers ${this.tn(m.to)}`), fore), min > 0 && min < max && m.n !== min && h('button', { class: 'btn small', onclick: () => set(min) }, `Juste assez (${min})`), m.n < max && !(min > 0 && min < max && m.n !== min) && h('button', { class: 'btn small', onclick: () => set(max) }, 'Tout')), this.slider(m.n, max, set, 0)];
     }
-    if (sel === null) { const n = this.todo().length; return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, n ? `${plural(n, 'unité')} sans ordre` : 'Toutes tes unités ont un ordre'), h('p', {}, n ? 'Touche une unité, puis un territoire voisin.' : 'Tu peux valider le tour.')))]; }
+    if (sel === null) { const n = this.todo().length; return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, n ? `${plural(n, 'unité')} sans ordre` : 'Toutes tes unités ont un ordre'), h('p', {}, n ? 'Touche une de tes unités : ses flèches montrent où aller.' : 'Tu peux valider le tour.')))]; }
     if (this.movable(sel) > 0) {
       const held = this.draft.hold.includes(sel), a = this.avail(sel);
-      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche un voisin pour changer.' : `${plural(a, 'armée')} disponible${a > 1 ? 's' : ''}. Touche un territoire voisin.`)), !held && !this.draft.moves.some((m) => m.from === sel) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
+      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche une flèche pour changer.' : `${plural(a, 'armée')} disponible${a > 1 ? 's' : ''}. Touche une flèche.`)), !held && !this.draft.moves.some((m) => m.from === sel && m.n > 0) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
     }
     return [this.info(sel)];
   }
   private regionLine(r: number) {
     const R = this.map.regions[r], o = R.members.map((t) => this.v.owner[t]), mine = o.filter((x) => x === this.p.me).length;
-    return h('div', { class: 'line' }, h('b', { class: 'count' }, '+' + R.value), h('div', { class: 'grow' }, h('strong', {}, this.rn(r)), h('p', {}, mine === R.members.length ? `Zone complète : +${R.value} armées par tour.` : `${mine} territoire${mine > 1 ? 's' : ''} sur ${R.members.length}. Il manque ${R.members.filter((t) => this.v.owner[t] !== this.p.me).map((t) => this.tn(t)).join(', ')}.`)), this.ib('close', 'Fermer', () => this.showRegion(null)));
+    return h('div', { class: 'line' }, h('b', { class: 'zsq', style: { background: this.view.colorOf(r) } }, R.value), h('div', { class: 'grow' }, h('strong', {}, this.rn(r)), h('p', {}, mine === R.members.length ? `Zone complète : +${R.value} armées par tour.` : `${mine} territoire${mine > 1 ? 's' : ''} sur ${R.members.length}. Il manque ${R.members.filter((t) => this.v.owner[t] !== this.p.me).map((t) => this.tn(t)).join(', ')}.`)), this.ib('close', 'Fermer', () => this.showRegion(null)));
   }
   private tabBtn(t: Tab, label: string, n = 0) { return h('button', { class: this.tab === t ? 'tab on' : 'tab', 'aria-pressed': String(this.tab === t), onclick: () => { this.tab = this.tab === t ? null : t; this.region = null; this.draw(); } }, icon({ ordres: 'list', zones: 'zones', cartes: 'cards', journal: 'log' }[t]), h('span', {}, label), n > 0 && h('em', {}, n)); }
   private drawSide() {
@@ -331,7 +342,7 @@ export class GameScreen {
     if (t === 'zones') {
       const rows = this.map.regions.map((R, r) => { const o = R.members.map((m) => v.owner[m]), n = o.filter((x) => x === me).length, full = o[0] >= 0 && o.every((x) => x === o[0]) ? o[0] : -1; return { R, r, o, n, full }; }).sort((a, b) => b.n / b.R.members.length - a.n / a.R.members.length || b.R.value - a.R.value);
       return h('div', {}, h('p', { class: 'note' }, `Tenir tous les territoires d’une zone donne son bonus à chaque tour. Tu reçois ${plural(v.income, 'armée')} par tour.`),
-        h('div', { class: 'zlist' }, rows.map((z) => h('button', { class: 'zrow' + (z.full === me ? ' full' : ''), onclick: () => this.showRegion(z.r) }, h('b', {}, '+' + z.R.value), h('span', { class: 'grow' }, this.rn(z.r)), h('span', { class: 'pips' }, z.o.map((x) => h('i', { class: x === UNKNOWN ? 'fogged' : x < 0 ? 'neutral' : 'p' + x })))))));
+        h('div', { class: 'zlist' }, rows.map((z) => h('button', { class: 'zrow' + (z.full === me ? ' full' : ''), onclick: () => this.showRegion(z.r) }, h('b', { style: { background: this.view.colorOf(z.r) } }, z.R.value), h('span', { class: 'grow' }, this.rn(z.r)), h('span', { class: 'pips' }, z.o.map((x) => h('i', { class: x === UNKNOWN ? 'fogged' : x < 0 ? 'neutral' : 'p' + x })))))));
     }
     if (t === 'cartes') {
       const need = this.p.settings.piecesPerCard;
@@ -345,7 +356,7 @@ export class GameScreen {
       if (!this.draft.moves.length) return h('p', { class: 'note' }, 'Aucun déplacement pour l’instant.');
       const mv = (i: number, d: number) => { const a = this.draft.moves; [a[i], a[i + d]] = [a[i + d], a[i]]; this.changed(); };
       return h('ol', { class: 'olist' }, this.draft.moves.map((m, i) => h('li', { class: m === this.edit ? 'on' : '' }, h('button', { class: 'grow link', onclick: () => { this.phase = 'ordres'; this.sel = m.from; this.edit = m; this.tab = null; this.draw(); if (!this.view.inView(m.to)) this.view.center(m.to); } }, h('b', {}, m.n), `${this.tn(m.from)} vers ${this.tn(m.to)}`),
-        !this.locked && [h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tôt', disabled: i === 0, onclick: () => mv(i, -1) }, icon('up', 16)), h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tard', disabled: i === this.draft.moves.length - 1, onclick: () => mv(i, 1) }, icon('down', 16)), h('button', { class: 'ib sm', 'aria-label': 'Retirer', onclick: () => this.dropMove(m) }, icon('trash', 16))])));
+        !this.locked && [h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tôt', disabled: i === 0, onclick: () => mv(i, -1) }, icon('up', 16)), h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tard', disabled: i === this.draft.moves.length - 1, onclick: () => mv(i, 1) }, icon('down', 16))])));
     }
     const ev = this.p.replay?.events.filter((e) => e.k !== 'vue' && e.k !== 'deploy') ?? [];
     return ev.length ? h('ol', { class: 'jlist' }, ev.map((e) => h('li', {}, h('i', { class: 'dot ' + ('p' in e && e.p >= 0 ? 'p' + e.p : 'neutral') }), this.say(e)))) : h('p', { class: 'note' }, 'Rien à raconter pour l’instant.');
@@ -380,34 +391,34 @@ export class GameScreen {
     this.sel = this.edit = this.region = null; this.tab = null;
     const owner = R.owner.slice(), armies = R.armies.slice();
     this.renderReplay(owner, armies); this.draw(); this.renderReplay(owner, armies);
-    const focus = new Set<number>(); // cadre toute l'action
-    for (const e of R.events) if (e.k === 'move') { focus.add(e.to); if (e.from !== null) focus.add(e.from); } else if (e.k === 'deploy') focus.add(e.t); else if (e.k === 'card' && e.t !== undefined) focus.add(e.t);
-    this.view.fit(true, this.wide ? undefined : [...focus]);
+    this.view.fit(true);
     const dead = () => this.rp.abort !== id, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const pause = async (ms: number) => { let t = ms / this.rp.speed; while (t > 0 && !this.rp.skip && !dead()) { await sleep(Math.min(40, t)); t -= 40; } while (!this.rp.playing && !this.rp.step && !this.rp.skip && !dead()) await sleep(40); this.rp.step = false; };
     const caption = (t: string, p: number) => { this.cap.className = 'caption on ' + (p >= 0 ? 'p' + p : 'neutral'); this.cap.textContent = t; };
     const patch = (e: SeenEvent) => { for (const [t, o, a] of e.patch) { owner[t] = o; armies[t] = a; } };
-    await pause(500);
+    await pause(700);
     const ev = R.events; const chests: SeenEvent[] = [];
+    let last = '';
+    /** Amène la caméra sur l'action et attend qu'elle soit posée. */
+    const look = async (ids: number[]) => { const key = ids.join(); if (key === last) return; last = key; const ms = 480 / this.rp.speed; this.view.frameOn(ids, ms); await pause(500); };
     for (let i = 0; i < ev.length && !this.rp.skip && !dead(); i++) {
-      const e = ev[i], ms = 620 / this.rp.speed;
-      if (e.k === 'deploy') { // tous les renforts ensemble
-        caption('Renforts', -1);
-        for (; i < ev.length && (ev[i].k === 'deploy' || ev[i].k === 'vue'); i++) { const d = ev[i]; patch(d); if (d.k === 'deploy') this.view.float(d.t, '+' + (d.n ?? '?'), 'p' + d.p, 1300 / this.rp.speed); }
-        i--; this.renderReplay(owner, armies); await pause(1100); continue;
-      }
-      if (e.k === 'vue') { patch(e); this.renderReplay(owner, armies); const t = this.say(e); if (t) { caption(t, -1); e.patch.forEach(([x, o]) => o >= 0 && this.view.pulse(x, 'p' + o, 700)); this.drawHud(); await pause(650); } continue; }
+      const e = ev[i], k = this.rp.speed, show = () => { patch(e); this.renderReplay(owner, armies); this.drawHud(); };
+      if (e.k === 'vue') { const t = this.say(e); if (!t) { show(); continue; } const ids = e.patch.filter(([, o]) => o >= 0).map(([x]) => x); if (ids.length === 1) await look(ids); caption(t, -1); show(); ids.forEach((x) => this.view.pulse(x, e.patch.find((q) => q[0] === x)![1], 800 / k)); await pause(800); continue; }
       if (e.k === 'coffre' && e.p === this.p.me) chests.push(e);
+      const at = e.k === 'deploy' ? [e.t] : e.k === 'move' ? (e.from === null ? [e.to] : [e.from, e.to]) : e.k === 'card' ? [e.t, e.t2].filter((x): x is number => x !== undefined) : e.k === 'coffre' ? [e.hill] : e.k === 'annule' ? [e.from, e.to] : [];
+      if (e.k === 'victoire' || e.k === 'elimine') { this.view.fit(true); last = ''; }
+      if (at.length) await look(at);
+      if (dead() || this.rp.skip) break;
       caption(this.say(e), 'p' in e ? e.p : -1);
+      if (e.k === 'deploy') { show(); this.view.pulse(e.t, e.p, 650 / k); this.view.float(e.t, '+' + (e.n ?? '?'), e.p, 1100 / k); await pause(700); continue; }
       if (e.k === 'move') {
-        if (!this.view.inView(e.to)) { this.view.center(e.to, this.view.k); await pause(350); }
-        await this.view.shoot(e.from, e.to, e.p, e.n, ms);
+        await this.view.shoot(e.from, e.to, e.p, e.n, 720 / k);
         if (dead()) return;
-        if (e.result !== 'transfert') { if (e.lostA) this.view.float(e.to, '−' + e.lostA, 'p' + e.p, 1000 / this.rp.speed, -16); if (e.lostD) this.view.float(e.to, '−' + e.lostD, e.def >= 0 ? 'p' + e.def : 'neutral', 1000 / this.rp.speed, 16); }
-        this.view.pulse(e.to, e.result === 'echec' ? 'fail' : 'p' + e.p, 700 / this.rp.speed);
-      } else if (e.k === 'card' && e.t !== undefined) { this.view.pulse(e.t, e.type === 'bombe' ? 'fail' : 'p' + e.p, 900 / this.rp.speed); if (e.n) this.view.float(e.t, '−' + e.n, 'neutral', 1000 / this.rp.speed); }
-      patch(e); this.renderReplay(owner, armies); this.drawHud();
-      await pause(e.k === 'move' ? 380 : e.k === 'annule' || e.k === 'fragment' ? 550 : 1000);
+        if (e.result !== 'transfert') { if (e.lostA) this.view.float(e.to, '−' + e.lostA, e.p, 1100 / k, -20); if (e.lostD) this.view.float(e.to, '−' + e.lostD, e.def, 1100 / k, 20); }
+        this.view.pulse(e.to, e.result === 'echec' ? 'echec' : e.p, 700 / k);
+      } else if (e.k === 'card' && e.t !== undefined) { this.view.pulse(e.t, e.type === 'bombe' ? 'echec' : e.p, 900 / k); if (e.n) this.view.float(e.t, '−' + e.n, -1, 1100 / k); }
+      show();
+      await pause(e.k === 'move' ? (e.result === 'transfert' ? 350 : 750) : e.k === 'annule' || e.k === 'fragment' ? 600 : 1000);
     }
     if (dead()) return;
     this.finish(ev.filter((e) => e.k === 'coffre' && e.p === this.p.me && e.type));
@@ -438,7 +449,7 @@ export function rules(p?: Packet) {
   const s = p?.settings, a = String(s?.attack ?? 0.6).replace('.', ','), d = String(s?.defense ?? 0.7).replace('.', ',');
   modal('Règles', h('div', { class: 'rules' },
     h('p', {}, h('b', {}, 'Le tour. '), 'Tout le monde planifie en secret, puis tous les ordres se jouent ensemble : renforts, cartes, puis déplacements, un ordre par joueur à tour de rôle. L’ordre de ta liste compte.'),
-    h('p', {}, h('b', {}, 'Le combat. '), `Sans hasard : chaque attaquant tue ${a} défenseur, chaque défenseur tue ${d} attaquant, arrondi au plus proche. Une armée reste toujours en garde, et une armée ne se déplace qu’une fois par tour.`),
+    h('p', {}, h('b', {}, 'Le combat. '), `Sans hasard : chaque attaquant tue ${a} défenseur, chaque défenseur tue ${d} attaquant, arrondi au plus proche. Une armée ne se déplace qu’une fois par tour. ${s?.guard ? 'Une armée reste toujours en garde.' : 'Tu peux tout envoyer : la région vide reste à toi, mais n’importe qui peut la prendre sans perte.'}`),
     h('p', {}, h('b', {}, 'Les zones. '), `Tu reçois ${s?.baseIncome ?? 5} armées par tour, plus le bonus de chaque zone que tu tiens en entier. C’est la clé de la partie.`),
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
     s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), 'Tout le monde voit toujours qui les possède. En tenir une à la fin du tour donne un coffre. Tenir les trois à la fin d’un tour donne la victoire.'),

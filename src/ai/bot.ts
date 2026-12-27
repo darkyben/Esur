@@ -1,6 +1,6 @@
 // IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
-import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, fight, type MapDef, type Orders, type View } from '../engine/engine';
+import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, fight, guardOf, type MapDef, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
   territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
@@ -28,7 +28,7 @@ export function distances(map: MapDef): number[][] {
 }
 
 export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08): Orders {
-  const map = MAPS[v.settings.mapId], terr = map.territories, me = v.me, cfg = v.settings, n = terr.length;
+  const map = MAPS[v.settings.mapId], terr = map.territories, me = v.me, cfg = v.settings, n = terr.length, stay = guardOf(v);
   const out: Orders = { cards: [], deploy: [], moves: [] };
   if (!v.players[me]?.alive) return out;
   const dist = distances(map), hills = cfg.mode === 'collines' ? map.hills : [];
@@ -50,7 +50,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08):
   const threat = new Array<number>(n).fill(0);
   for (const t of own) {
     let m = 0, sum = 0;
-    for (const a of terr[t].adj) if (enemyAt(a)) { const x = army[a] - 1; m = Math.max(m, x); sum += x; }
+    for (const a of terr[t].adj) if (enemyAt(a)) { const x = army[a] - stay; m = Math.max(m, x); sum += x; }
     if (sum > 0 || m > 0) threat[t] = (m + 0.4 * (sum - m)) + g.expect * 5;
   }
 
@@ -90,14 +90,14 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08):
 
   const stock = army.slice(); // armées après déploiement
   const free = new Array<number>(n).fill(0);
-  for (const t of own) free[t] = army[t] - 1;
+  for (const t of own) free[t] = army[t] - stay;
   const deployed = new Array<number>(n).fill(0);
   const targets = new Map<number, { from: number; n: number; left: number }>();
   const need = (t: number, extra: number) => {
     const d = Math.max(0, Math.round(army[t] + extra));
     let k = Math.max(1, Math.floor(d / cfg.attack) - 1);
-    while (!fight(k, d, cfg.attack, defRate(t)).captured) k++;
-    return { k, loss: fight(k, d, cfg.attack, defRate(t)).lostA };
+    while (!fight(k, d, cfg.attack, defRate(t), cfg.guard).captured) k++;
+    return { k, loss: fight(k, d, cfg.attack, defRate(t), cfg.guard).lostA };
   };
   const wants = (t: number) => (terr[t].hill && hills.length ? g.guardHill : g.guard) * threat[t];
 
@@ -135,7 +135,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08):
 
   // Les surplus suivent l'attaque quand la base n'est pas menacée
   for (const [t, a] of targets) {
-    const spare = Math.min(free[a.from], Math.floor(stock[a.from] - 1 - Math.max(0, wants(a.from))));
+    const spare = Math.min(free[a.from], Math.floor(stock[a.from] - stay - Math.max(0, wants(a.from))));
     const x = Math.floor(spare * Math.min(1, g.push));
     if (x > 0 && value[t] > 0) { a.n += x; a.left += x; free[a.from] -= x; stock[a.from] -= x; }
   }
@@ -148,16 +148,16 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08):
     for (const t of terr[a.to].adj) if (v.owner[t] !== me && v.owner[t] !== UNKNOWN && !targets.has(t)) {
       const nd = need(t, enemyAt(t) ? g.expect * 5 : 0);
       const s = value[t] - g.cost * nd.loss;
-      if (nd.k <= a.left - 1 && s > bs) { bs = s; b = t; }
+      if (nd.k <= a.left - stay && s > bs) { bs = s; b = t; }
     }
-    if (b >= 0) { targets.set(b, { from: a.to, n: a.left - 1, left: 0 }); out.moves.push({ from: a.to, to: b, n: a.left - 1 }); }
+    if (b >= 0) { targets.set(b, { from: a.to, n: a.left - stay, left: 0 }); out.moves.push({ from: a.to, to: b, n: a.left - stay }); }
   }
 
   // Une armée de front sans emploi rejoint un front voisin plus prometteur
   const reach = (t: number) => { let s = 0; for (const a of terr[t].adj) if (v.owner[a] !== me) s = Math.max(s, value[a]); return s; };
   for (const t of own) {
     if (free[t] <= 0) continue;
-    const spare = Math.floor(Math.min(free[t], stock[t] - 1 - Math.max(0, wants(t)))), here = reach(t);
+    const spare = Math.floor(Math.min(free[t], stock[t] - stay - Math.max(0, wants(t)))), here = reach(t);
     if (spare <= 0 || here === 0) continue;
     let b = -1, bs = here * (1 + g.regroup * 0.2) + g.regroup;
     for (const a of terr[t].adj) if (v.owner[a] === me && reach(a) > bs) { bs = reach(a); b = a; }
