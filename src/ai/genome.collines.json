@@ -28,7 +28,7 @@
   "guessGrow": 0.1015,
   "regroup": 3.0847,
   "rampart": 1.3213,
-  "hidden": 1.1758,
+  "hidden": 0.65,
   "chain": 1.1434
  },
  "trainedGames": 187200,

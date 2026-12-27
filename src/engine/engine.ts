@@ -172,8 +172,8 @@ export function fight(n: number, d: number, attack: number, defense: number, gua
 
 export function visibleSet(s: GameState, p: number): boolean[] {
   const map = mapOf(s), all = s.settings.fog === 'aucun' || s.winner !== null || !s.players[p]?.alive || s.scouting.includes(p);
-  const v = map.territories.map(() => all);
-  if (!all) s.owner.forEach((o, t) => { if (o === p) { v[t] = true; for (const a of map.territories[t].adj) v[a] = true; } });
+  const n = s.owner.length, v = new Array<boolean>(n).fill(all);
+  if (!all) for (let t = 0; t < n; t++) if (s.owner[t] === p) { v[t] = true; for (const a of map.territories[t].adj) v[a] = true; }
   return v;
 }
 /** Projection d'un état pour un joueur : [propriétaires, armées]. */

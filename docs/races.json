@@ -1,0 +1,450 @@
+{
+ "conquete": {
+  "aucun": {
+   "réflexe": {
+    "victoires": 24.2,
+    "marge": 1.9,
+    "parties": 2000,
+    "tours": 21.4,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 24,
+     "japon": 25,
+     "taiwan": 22,
+     "tremac": 26
+    }
+   }
+  },
+  "t_m2": {
+   "réflexe": {
+    "victoires": 15.7,
+    "marge": 1.6,
+    "parties": 2000,
+    "tours": 21.4,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 14,
+     "japon": 15,
+     "taiwan": 19,
+     "tremac": 15
+    }
+   }
+  },
+  "t_m1": {
+   "réflexe": {
+    "victoires": 18.3,
+    "marge": 1.7,
+    "parties": 2000,
+    "tours": 21.5,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 19,
+     "japon": 17,
+     "taiwan": 20,
+     "tremac": 17
+    }
+   }
+  },
+  "t_p1": {
+   "réflexe": {
+    "victoires": 30.4,
+    "marge": 2,
+    "parties": 2000,
+    "tours": 21.6,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 30,
+     "japon": 31,
+     "taiwan": 30,
+     "tremac": 30
+    }
+   }
+  },
+  "t_p2": {
+   "réflexe": {
+    "victoires": 36.9,
+    "marge": 2.1,
+    "parties": 2000,
+    "tours": 21.6,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 37,
+     "japon": 38,
+     "taiwan": 34,
+     "tremac": 38
+    }
+   },
+   "16,2,2": {
+    "victoires": 30.6,
+    "marge": 5.1,
+    "parties": 320,
+    "tours": 23.5,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 29,
+     "japon": 36,
+     "taiwan": 34,
+     "tremac": 24
+    }
+   },
+   "16,1,2": {
+    "victoires": 33.8,
+    "marge": 7.3,
+    "parties": 160,
+    "tours": 23.2,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 38,
+     "japon": 35,
+     "taiwan": 33,
+     "tremac": 30
+    }
+   }
+  },
+  "t_attm": {
+   "réflexe": {
+    "victoires": 22.9,
+    "marge": 1.8,
+    "parties": 2000,
+    "tours": 21.8,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 23,
+     "japon": 25,
+     "taiwan": 21,
+     "tremac": 22
+    }
+   }
+  },
+  "t_att": {
+   "réflexe": {
+    "victoires": 28.5,
+    "marge": 2,
+    "parties": 2000,
+    "tours": 21.4,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 26,
+     "japon": 30,
+     "taiwan": 30,
+     "tremac": 28
+    }
+   }
+  },
+  "t_defm": {
+   "réflexe": {
+    "victoires": 15.8,
+    "marge": 1.6,
+    "parties": 2000,
+    "tours": 21.7,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 14,
+     "japon": 18,
+     "taiwan": 15,
+     "tremac": 16
+    }
+   }
+  },
+  "t_def": {
+   "réflexe": {
+    "victoires": 27.8,
+    "marge": 2,
+    "parties": 2000,
+    "tours": 21.7,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 27,
+     "japon": 28,
+     "taiwan": 26,
+     "tremac": 30
+    }
+   }
+  },
+  "t_double": {
+   "réflexe": {
+    "victoires": 24.9,
+    "marge": 1.9,
+    "parties": 2000,
+    "tours": 21.4,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 23,
+     "japon": 24,
+     "taiwan": 27,
+     "tremac": 25
+    }
+   }
+  },
+  "t_vol": {
+   "réflexe": {
+    "victoires": 24.8,
+    "marge": 1.9,
+    "parties": 2000,
+    "tours": 21.6,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 24,
+     "japon": 26,
+     "taiwan": 22,
+     "tremac": 27
+    }
+   }
+  },
+  "t_garde": {
+   "réflexe": {
+    "victoires": 12.8,
+    "marge": 1.5,
+    "parties": 2000,
+    "tours": 21.5,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 11,
+     "japon": 13,
+     "taiwan": 10,
+     "tremac": 17
+    }
+   }
+  },
+  "t_zones": {
+   "réflexe": {
+    "victoires": 0,
+    "marge": 0,
+    "parties": 2000,
+    "tours": 20.8,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 0,
+     "japon": 0,
+     "taiwan": 0,
+     "tremac": 0
+    }
+   }
+  },
+  "voiles": {
+   "réflexe": {
+    "victoires": 29.7,
+    "marge": 2,
+    "parties": 2000,
+    "tours": 21.1,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 28,
+     "japon": 28,
+     "taiwan": 30,
+     "tremac": 32
+    }
+   }
+  },
+  "nuee": {
+   "réflexe": {
+    "victoires": 0,
+    "marge": 0,
+    "parties": 2000,
+    "tours": 21.7,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 0,
+     "japon": 0,
+     "taiwan": 0,
+     "tremac": 0
+    }
+   }
+  },
+  "aeriens": {
+   "réflexe": {
+    "victoires": 13.6,
+    "marge": 1.5,
+    "parties": 2000,
+    "tours": 21.5,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 13,
+     "japon": 14,
+     "taiwan": 11,
+     "tremac": 17
+    }
+   }
+  },
+  "nains": {
+   "réflexe": {
+    "victoires": 24.1,
+    "marge": 1.9,
+    "parties": 2000,
+    "tours": 21.7,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 25,
+     "japon": 27,
+     "taiwan": 24,
+     "tremac": 21
+    }
+   }
+  },
+  "nuee1.5": {
+   "réflexe": {
+    "victoires": 0.7,
+    "marge": 0.5,
+    "parties": 1000,
+    "tours": 22.7,
+    "sansVainqueur": 1,
+    "cartes": {
+     "bretagne2": 1,
+     "japon": 0,
+     "taiwan": 0,
+     "tremac": 1
+    }
+   }
+  },
+  "nuee2": {
+   "réflexe": {
+    "victoires": 13.2,
+    "marge": 2.1,
+    "parties": 1000,
+    "tours": 25.3,
+    "sansVainqueur": 3,
+    "cartes": {
+     "bretagne2": 15,
+     "japon": 19,
+     "taiwan": 0,
+     "tremac": 19
+    }
+   }
+  },
+  "nuee2.5": {
+   "réflexe": {
+    "victoires": 47.7,
+    "marge": 3.1,
+    "parties": 1000,
+    "tours": 25.4,
+    "sansVainqueur": 4,
+    "cartes": {
+     "bretagne2": 58,
+     "japon": 60,
+     "taiwan": 0,
+     "tremac": 72
+    }
+   }
+  },
+  "nuee3": {
+   "réflexe": {
+    "victoires": 77.2,
+    "marge": 2.6,
+    "parties": 1000,
+    "tours": 22.7,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 98,
+     "japon": 92,
+     "taiwan": 22,
+     "tremac": 97
+    }
+   }
+  },
+  "nuee4": {
+   "réflexe": {
+    "victoires": 97.4,
+    "marge": 1,
+    "parties": 1000,
+    "tours": 18.4,
+    "sansVainqueur": 5,
+    "cartes": {
+     "bretagne2": 99,
+     "japon": 100,
+     "taiwan": 91,
+     "tremac": 100
+    }
+   }
+  },
+  "nueed1.5": {
+   "réflexe": {
+    "victoires": 3,
+    "marge": 1.1,
+    "parties": 1000,
+    "tours": 23.6,
+    "sansVainqueur": 5,
+    "cartes": {
+     "bretagne2": 3,
+     "japon": 4,
+     "taiwan": 0,
+     "tremac": 5
+    }
+   }
+  },
+  "nueed2": {
+   "réflexe": {
+    "victoires": 33.5,
+    "marge": 2.9,
+    "parties": 1000,
+    "tours": 26.4,
+    "sansVainqueur": 2,
+    "cartes": {
+     "bretagne2": 39,
+     "japon": 44,
+     "taiwan": 0,
+     "tremac": 50
+    }
+   }
+  },
+  "nueed3": {
+   "réflexe": {
+    "victoires": 87.2,
+    "marge": 2.1,
+    "parties": 1000,
+    "tours": 21.3,
+    "sansVainqueur": 4,
+    "cartes": {
+     "bretagne2": 100,
+     "japon": 98,
+     "taiwan": 52,
+     "tremac": 100
+    }
+   }
+  },
+  "aeriens1": {
+   "réflexe": {
+    "victoires": 16.8,
+    "marge": 2.3,
+    "parties": 1000,
+    "tours": 21.8,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 17,
+     "japon": 17,
+     "taiwan": 11,
+     "tremac": 21
+    }
+   }
+  },
+  "aeriens2": {
+   "réflexe": {
+    "victoires": 22.5,
+    "marge": 2.6,
+    "parties": 1000,
+    "tours": 21.9,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 23,
+     "japon": 23,
+     "taiwan": 15,
+     "tremac": 29
+    }
+   }
+  },
+  "aeriens3": {
+   "réflexe": {
+    "victoires": 29.1,
+    "marge": 2.8,
+    "parties": 1000,
+    "tours": 21.9,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 32,
+     "japon": 31,
+     "taiwan": 19,
+     "tremac": 35
+    }
+   }
+  }
+ }
+}

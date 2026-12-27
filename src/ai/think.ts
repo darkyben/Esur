@@ -5,8 +5,10 @@ import { botOrders, type Bias, type Genome } from './bot';
 import { genomeFor } from './genomes';
 import { follow, newMemory, type Memory } from './memory';
 
-export interface Budget { /** Plans essayés. */ plans: number; /** Mondes imaginés au premier tri, doublés à chaque tri suivant. */ worlds: number; /** Tours joués d'avance. */ depth: number; /** Retouches essayées sur le meilleur plan. */ edits: number }
-export const BUDGETS = { leger: { plans: 8, worlds: 2, depth: 2, edits: 0 }, moyen: { plans: 16, worlds: 4, depth: 2, edits: 16 }, lourd: { plans: 32, worlds: 8, depth: 3, edits: 48 } } satisfies Record<string, Budget>;
+export interface Budget { /** Plans essayés. */ plans: number; /** Mondes imaginés au premier tri, doublés à chaque tri suivant. */ worlds: number; /** Tours joués d'avance. */ depth: number; /** Retouches essayées sur le meilleur plan. */ edits?: number;
+  /** Durée maximale en millisecondes : au-delà, l'IA garde le meilleur plan trouvé. */ limit?: number }
+/** Réglage du jeu : assez léger pour un téléphone et pour l'offre gratuite de Cloudflare. */
+export const GAME_BUDGET: Budget = { plans: 16, worlds: 1, depth: 2, limit: 250 };
 
 /** Poids de l'évaluation : territoires, armées, renforts, une colline, deux collines, cartes ; puis leur variation au fil des tours. */
 const W = {
@@ -70,7 +72,7 @@ export function thinkOrders(v: View, b: Budget, rand: () => number, memory: Memo
   const me = v.me; if (!v.players[me]?.alive) return { cards: [], deploy: [], moves: [] };
   const known = follow(memory, v, base, WORLDS, rand); let turn = Math.floor(rand() * known.length);
   interface World { s: GameState; foes: (Orders | null)[]; seed: number }
-  const imagined = (): World => { const s = { ...known[turn++ % known.length], rng: Math.floor(rand() * 2 ** 31) }; return { s, seed: Math.floor(rand() * 2 ** 31), foes: s.players.map((p, i) => (p.alive && i !== me ? sanitize(s, i, botOrders(viewFor(s, i), base, rand, (b as any).fn ?? 0.08)) : null)) }; };
+  const imagined = (): World => { const s = { ...known[turn++ % known.length], rng: Math.floor(rand() * 2 ** 31) }; return { s, seed: Math.floor(rand() * 2 ** 31), foes: s.players.map((p, i) => (p.alive && i !== me ? sanitize(s, i, botOrders(viewFor(s, i), base, rand)) : null)) }; };
   /** Joue un plan dans un monde imaginé. Mêmes hasards pour tous les plans : on compare les plans, pas la chance. */
   const play = (w: World, orders: Orders, p: Plan) => {
     const r = { rng: w.seed }, rnd = () => nextRandom(r);
@@ -78,17 +80,20 @@ export function thinkOrders(v: View, b: Budget, rand: () => number, memory: Memo
     for (let d = 1; d < b.depth && x.winner === null && x.players[me].alive; d++) x = resolveTurn(x, x.players.map((q, i) => (q.alive ? botOrders(viewFor(x, i), i === me ? p.genome : base, rnd, 0.08, i === me ? p.bias : undefined) : null)), false).state;
     return outlook(x, me);
   };
-  const list = plans(v, base, b.plans, rand, memory.plan).map((p) => ({ p, orders: botOrders(v, p.genome, rand, p.noise, p.bias), sum: 0 }));
+  // Effectifs invisibles : on raisonne sur la moyenne des mondes possibles.
+  const seen: View = v.armies.some((a, t) => a === null && v.owner[t] >= 0) ? { ...v, armies: v.armies.map((a, t) => { if (a !== null || v.owner[t] < 0) return a; const l = known.filter((w) => w.owner[t] === v.owner[t]); return l.length ? Math.round(l.reduce((x, w) => x + w.armies[t], 0) / l.length) : null; }) } : v;
+  const list = plans(v, base, b.plans, rand, memory.plan).map((p) => ({ p, orders: botOrders(seen, p.genome, rand, p.noise, p.bias), sum: 0 }));
   let alive = list, worlds = b.worlds;
-  while (alive.length > 1) {
-    for (let w = 0; w < worlds; w++) { const world = imagined(); for (const c of alive) c.sum += play(world, c.orders, c.p); }
+  const start = Date.now(), late = () => b.limit !== undefined && Date.now() - start > b.limit;
+  while (alive.length > 1 && !late()) {
+    for (let w = 0; w < worlds && !late(); w++) { const world = imagined(); for (const c of alive) c.sum += play(world, c.orders, c.p); }
     alive = alive.slice().sort((a, c) => c.sum - a.sum).slice(0, Math.ceil(alive.length / 2)); worlds *= 2;
   }
-  const best = alive[0]; let orders = best.orders;
+  const best = alive.reduce((a, c) => (c.sum > a.sum ? c : a)); let orders = best.orders;
   if (b.edits) {
     const map = MAPS[v.settings.mapId], D = distances(map), mine = v.owner.flatMap((o, t) => (o === me ? [t] : []));
     const budget = v.income + v.cards.filter((c) => c.type === 'renfort').length * v.settings.reinforceValue;
-    const tests = Array.from({ length: (b as any).tests ?? Math.max(4, b.worlds * 3) }, imagined); let ref = tests.map((w) => play(w, orders, best.p));
+    const tests = Array.from({ length: Math.max(4, b.worlds * 3) }, imagined); let ref = tests.map((w) => play(w, orders, best.p));
     const ranked = list.slice().sort((a, c) => c.sum - a.sum);
     for (let e = 0; e < b.edits; e++) {
       const donor = ranked[Math.floor(rand() ** 1.5 * ranked.length)]; if (donor === best && e < 4) continue;

@@ -2,8 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { DEFAULTS, chooseFaction, createGame, mustChoose, isMap, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
 import { type Archive, BOT_NAMES, TURN_HOURS, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
-import { botOrders, chooseMissing } from '../ai/bot';
-import { genomeFor } from '../ai/genomes';
+import { chooseMissing } from '../ai/bot';
+import { Minds } from '../ai/minds';
 import type { Env, Res } from './index';
 import type { User } from './hub';
 
@@ -15,7 +15,7 @@ const rand32 = () => crypto.getRandomValues(new Int32Array(1))[0];
 
 /** Une partie = un objet durable. Lui seul connaît l'état complet ; les clients ne reçoivent que leur vue. */
 export class Game extends DurableObject<Env> {
-  private meta: Meta | null; private state: GameState | null; private orders: Record<number, Orders>; private replays: Replay[] | null; private film: Film | null;
+  private meta: Meta | null; private state: GameState | null; private orders: Record<number, Orders>; private replays: Replay[] | null; private film: Film | null; private minds = new Minds();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
@@ -106,7 +106,7 @@ export class Game extends DurableObject<Env> {
   private step(watch: boolean) {
     const m = this.meta!, s = this.state!, r = { rng: rand32() }, rand = () => nextRandom(r); chooseMissing(s, rand);
     const before = s.players.map((_, p) => viewFor(s, p));
-    const all = s.players.map((p, i) => (!p.alive ? null : this.orders[i] ?? sanitize(s, i, botOrders(before[i], genomeFor(m.settings.mode), rand))));
+    const all = s.players.map((p, i) => (!p.alive ? null : this.orders[i] ?? sanitize(s, i, this.minds.orders(before[i], rand, m.seats.some((x, k) => !x.bot && s.players[k].alive)))));
     const res = resolveTurn(s, all, watch);
     if (watch) this.replays = res.seen.map((events, p) => ({ turn: s.turn, owner: before[p].owner, armies: before[p].armies, events }));
     // Partie commencée avant l'historique : on garde ce qui reste à jouer, sans compteurs.

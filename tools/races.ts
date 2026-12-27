@@ -6,6 +6,10 @@ export const RACES: Record<string, FactionDef> = {
   nuee: { name: 'Nuée', desc: '+1 par conquête du tour précédent, pas de bonus de zone, défense divisée par 2.', perGain: 1, noZones: true, defense: 0.35 },
   aeriens: { name: 'Aériens', desc: 'Transferts à travers ses régions, une armée reste partout.', flying: true, guard: true },
   nains: { name: 'Nains', desc: 'Défense 0,8 si la région n’a pas bougé, attaque 0,5.', steady: 0.8, attack: 0.5 },
+  // Variantes de réglage
+  ...Object.fromEntries([1.5, 2, 2.5, 3, 4].map((x) => ['nuee' + x, { name: `Nuée +${x}`, desc: '', perGain: x, noZones: true, defense: 0.35 }])),
+  ...Object.fromEntries([1.5, 2, 3].map((x) => ['nueed' + x, { name: `Nuée +${x}, défense normale`, desc: '', perGain: x, noZones: true }])),
+  aeriens1: { name: 'Aériens +1', desc: '', flying: true, guard: true, income: 1 }, aeriens2: { name: 'Aériens +2', desc: '', flying: true, guard: true, income: 2 }, aeriens3: { name: 'Aériens +3', desc: '', flying: true, guard: true, income: 3 },
   // Témoins : leur force réelle est connue d'avance par construction.
   t_m2: { name: 'Témoin −2', desc: '', income: -2 }, t_m1: { name: 'Témoin −1', desc: '', income: -1 },
   t_p1: { name: 'Témoin +1', desc: '', income: 1 }, t_p2: { name: 'Témoin +2', desc: '', income: 2 },

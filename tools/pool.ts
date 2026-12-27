@@ -9,7 +9,7 @@ import { registerRaces } from './races';
 
 registerRaces();
 
-export interface Job { genomes: Genome[]; seed: number; slots?: number[]; opts?: Partial<Settings>; factions?: FactionId[]; loot?: (CardType | null)[]; cap?: number; brains?: (Budget | null)[]; map?: MapTweak }
+export interface Job { genomes: Genome[]; seed: number; slots?: number[]; opts?: Partial<Settings>; factions?: FactionId[]; loot?: (CardType | null)[]; cap?: number; brains?: (Budget | null)[]; settled?: number; map?: MapTweak }
 /** Variante de carte, pour tester un réglage sans modifier les fichiers. */
 export interface MapTweak { map?: string; neutral?: Record<string, number>; region?: Record<string, number>; starts?: Record<number, string[][]> }
 export interface Result { winner: number | null; by?: string; turns: number; hillsAt: number[][]; income5: number[]; orders: number; cycle0: number; /** Chances de victoire estimées de chaque joueur à l'arrêt de la partie. */ odds: number[] }
@@ -24,7 +24,7 @@ if (!isMainThread) parentPort!.on('message', ({ id, jobs, tweak }: { id: number;
   if (tweak) applyTweak(tweak);
   parentPort!.postMessage({ id, res: jobs.map((j): Result => {
     chestOverride.table = j.loot ?? null;
-    const g = playGame(j.genomes, j.seed, j.opts, j.factions, j.slots, j.cap, j.brains);
+    const g = playGame(j.genomes, j.seed, j.opts, j.factions, j.slots, j.cap, j.brains, j.settled);
     return { winner: g.state.winner, by: g.state.winBy, turns: g.turns, hillsAt: g.hillsAt, income5: g.incomeAt5, orders: g.orders, cycle0: g.state.cycle[0], odds: j.genomes.map((_, p) => outlook(g.state, p)) };
   }) });
 });

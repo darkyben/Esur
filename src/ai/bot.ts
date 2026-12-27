@@ -7,7 +7,7 @@ export const GENES = {
   hill: 5, hillPull: 2, hillFinish: 12, hillBlock: 12, firstCapture: 3,
   cost: 0.45, deployCost: 0.25, expect: 0.35, margin: 0.5, threshold: 0.5,
   guard: 0.5, guardHill: 1.5, threat: 0.5, push: 0.7, enemyFirst: 0.5, defendShare: 0.3, bomb: 6, swap: 6,
-  guess: 3, guessGrow: 0.4, regroup: 2, rampart: 2, hidden: 2.5, chain: 1, creep: 2, haul: 3,
+  guess: 3, guessGrow: 0.4, regroup: 2, rampart: 2, hidden: 0.65, chain: 1, creep: 2, haul: 3,
 };
 export type Genome = Record<keyof typeof GENES, number>;
 export const GENE_KEYS = Object.keys(GENES) as (keyof typeof GENES)[];
@@ -50,13 +50,14 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   for (const h of hills) if (v.owner[h] >= 0) hillOwner.set(v.owner[h], (hillOwner.get(v.owner[h]) ?? 0) + 1);
   const value = new Array<number>(n).fill(0);
   const regionLeft = map.regions.map((r) => r.members.reduce((a, t) => a + (v.owner[t] === me ? 0 : 1 + army[t] * 0.25), 0));
+  const regionPull = regionLeft.map((left, r) => (noZones ? 0 : (g.region * map.regions[r].value) / Math.pow(Math.max(1, left), g.regionFocus)));
   const regionHeld = map.regions.map((r) => { const o = v.owner[r.members[0]]; return o >= 0 && o !== me && r.members.every((t) => v.owner[t] === o); });
   for (let t = 0; t < n; t++) {
     if (v.owner[t] === me || v.owner[t] === UNKNOWN) continue;
     const r = terr[t].region, rv = map.regions[r].value;
     let x = g.territory + (v.owner[t] === NEUTRAL ? g.neutral : g.enemy);
     x += perGain * GAIN_WORTH;
-    if (!noZones) x += (g.region * rv) / Math.pow(Math.max(1, regionLeft[r]), g.regionFocus);
+    x += regionPull[r];
     if (regionHeld[r]) x += g.deny * rv;
     if (v.creeps?.includes(t)) x += g.creep;
     let pull = 0;

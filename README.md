@@ -67,6 +67,22 @@ npm run balance -- 4000         # mesures, écrites dans docs/equilibrage.json
 npm run balance -- 1000 japon   # une seule carte
 ```
 
+### L'IA
+
+- `src/ai/bot.ts` : réflexe, un tour à la fois, environ 0,1 ms par décision.
+- `src/ai/think.ts` : réflexion. Elle essaie 16 plans, joue deux tours imaginaires avec les vraies règles et garde le meilleur. Elle découvre ainsi seule l'effet d'un pouvoir de peuple.
+- `src/ai/memory.ts` : mémoire. Elle suit 12 mondes possibles derrière le brouillard et les corrige à chaque tour avec ce qu'elle voit.
+- `src/ai/minds.ts` : ce que le jeu utilise, limité à 250 ms par IA et par tour.
+
+### Tester une race
+
+Les races à l'essai sont décrites dans `tools/races.ts`, jamais dans le jeu. Un joueur l'a, trois non, tous avec la même IA ; résultats dans `docs/races.json`.
+
+```sh
+node tools/run.mjs tools/races-test.ts 2000 réflexe nains   # premier tri, 10 secondes
+node tools/run.mjs tools/races-test.ts 600 16,1,2 nains     # avec réflexion, quelques minutes
+```
+
 Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), les cartes dans `src/engine/maps`.
 
 ## Cartes

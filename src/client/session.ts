@@ -1,8 +1,8 @@
 import { chooseFaction, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
 import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
-import { botOrders, chooseMissing } from '../ai/bot';
-import { genomeFor } from '../ai/genomes';
+import { chooseMissing } from '../ai/bot';
+import { Minds } from '../ai/minds';
 import { store } from './ui';
 
 /** Une partie, locale ou en ligne : l'interface ne fait pas la différence. */
@@ -22,7 +22,7 @@ interface Saved { state: GameState; theme: Theme; names: string[]; replay: Repla
 export const localGames = (): Saved[] => store.get<Saved[]>('solo', []);
 
 export class LocalSession implements Session {
-  local = true; onChange = () => {}; packet!: Packet;
+  local = true; onChange = () => {}; packet!: Packet; private minds = new Minds();
   constructor(private g: Saved) { this.refresh(); }
   static create(n: NewGame, name: string) {
     const seed = crypto.getRandomValues(new Int32Array(1))[0], count = n.players;
@@ -42,7 +42,7 @@ export class LocalSession implements Session {
   }
   private step(mine: Orders | null) {
     const s = this.g.state, r = { rng: s.rng ^ 0x2545f491 }, rand = () => nextRandom(r); chooseMissing(s, rand); const before = viewFor(s, 0);
-    const orders = s.players.map((p, i) => (!p.alive ? null : i === 0 ? sanitize(s, 0, mine) : sanitize(s, i, botOrders(viewFor(s, i), genomeFor(s.settings.mode), rand))));
+    const orders = s.players.map((p, i) => (!p.alive ? null : i === 0 ? sanitize(s, 0, mine) : sanitize(s, i, this.minds.orders(viewFor(s, i), rand, s.players[0].alive))));
     const res = resolveTurn(s, orders);
     this.g.state = res.state;
     this.g.frames?.push(frameOf(res.state)); if (this.g.tally) addTally(this.g.tally, res.all);
