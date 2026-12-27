@@ -19,9 +19,9 @@ export const DEFAULTS: Settings = {
   attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5, order: 'aleatoire', guard: false,
   piecesPerCard: 4, reinforceValue: 5,
   chest: { renfort: 1, echange: 1, bombe: 1, eclaireur: 1, rempart: 1 },
-  factions: false, hillIncome: -1, creep: false,
+  factions: false, hillIncome: -2, creep: false,
 };
-export const CREEP_ARMIES = 5;
+export const CREEP_ARMIES = 4;
 /** Un creep pour douze territoires environ. */
 export const CREEP_SHARE = 0.08;
 

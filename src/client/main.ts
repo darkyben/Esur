@@ -7,7 +7,7 @@ import '@fontsource/chakra-petch/latin-700.css';
 import './style.css';
 import './carte.css';
 import './fantasy.css';
-import { DEFAULTS, FACTIONS, MAPS, OFFERED, isMap, type FactionId } from '../engine/engine';
+import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, OFFERED, isMap, type FactionId } from '../engine/engine';
 import { TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { GameScreen, rules, shareGame } from './game';
 import { auth, past, profile, type Host } from './profile';
@@ -89,7 +89,7 @@ function create(solo: boolean) {
   };
   shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: home }, icon('back')), h('h1', { class: 'sub' }, solo ? 'Partie solo' : 'Nouvelle partie')),
     h('div', { class: 'form' }, maps, seg<NewGame['mode']>('Mode', [['collines', 'Trois collines'], ['conquete', 'Conquête']], n.mode, (v) => { n.mode = v; }),
-      seg<string>('Creeps (neutres à 5 défenseurs, avec un coffre)', [['non', 'Non'], ['oui', 'Oui']], n.creep ? 'oui' : 'non', (v) => { n.creep = v === 'oui'; store.set('creep', n.creep); }), seg<number>('Joueurs', [2, 3, 4, 5].map((x) => [x, String(x)]), n.players, (v) => { n.players = v; drawBots(); }), bots,
+      seg<string>(`Creeps (neutres à ${CREEP_ARMIES} défenseurs, avec un coffre)`, [['non', 'Non'], ['oui', 'Oui']], n.creep ? 'oui' : 'non', (v) => { n.creep = v === 'oui'; store.set('creep', n.creep); }), seg<number>('Joueurs', [2, 3, 4, 5].map((x) => [x, String(x)]), n.players, (v) => { n.players = v; drawBots(); }), bots,
       seg<NewGame['fog']>('Brouillard de guerre', [['normal', 'Normal'], ['leger', 'Léger'], ['aucun', 'Aucun']], n.fog, (v) => { n.fog = v; }),
       !solo && seg<number>('Temps par tour', [...TURN_HOURS.map((x) => [x, x / 24 + ' j'] as [number, string]), [0, 'Sans limite']], 72, (v) => { n.turnHours = v || null; }),
       seg<Theme>('Univers', [['fantastique', 'Fantastique'], ['spatial', 'Spatial']], n.theme, (v) => { n.theme = v; setTheme(v); }),
