@@ -4,7 +4,7 @@ export type GameMode = 'collines' | 'conquete';
 export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson';
 
 export interface TerritoryDef { id: string; name: string; sci: string; region: number; x: number; y: number; r: number; d: string; adj: number[]; neutral: number; hill: boolean }
-export interface RegionDef { id: string; name: string; sci: string; value: number; members: number[]; x: number; y: number; d: string }
+export interface RegionDef { id: string; name: string; sci: string; value: number; members: number[]; x: number; y: number; d: string; /** Couleur de la zone (#rrggbb). Absente : attribuée automatiquement. */ color?: string }
 export interface MapDef {
   id: string; name: string; bbox: number[]; territories: TerritoryDef[]; regions: RegionDef[]; hills: number[];
   /** Départs, par nombre de joueurs : liste d'emplacements, chacun une liste de territoires. */
