@@ -1,10 +1,21 @@
 import { DurableObject } from 'cloudflare:workers';
-import type { GameSummary, Me } from '../engine/protocol';
+import { cleanName, type Archive, type GameSummary, type Me, type PastGame, type Profile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
+import { statsOf, type ResultRow, type Tally } from '../engine/results';
 import { hex, sha, type Env, type Res } from './index';
 
 export interface User { id: string; name: string; account: boolean }
 const err = (error: string, status = 400) => ({ error, status });
-const cleanName = (n: string) => n.normalize('NFC').replace(/[\p{C}<>]/gu, '').trim().replace(/\s+/g, ' ').slice(0, 20);
+const isKey = (k: string) => /^[a-f0-9]{64}$/.test(k);
+const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** Code de secours : 16 caractères tirés au hasard, affichés une seule fois. */
+const newRecovery = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b, i) => (i && i % 4 === 0 ? '-' : '') + ALPHA[b % ALPHA.length]).join('');
+const bareCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
+const int = (v: unknown, max: number) => Math.min(max, Math.max(0, Math.floor(Number(v)) || 0));
+/** Une partie finie, commune à tous ses joueurs. */
+export interface Finished { code: string; solo: boolean; ended: number | null; mode: string; map: string; theme: string; turns: number; by: PastGame['by']; seats: SeatResult[] }
+interface Cred extends Record<string, SqlStorageValue> { id: string; name: string; login: string | null; salt: string | null; hash: string | null; recovery: string | null }
+type PastRow = { id: number; code: string; solo: number; ended: number; mode: string; map: string; theme: string; turns: number; rank: number; won: number; quit: number; by: string | null; seats: string; seat: number };
+const SCOPES: Record<StatScope, string> = { tous: '', amis: ' AND humans > 1', ia: ' AND humans = 1' };
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /\.push\.apple\.com$/];
 const b64u = (b: ArrayBuffer | Uint8Array | string) => btoa(typeof b === 'string' ? b : String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -20,8 +31,18 @@ export class Hub extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS members (uid TEXT NOT NULL, code TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (uid, code));
       CREATE TABLE IF NOT EXISTS push (endpoint TEXT PRIMARY KEY, uid TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS inbox (uid TEXT PRIMARY KEY, body TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, code TEXT NOT NULL, seat INTEGER NOT NULL, solo INTEGER NOT NULL, ended INTEGER NOT NULL,
+        mode TEXT NOT NULL, map TEXT NOT NULL, theme TEXT NOT NULL, turns INTEGER NOT NULL, players INTEGER NOT NULL, humans INTEGER NOT NULL, rank INTEGER NOT NULL, won INTEGER NOT NULL, quit INTEGER NOT NULL, by TEXT,
+        conquests INTEGER NOT NULL, destroyed INTEGER NOT NULL, lost INTEGER NOT NULL, chests INTEGER NOT NULL, seats TEXT NOT NULL, UNIQUE (uid, code));
+      CREATE INDEX IF NOT EXISTS results_uid ON results (uid, ended);
+      CREATE INDEX IF NOT EXISTS results_code ON results (code);
+      CREATE TABLE IF NOT EXISTS archives (code TEXT PRIMARY KEY, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS moved (uid TEXT PRIMARY KEY, dest TEXT NOT NULL);`);
+    // Migrations d'un annuaire déjà en ligne : on ajoute des colonnes, on ne détruit rien.
+    this.addColumn('users', 'recovery', 'TEXT'); if (this.addColumn('games', 'ended', 'INTEGER')) this.sql.exec("UPDATE games SET ended = created WHERE json_extract(summary, '$.status') = 'over'");
   }
+  private addColumn(table: string, col: string, type: string) { if (this.sql.exec<{ name: string }>(`SELECT name FROM pragma_table_info('${table}')`).toArray().some((c) => c.name === col)) return false; this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`); return true; }
   private one<T extends Record<string, SqlStorageValue>>(q: string, ...a: SqlStorageValue[]): T | null { return this.sql.exec<T>(q, ...a).toArray()[0] ?? null; }
   /** Limite simple en mémoire : au plus `max` essais par heure. */
   private limited(key: string, max: number) { const now = Date.now(), l = (this.hits.get(key) ?? []).filter((t) => now - t < 3600e3); l.push(now); this.hits.set(key, l); if (this.hits.size > 5000) this.hits.clear(); return l.length > max; }
@@ -33,15 +54,15 @@ export class Hub extends DurableObject<Env> {
     const id = crypto.randomUUID(); this.sql.exec('INSERT INTO users (id, name, created) VALUES (?, ?, ?)', id, n, Date.now()); this.session(id, th);
     return { ok: { me: { name: n, account: false } } };
   }
-  async register(uid: string, key: string): Promise<Res<{ me: Me }>> {
-    if (!/^[a-f0-9]{64}$/.test(key)) return err('Mot de passe invalide.');
+  async register(uid: string, key: string): Promise<Res<{ me: Me; recovery: string }>> {
+    if (!isKey(key)) return err('Mot de passe invalide.');
     const u = this.one<{ name: string; login: string | null }>('SELECT name, login FROM users WHERE id = ?', uid); if (!u) return err('Joueur inconnu', 404);
     if (u.login) return err('Ce joueur a déjà un compte.');
     // La clé reçue est déjà étirée côté client (PBKDF2, 600 000 tours) : un sel et un SHA-256 suffisent ici.
-    const salt = hex(crypto.getRandomValues(new Uint8Array(16))), hash = await sha(salt + key), login = u.name.toLowerCase();
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16))), hash = await sha(salt + key), login = u.name.toLowerCase(), recovery = newRecovery(), rh = await sha(salt + bareCode(recovery));
     if (this.one('SELECT 1 AS x FROM users WHERE login = ?', login)) return err('Un compte porte déjà ce pseudo. Reviens avec un autre pseudo.', 409);
-    this.sql.exec('UPDATE users SET login = ?, salt = ?, hash = ? WHERE id = ?', login, salt, hash, uid);
-    return { ok: { me: { name: u.name, account: true } } };
+    this.sql.exec('UPDATE users SET login = ?, salt = ?, hash = ?, recovery = ? WHERE id = ?', login, salt, hash, rh, uid);
+    return { ok: { me: { name: u.name, account: true }, recovery } };
   }
   async login(name: string, key: string, th: string, ip: string): Promise<Res<{ me: Me }>> {
     const login = cleanName(name).toLowerCase();
@@ -49,6 +70,53 @@ export class Hub extends DurableObject<Env> {
     const u = this.one<{ id: string; name: string; salt: string; hash: string }>('SELECT id, name, salt, hash FROM users WHERE login = ?', login);
     const h = await sha((u?.salt ?? 'x') + key); if (!u || h !== u.hash) return err('Pseudo ou mot de passe incorrect.', 401);
     this.session(u.id, th); return { ok: { me: { name: u.name, account: true } } };
+  }
+  private cred(uid: string) { return this.one<Cred>('SELECT id, name, login, salt, hash, recovery FROM users WHERE id = ?', uid); }
+  /** Mot de passe oublié : le code de secours en fixe un nouveau, ferme les autres sessions et sert une seule fois. */
+  async reset(name: string, code: string, key: string, th: string, ip: string): Promise<Res<{ me: Me; recovery: string }>> {
+    const login = cleanName(name).toLowerCase();
+    if (this.limited('r' + login, 10) || this.limited('i' + ip, 30)) return err('Trop d’essais. Réessaie dans une heure.', 429);
+    if (!isKey(key)) return err('Mot de passe invalide.');
+    const u = this.one<Cred>('SELECT id, name, login, salt, hash, recovery FROM users WHERE login = ?', login), rh = await sha((u?.salt ?? 'x') + bareCode(code));
+    if (!u?.recovery || rh !== u.recovery) return err('Pseudo ou code de secours incorrect.', 401);
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16))), recovery = newRecovery(), hash = await sha(salt + key), next = await sha(salt + bareCode(recovery));
+    // Relu après les calculs : un même code ne peut pas servir deux fois en parallèle.
+    if (this.cred(u.id)?.recovery !== rh) return err('Ce code de secours vient de servir.', 409);
+    this.sql.exec('UPDATE users SET salt = ?, hash = ?, recovery = ? WHERE id = ?', salt, hash, next, u.id);
+    this.sql.exec('DELETE FROM sessions WHERE uid = ?', u.id); this.session(u.id, th);
+    return { ok: { me: { name: u.name, account: true }, recovery } };
+  }
+  /** Change le pseudo ou le mot de passe. Un compte doit redonner son mot de passe ; un invité n'en a pas. */
+  async edit(uid: string, th: string, e: { name: string; key: string; newKey: string }): Promise<Res<{ me: Me }>> {
+    const u = this.cred(uid), n = cleanName(e.name); if (!u) return err('Joueur inconnu', 404);
+    if (n.length < 2) return err('Choisis un pseudo d’au moins 2 caractères.');
+    if (!u.login) { this.sql.exec('UPDATE users SET name = ? WHERE id = ?', n, uid); return { ok: { me: { name: n, account: false } } }; }
+    if (this.limited('e' + uid, 15)) return err('Trop d’essais. Réessaie dans une heure.', 429);
+    if (!isKey(e.newKey)) return err('Mot de passe invalide.');
+    if ((await sha(u.salt + e.key)) !== u.hash) return err('Mot de passe incorrect.', 401);
+    const hash = await sha(u.salt + e.newKey), login = n.toLowerCase();
+    if (this.one('SELECT 1 AS x FROM users WHERE login = ? AND id <> ?', login, uid)) return err('Un compte porte déjà ce pseudo.', 409);
+    this.sql.exec('UPDATE users SET name = ?, login = ?, hash = ? WHERE id = ?', n, login, hash, uid);
+    // Même pseudo : c'est un changement de mot de passe, les autres appareils devront se reconnecter.
+    if (login === u.login) this.logoutOthers(uid, th);
+    return { ok: { me: { name: n, account: true } } };
+  }
+  async renewRecovery(uid: string, key: string): Promise<Res<{ recovery: string }>> {
+    const u = this.cred(uid); if (!u?.login) return err('Crée d’abord un compte.');
+    if (this.limited('e' + uid, 15)) return err('Trop d’essais. Réessaie dans une heure.', 429);
+    if ((await sha(u.salt + key)) !== u.hash) return err('Mot de passe incorrect.', 401);
+    const recovery = newRecovery(); this.sql.exec('UPDATE users SET recovery = ? WHERE id = ?', await sha(u.salt + bareCode(recovery)), uid);
+    return { ok: { recovery } };
+  }
+  logoutOthers(uid: string, th: string) { return this.sql.exec('DELETE FROM sessions WHERE uid = ? AND th <> ? RETURNING th', uid, th).toArray().length; }
+  /** Verse un joueur invité dans un compte. Rend les parties où il faut changer l'occupant de la place. */
+  absorb(from: string, to: string): string[] {
+    const codes = this.sql.exec<{ code: string }>('SELECT code FROM members WHERE uid = ? UNION SELECT code FROM results WHERE uid = ? AND solo = 0', from, from).toArray().map((r) => r.code);
+    this.sql.exec('INSERT OR REPLACE INTO moved VALUES (?, ?)', from, to); this.sql.exec('UPDATE moved SET dest = ? WHERE dest = ?', to, from);
+    this.sql.exec('UPDATE OR IGNORE results SET uid = ? WHERE uid = ?', to, from);
+    this.sql.exec('UPDATE games SET owner = ? WHERE owner = ?', to, from); this.sql.exec('UPDATE push SET uid = ? WHERE uid = ?', to, from);
+    this.sql.exec('DELETE FROM sessions WHERE uid = ?', from);
+    return codes;
   }
   logout(th: string) { this.sql.exec('DELETE FROM sessions WHERE th = ?', th); }
   auth(th: string): User | null {
@@ -60,18 +128,71 @@ export class Hub extends DurableObject<Env> {
   reserve(uid: string, code: string): Res<true> {
     if (this.limited('c' + uid, 20)) return err('Trop de parties créées. Réessaie dans une heure.', 429);
     if (this.exists(code)) return err('Réessaie.', 409);
-    this.sql.exec('INSERT INTO games VALUES (?, ?, ?, NULL)', code, Date.now(), uid); return { ok: true };
+    this.sql.exec('INSERT INTO games (code, created, owner) VALUES (?, ?, ?)', code, Date.now(), uid); return { ok: true };
   }
   exists(code: string) { return !!this.one('SELECT 1 AS x FROM games WHERE code = ?', code); }
   /** Une partie met à jour sa ligne dans l'annuaire : qui y joue, et qui doit agir. */
   update(code: string, s: Omit<GameSummary, 'myTurn'>, members: { uid: string; waiting: boolean }[]) {
     this.sql.exec('UPDATE games SET summary = ? WHERE code = ?', JSON.stringify(s), code);
+    if (s.status === 'over') this.sql.exec('UPDATE games SET ended = ? WHERE code = ? AND ended IS NULL', Date.now(), code);
     this.sql.exec('DELETE FROM members WHERE code = ?', code);
     for (const m of members) this.sql.exec('INSERT OR REPLACE INTO members VALUES (?, ?, ?)', m.uid, code, m.waiting ? 1 : 0);
   }
+  activeOf(uid: string) { return this.sql.exec<{ code: string }>("SELECT m.code FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND json_extract(g.summary, '$.status') <> 'over'", uid).toArray().map((r) => r.code); }
+  /** Parties en cours, et celles finies depuis moins d'une semaine. Les autres sont dans l'historique. */
   gamesOf(uid: string): GameSummary[] {
-    return this.sql.exec<{ summary: string; waiting: number }>('SELECT g.summary, m.waiting FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND g.summary IS NOT NULL ORDER BY m.waiting DESC, g.created DESC LIMIT 30', uid)
+    return this.sql.exec<{ summary: string; waiting: number }>('SELECT g.summary, m.waiting FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND g.summary IS NOT NULL AND (g.ended IS NULL OR g.ended > ?) ORDER BY m.waiting DESC, g.created DESC LIMIT 30', uid, Date.now() - 7 * 864e5)
       .toArray().map((r) => ({ ...JSON.parse(r.summary), myTurn: !!r.waiting }));
+  }
+
+  // ---------- Historique et statistiques ----------
+  record(g: Finished, who: { uid: string; seat: number; tally: Tally | null }[]) {
+    const ended = g.ended ?? this.one<{ created: number }>('SELECT created FROM games WHERE code = ?', g.code)?.created ?? Date.now(), humans = g.seats.filter((x) => !x.bot).length;
+    for (const w of who) {
+      const uid = this.one<{ dest: string }>('SELECT dest FROM moved WHERE uid = ?', w.uid)?.dest ?? w.uid, x = g.seats[w.seat], t = w.tally;
+      this.sql.exec(`INSERT OR IGNORE INTO results (uid, code, seat, solo, ended, mode, map, theme, turns, players, humans, rank, won, quit, by, conquests, destroyed, lost, chests, seats) VALUES (${Array(20).fill('?').join()})`,
+        uid, g.code, w.seat, g.solo ? 1 : 0, ended, g.mode, g.map, g.theme, g.turns, g.seats.length, humans, x.rank, x.rank === 1 && !x.quit ? 1 : 0, x.quit ? 1 : 0, g.by,
+        t?.conquests ?? 0, t?.destroyed ?? 0, t?.lost ?? 0, t?.chests ?? 0, JSON.stringify(g.seats));
+    }
+  }
+  /** Partie solo : jouée sur l'appareil, donc déclarée par lui. Elle ne compte que dans « Contre l'IA ». */
+  recordSolo(uid: string, r: SoloReport): Res<true> {
+    if (this.limited('s' + uid, 60)) return err('Trop de parties envoyées. Réessaie dans une heure.', 429);
+    const a = r?.archive, n = Array.isArray(r?.seats) ? r.seats.length : 0;
+    if (!/^S[a-z0-9]{4,12}$/.test(String(r?.id)) || n < 2 || n > 5 || !a || !Array.isArray(a.frames) || a.frames.length > 400 || !a.frames.every((f) => typeof f === 'string' && /^[.0-4]{1,1000}$/.test(f)) || !Array.isArray(a.tally) || a.tally.length !== n) return err('Partie illisible.');
+    const seats = r.seats.map((x, i): SeatResult => ({ name: cleanName(String(x?.name ?? '')) || 'Joueur', bot: i > 0, rank: Math.max(1, int(x?.rank, n)), ...(i === 0 && x?.quit ? { quit: true } : {}) }));
+    const tally = a.tally.map((t): Tally => ({ conquests: int(t?.conquests, 1e5), destroyed: int(t?.destroyed, 1e7), lost: int(t?.lost, 1e7), chests: int(t?.chests, 1e4) }));
+    const map = String(a.map).replace(/[^a-z0-9-]/gi, '').slice(0, 40), code = `solo:${uid}:${r.id}`, now = Date.now(), ended = int(r.ended, now) || now;
+    this.record({ code, solo: true, ended, mode: r.mode === 'conquete' ? 'conquete' : 'collines', map, theme: r.theme === 'spatial' ? 'spatial' : 'fantastique', turns: int(r.turns, 1000), by: r.by === 'collines' || r.by === 'elimination' ? r.by : null, seats }, [{ uid, seat: 0, tally: tally[0] }]);
+    this.sql.exec('INSERT OR IGNORE INTO archives VALUES (?, ?)', code, JSON.stringify({ map, from: Math.max(1, int(a.from, 1000)), frames: a.frames, tally } satisfies Archive));
+    return { ok: true };
+  }
+  unrecorded(uid: string) {
+    return this.sql.exec<{ code: string }>("SELECT m.code FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND json_extract(g.summary, '$.status') = 'over' AND NOT EXISTS (SELECT 1 FROM results r WHERE r.uid = m.uid AND r.code = m.code) LIMIT 20", uid).toArray().map((r) => r.code);
+  }
+  profile(uid: string): Profile {
+    const u = this.one<{ name: string; login: string | null; recovery: string | null; created: number }>('SELECT name, login, recovery, created FROM users WHERE id = ?', uid)!;
+    const rows = this.sql.exec('SELECT ended, humans, players, mode, turns, rank, won, quit, conquests, destroyed, lost, chests FROM results WHERE uid = ? ORDER BY ended, id', uid).toArray().map((r) => ({ ...r, won: !!r.won, quit: !!r.quit }) as unknown as ResultRow);
+    // Bilan face à chaque ami : qui a fini devant l'autre dans les parties communes.
+    const rivals = this.sql.exec<{ name: string; games: number; wins: number; losses: number }>(`SELECT u.name, COUNT(*) AS games, SUM(a.quit < b.quit OR (a.quit = b.quit AND a.rank < b.rank)) AS wins, SUM(a.quit > b.quit OR (a.quit = b.quit AND a.rank > b.rank)) AS losses
+      FROM results a JOIN results b ON b.code = a.code AND b.uid <> a.uid JOIN users u ON u.id = b.uid WHERE a.uid = ? GROUP BY b.uid ORDER BY games DESC, wins DESC LIMIT 30`, uid).toArray();
+    return { me: { name: u.name, account: !!u.login }, since: u.created, recovery: !!u.recovery, rivals,
+      stats: { tous: statsOf(rows), amis: statsOf(rows.filter((r) => r.humans > 1)), ia: statsOf(rows.filter((r) => r.humans === 1)) } };
+  }
+  private past(r: PastRow): PastGame {
+    const seats: SeatResult[] = JSON.parse(r.seats); seats[r.seat].me = true;
+    return { id: r.id, ended: r.ended, solo: !!r.solo, code: r.solo ? null : r.code, mode: r.mode as PastGame['mode'], map: r.map, theme: r.theme as PastGame['theme'], turns: r.turns, rank: r.rank, won: !!r.won, quit: !!r.quit, by: r.by as PastGame['by'], seats };
+  }
+  /** Du plus récent au plus ancien, par pages. `before` = « date-id » de la dernière ligne reçue. */
+  history(uid: string, scope: string, before: string): { games: PastGame[]; next: string | null } {
+    const f = Object.hasOwn(SCOPES, scope) ? SCOPES[scope as StatScope] : '', c = before.match(/^(\d{1,15})-(\d{1,12})$/), at = c ? Number(c[1]) : 9e15, id = c ? Number(c[2]) : 0;
+    const rows = this.sql.exec<PastRow>(`SELECT * FROM results WHERE uid = ? AND (ended < ? OR (ended = ? AND id < ?))${f} ORDER BY ended DESC, id DESC LIMIT 21`, uid, at, at, id).toArray(), page = rows.slice(0, 20), last = page[19];
+    return { games: page.map((r) => this.past(r)), next: rows.length > 20 ? `${last.ended}-${last.id}` : null };
+  }
+  pastGame(uid: string, id: number): { game: PastGame; archive: Archive | null } | null {
+    const r = this.one<PastRow>('SELECT * FROM results WHERE id = ? AND uid = ?', id, uid); if (!r) return null;
+    const a = this.one<{ body: string }>('SELECT body FROM archives WHERE code = ?', r.code);
+    return { game: this.past(r), archive: a && JSON.parse(a.body) };
   }
 
   // ---------- Notifications (Web Push, sans contenu chiffré : le service worker relit /api/inbox) ----------

@@ -1,3 +1,4 @@
+import type { Stats, Tally } from './results';
 import type { FactionId, Orders, SeenEvent, Settings, View } from './types';
 export type Theme = 'fantastique' | 'spatial';
 export interface Seat { name: string; bot: boolean; faction: FactionId; committed: boolean; empty?: boolean }
@@ -11,6 +12,19 @@ export interface Packet {
 }
 export interface GameSummary { code: string; status: Packet['status']; theme: Theme; turn: number; names: string[]; myTurn: boolean; deadline: number | null }
 export interface Me { name: string; account: boolean }
+/** Un joueur dans une partie finie. `me` désigne celui qui lit. */
+export interface SeatResult { name: string; bot: boolean; rank: number; quit?: boolean; me?: boolean }
+/** Une ligne d'historique. */
+export interface PastGame { id: number; ended: number; solo: boolean; code: string | null; mode: Settings['mode']; map: string; theme: Theme; turns: number; rank: number; won: boolean; quit: boolean; by: 'collines' | 'elimination' | null; seats: SeatResult[] }
+/** Le film d'une partie finie : un cliché par tour à partir du tour `from`, et les compteurs de chaque joueur (null si la partie date d'avant les statistiques). */
+export interface Archive { map: string; from: number; frames: string[]; tally: Tally[] | null }
+export interface Rival { name: string; games: number; wins: number; losses: number }
+export interface Profile { me: Me; since: number; recovery: boolean; stats: Record<StatScope, Stats>; rivals: Rival[] }
+export type StatScope = 'tous' | 'amis' | 'ia';
+/** Une partie solo terminée, envoyée par l'appareil qui l'a jouée. */
+export interface SoloReport { id: string; ended: number; mode: Settings['mode']; theme: Theme; turns: number; by: PastGame['by']; seats: SeatResult[]; archive: Archive }
+/** Un pseudo tel qu'il est enregistré. La clé du mot de passe en dépend : client et serveur doivent le nettoyer pareil. */
+export const cleanName = (n: string) => n.normalize('NFC').replace(/[\p{C}<>]/gu, '').trim().replace(/\s+/g, ' ').slice(0, 20).trim();
 export interface NewGame { mode: Settings['mode']; fog: Settings['fog']; theme: Theme; players: number; bots: number; turnHours: number | null; factions: boolean; faction?: FactionId }
 export const BOT_NAMES = ['Morgane', 'Gwenc’hlan', 'Nominoë', 'Dahut', 'Merlin'];
 export const TURN_HOURS = [24, 72, 168];

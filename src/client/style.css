@@ -46,6 +46,19 @@ input[type='text'], input[type='password'] { width: 100%; min-height: 50px; padd
 .pick { text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); } .pick strong, .pick small { display: block; } .pick small { color: var(--dim); font-size: .94em; } .pick.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .lobby { display: grid; gap: 6px; } .lobby li { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px; background: var(--bg); border-radius: var(--r); } .lobby i { width: 16px; height: 16px; border-radius: 50%; background: var(--c); } .lobby small { color: var(--dim); }
 
+/* Profil, statistiques, historique */
+.who-am-i { position: absolute; right: 0; top: 0; z-index: 1; } .who-am-i .btn { max-width: 60vw; overflow: hidden; }
+.wide { gap: 18px; } .form > .btn { width: 100%; } .check { display: flex; gap: 10px; align-items: center; min-height: 44px; } .check input { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.code { font: 700 22px/1.4 ui-monospace, monospace; text-align: center; padding: 12px 6px; background: var(--bg); border-radius: var(--r); }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .tile { display: grid; gap: 2px; align-content: start; padding: 10px; background: var(--bg); border-radius: var(--r); } .tile strong { font-size: 1.35em; line-height: 1.1; } .tile span { color: var(--dim); font-size: .88em; line-height: 1.15; }
+.tbl { width: 100%; border-collapse: collapse; } .tbl th, .tbl td { padding: 8px 6px; text-align: right; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; } .tbl th:first-child { text-align: left; font-weight: 700; overflow-wrap: anywhere; } .tbl thead th { border: 0; color: var(--dim); font-weight: 500 !important; font-size: .88em; padding-top: 0; } .tbl small { display: block; color: var(--dim); font-weight: 500; }
+.board th, .board td { padding: 8px 4px; } .board th:first-child { padding-left: 0; }
+.scroll { overflow-x: auto; } .who { display: flex; align-items: center; gap: 8px; } .past.won strong { color: var(--accent); }
+.mini { width: 100%; max-height: 62vh; display: block; } .mini path { fill: var(--c); stroke: var(--sea); stroke-width: 1; } .mini .region { fill: none; stroke: var(--region); stroke-width: 3; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px 16px; } .keys span { display: inline-flex; align-items: center; gap: 6px; } .keys b { font-variant-numeric: tabular-nums; min-width: 1.4em; }
+.curve { width: 100%; display: block; touch-action: pan-y; cursor: crosshair; } .curve .series { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .curve .grid { stroke: var(--line); stroke-width: 1; } .curve .cursor { stroke: var(--dim); stroke-width: 1; } .curve .cdot { fill: var(--c); stroke: var(--panel); stroke-width: 2; } .curve .tick { fill: var(--dim); font-size: 12px; text-anchor: end; }
+@media (min-width: 1000px) { .column:has(.wide) { width: min(640px, 100%); } .tiles { grid-template-columns: repeat(4, 1fr); } }
+
 /* Partie */
 .game { position: fixed; inset: 0; overflow: hidden; background: var(--sea); user-select: none; -webkit-user-select: none; }
 .stage, .map { position: absolute; inset: 0; width: 100%; height: 100%; } .map { touch-action: none; display: block; cursor: grab; } .map:active { cursor: grabbing; }

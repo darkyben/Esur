@@ -8,6 +8,13 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 - **Conquête** : le dernier en jeu gagne.
 - Les règles de base sont celles de war.app : attaque 0,6, défense 0,7, sans hasard, une armée reste en garde, 5 armées par tour plus le bonus de chaque zone tenue en entier.
 
+## Comptes et historique
+
+- On joue avec un simple pseudo. Le compte (pseudo et mot de passe) est facultatif et garde tout ce qui a été joué en invité. Pas d'e-mail : un code de secours, montré une fois, permet de changer un mot de passe oublié.
+- `/profil` : statistiques (toutes, entre amis, contre l'IA), bilan face à chaque ami, historique, réglages du compte. `/profil/partie/N` : classement, courbe et carte rejouée tour par tour.
+- Les résultats sont dans l'annuaire (`Hub`), le film d'une partie en ligne dans son objet `Game`. Les parties solo sont envoyées par l'appareil une fois finies.
+- Schéma : `Hub` ajoute ses tables et colonnes au démarrage (`addColumn`), sans rien effacer. Les parties finies avant l'historique y entrent à la première visite du profil.
+
 ## Lancer
 
 ```sh

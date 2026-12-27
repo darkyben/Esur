@@ -1,5 +1,6 @@
 import { createGame, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
-import { BOT_NAMES, type GameSummary, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
+import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
+import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
 import { botOrders } from '../ai/bot';
 import { genomeFor } from '../ai/genomes';
 import { store } from './ui';
@@ -15,7 +16,7 @@ export interface Session {
   close(): void;
 }
 
-interface Saved { state: GameState; theme: Theme; names: string[]; replay: Replay | null; id: string; at: number }
+interface Saved { state: GameState; theme: Theme; names: string[]; replay: Replay | null; id: string; at: number; frames?: string[]; tally?: Tally[]; done?: boolean }
 export const localGames = (): Saved[] => store.get<Saved[]>('solo', []);
 
 export class LocalSession implements Session {
@@ -26,7 +27,7 @@ export class LocalSession implements Session {
     const pool: FactionId[] = ['voile', 'horde', 'bastion', 'moisson'];
     const fac: FactionId[] = Array.from({ length: count }, (_, i) => (i === 0 ? n.faction ?? 'aucun' : pool[(Math.abs(seed) + i) % 4]));
     const state = createGame(count, seed, { mode: n.mode, fog: n.fog, factions: n.factions }, fac);
-    return new LocalSession({ state, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now() });
+    return new LocalSession({ state, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now(), frames: [frameOf(state)], tally: newTally(count) });
   }
   static open(id: string) { const g = localGames().find((x) => x.id === id); return g ? new LocalSession(g) : null; }
   private refresh() {
@@ -44,11 +45,24 @@ export class LocalSession implements Session {
     const orders = s.players.map((p, i) => (!p.alive ? null : i === 0 ? sanitize(s, 0, mine) : sanitize(s, i, botOrders(viewFor(s, i), genomeFor(s.settings.mode), rand))));
     const res = resolveTurn(s, orders);
     this.g.state = res.state;
+    this.g.frames?.push(frameOf(res.state)); if (this.g.tally) addTally(this.g.tally, res.all);
     this.g.replay = { turn: s.turn, owner: before.owner, armies: before.armies, events: res.seen[0] };
   }
-  async commit(o: Orders) { this.step(o); this.refresh(); this.onChange(); }
+  /** Garde le résultat pour l'historique du joueur ; il part dès qu'une session est ouverte. */
+  private report(quit: boolean) {
+    const { state: s, frames, tally, done } = this.g; if (done || !frames || !tally || import.meta.env.VITE_DEMO) return;
+    this.g.done = true; const rank = ranks(s);
+    const r: SoloReport = { id: this.g.id, ended: Date.now(), mode: s.settings.mode, theme: this.g.theme, turns: s.turn, by: s.winBy ?? null, seats: this.g.names.map((name, i) => ({ name, bot: i > 0, rank: rank[i], ...(quit && i === 0 ? { quit: true } : {}) })), archive: { map: s.settings.mapId, from: 1, frames, tally } };
+    store.set('soloDone', [...store.get<SoloReport[]>('soloDone', []), r].slice(-20)); void flushSolo();
+  }
+  async commit(o: Orders) {
+    this.step(o);
+    // Éliminé : les IA finissent entre elles, et le joueur revoit le tour où il est tombé.
+    const last = this.g.replay; for (let k = 0; k < 60 && !this.g.state.players[0].alive && this.g.state.winner === null; k++) this.step(null);
+    this.g.replay = last; if (this.g.state.winner !== null || !this.g.state.players[0].alive) this.report(false);
+    this.refresh(); this.onChange(); }
   async uncommit() {}
-  async resign() { store.set('solo', localGames().filter((x) => x.id !== this.g.id)); }
+  async resign() { if (this.g.state.turn > 1 && this.g.state.winner === null) this.report(true); store.set('solo', localGames().filter((x) => x.id !== this.g.id)); }
   close() {}
 }
 
@@ -62,6 +76,18 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   if (!r.ok) throw new ApiError(j?.error ?? 'Le serveur ne répond pas correctement.');
   return j as T;
 }
+let flushing = false;
+/** Envoie les parties solo finies. Sans session ou sans réseau, elles attendent sur l'appareil. */
+export async function flushSolo() {
+  if (flushing) return; flushing = true;
+  try {
+    for (const r of store.get<SoloReport[]>('soloDone', [])) {
+      const x = await fetch('/api/history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(r) });
+      if (!x.ok && x.status !== 400 && x.status !== 413) break;
+      store.set('soloDone', store.get<SoloReport[]>('soloDone', []).filter((o) => o.id !== r.id));
+    }
+  } catch { /* on réessaiera à l'accueil */ } finally { flushing = false; }
+}
 /** Y a-t-il un serveur ? Faux dans la version de démonstration autonome. */
 export async function serverUp(): Promise<{ up: boolean; me: Me | null }> {
   if (import.meta.env.VITE_DEMO) return { up: false, me: null };
@@ -71,7 +97,7 @@ export async function serverUp(): Promise<{ up: boolean; me: Me | null }> {
 /** Le mot de passe ne quitte jamais l'appareil : seule une clé dérivée est envoyée. */
 export async function deriveKey(name: string, password: string): Promise<string> {
   const e = new TextEncoder(), k = await crypto.subtle.importKey('raw', e.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: e.encode('esur:' + name.trim().toLowerCase()), iterations: 600000 }, k, 256);
+  const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: e.encode('esur:' + cleanName(name).toLowerCase()), iterations: 600000 }, k, 256);
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 export const myGames = () => api<{ games: GameSummary[] }>('/games').then((r) => r.games);

@@ -9,7 +9,8 @@ import './style.css';
 import { FACTIONS, MAPS, type FactionId } from '../engine/engine';
 import { TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { GameScreen, rules, shareGame } from './game';
-import { LocalSession, OnlineSession, api, deriveKey, localGames, myGames, serverUp, type Session } from './session';
+import { login, past, profile, type Host } from './profile';
+import { LocalSession, OnlineSession, api, flushSolo, localGames, myGames, serverUp, type Session } from './session';
 import { h, icon, modal, s, store, toast } from './ui';
 import { disablePush, enablePush, pushState } from './push';
 
@@ -30,17 +31,21 @@ const seg = <T extends string | number>(label: string, opts: [T, string][], val:
   draw(); return h('div', { class: 'field' }, h('span', { class: 'label' }, label), box);
 };
 
+const host: Host = { shell, go, home: () => void home(), me: () => me, setMe: (m) => { me = m; } };
+const openProfile = () => { go('/profil'); profile(host); };
+
 function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }); }
 
 async function home() {
   lobby?.close(); lobby = null;
   const solo = localGames(), list = h('div', { class: 'games' });
   const row = (title: string, sub: string, act: boolean, run: () => void, t: Theme) => h('button', { class: 'gamerow' + (act ? ' act' : ''), onclick: run }, h('i', { class: 'th ' + t }), h('span', { class: 'grow' }, h('strong', {}, title), h('small', {}, sub)), act && h('em', {}, 'À toi'), icon('next', 16));
-  shell(h('header', { class: 'logo' }, h('h1', {}, 'ESUR'), h('p', {}, 'Ordres secrets, résolution simultanée. Trois collines à tenir.')),
+  shell(up && h('div', { class: 'who-am-i' }, me ? h('button', { class: 'btn small', onclick: openProfile }, icon('user', 18), me.name) : h('button', { class: 'btn small', onclick: () => login(host, home) }, icon('user', 18), 'Se connecter')),
+    h('header', { class: 'logo' }, h('h1', {}, 'ESUR'), h('p', {}, 'Ordres secrets, résolution simultanée. Trois collines à tenir.')),
     h('div', { class: 'stack' }, h('button', { class: 'btn primary big', onclick: () => create(!up) }, up ? 'Nouvelle partie' : 'Jouer contre l’IA'),
       up && h('button', { class: 'btn big', onclick: () => create(true) }, icon('bot'), 'Jouer en solo contre l’IA'), up && h('button', { class: 'btn big', onclick: join }, 'Rejoindre avec un code')),
     list, h('div', { class: 'row wrap foot' }, seg<Theme>('Univers', [['fantastique', 'Fantastique'], ['spatial', 'Spatial']], theme(), setTheme)),
-    h('div', { class: 'row wrap foot' }, h('button', { class: 'btn', onclick: () => rules() }, icon('log'), 'Règles'), up && h('button', { class: 'btn', onclick: account }, icon('user'), me ? me.name : 'Compte'), up && me && h('button', { class: 'btn', onclick: notif }, icon('bell'), 'Notifications')));
+    h('div', { class: 'row wrap foot' }, h('button', { class: 'btn', onclick: () => rules() }, icon('log'), 'Règles'), up && me && h('button', { class: 'btn', onclick: openProfile }, icon('list'), 'Statistiques et historique'), up && me && h('button', { class: 'btn', onclick: notif }, icon('bell'), 'Notifications')));
   for (const g of solo) list.append(row('Solo contre ' + g.names.slice(1).join(', '), g.state.winner !== null ? 'Terminée' : `Tour ${g.state.turn}`, false, () => { const l = LocalSession.open(g.id); if (l) play(l); }, g.theme));
   if (up && me) try { for (const g of (await myGames()).reverse()) list.prepend(row(g.names.join(', '), `${g.code} · ${g.status === 'lobby' ? 'en attente de joueurs' : g.status === 'over' ? 'terminée' : 'tour ' + g.turn}`, g.myTurn, () => openGame(g.code), g.theme)); } catch (e) { fail(e); }
   if (list.childElementCount) list.prepend(h('h2', {}, 'Tes parties'));
@@ -50,8 +55,8 @@ async function home() {
 function identify(then: () => void) {
   if (me) return then();
   const inp = h('input', { type: 'text', maxlength: 20, autocomplete: 'nickname', 'aria-label': 'Ton pseudo', placeholder: 'Ton pseudo' }) as HTMLInputElement;
-  const run = async () => { try { me = (await api<{ me: Me }>('/guest', 'POST', { name: inp.value })).me; close(); then(); } catch (e) { fail(e); } };
-  const close = modal('Comment t’appelles-tu ?', h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); run(); } }, inp, h('button', { class: 'btn primary' }, 'Continuer'), h('button', { class: 'btn link', type: 'button', onclick: () => { close(); login(then); } }, 'J’ai déjà un compte')), []);
+  const run = async () => { try { me = (await api<{ me: Me }>('/guest', 'POST', { name: inp.value })).me; void flushSolo(); close(); then(); } catch (e) { fail(e); } };
+  const close = modal('Comment t’appelles-tu ?', h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); run(); } }, inp, h('button', { class: 'btn primary' }, 'Continuer'), h('button', { class: 'btn link', type: 'button', onclick: () => { close(); login(host, then); } }, 'J’ai déjà un compte')), []);
   inp.focus();
 }
 
@@ -100,18 +105,6 @@ function showLobby(ses: OnlineSession) {
   ses.onChange = draw; draw();
 }
 
-function login(then: () => void) {
-  const n = h('input', { type: 'text', maxlength: 20, autocomplete: 'username', placeholder: 'Pseudo', 'aria-label': 'Pseudo' }) as HTMLInputElement, p = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Mot de passe', 'aria-label': 'Mot de passe' }) as HTMLInputElement;
-  const close = modal('Se connecter', h('form', { class: 'stack', onsubmit: async (e: Event) => { e.preventDefault(); try { me = (await api<{ me: Me }>('/login', 'POST', { name: n.value, key: await deriveKey(n.value, p.value) })).me; close(); then(); } catch (x) { fail(x); } } }, n, p, h('button', { class: 'btn primary' }, 'Se connecter')), []);
-  n.focus();
-}
-function account() {
-  if (!me) return identify(home);
-  if (me.account) return void modal(me.name, h('p', {}, 'Tu peux retrouver tes parties sur n’importe quel appareil avec ton pseudo et ton mot de passe.'), [{ label: 'Se déconnecter', run: async () => { try { await disablePush(); await api('/logout', 'POST', {}); me = null; home(); } catch (e) { fail(e); } } }, { label: 'Fermer', primary: true }]);
-  const p = h('input', { type: 'password', autocomplete: 'new-password', minlength: 8, required: true, placeholder: 'Mot de passe (8 caractères ou plus)', 'aria-label': 'Mot de passe' }) as HTMLInputElement;
-  const close = modal('Créer un compte', h('form', { class: 'stack', onsubmit: async (e: Event) => { e.preventDefault(); if (p.value.length < 8) return toast('8 caractères au minimum'); try { me = (await api<{ me: Me }>('/register', 'POST', { key: await deriveKey(me!.name, p.value) })).me; close(); toast('Compte créé'); home(); } catch (x) { fail(x); } } }, h('p', {}, `Ajoute un mot de passe à « ${me.name} » pour retrouver tes parties sur un autre appareil. Il n’y a pas de récupération par e-mail : note-le.`), h('input', { type: 'text', autocomplete: 'username', value: me.name, hidden: true }), p, h('button', { class: 'btn primary' }, 'Créer le compte')), []);
-  p.focus();
-}
 async function notif() {
   const st = await pushState();
   if (st === 'impossible') return void modal('Notifications', h('p', {}, /iPhone|iPad/.test(navigator.userAgent) ? 'Sur iPhone, ajoute d’abord ESUR à l’écran d’accueil (Partager, puis « Sur l’écran d’accueil »), ouvre-le depuis cette icône et reviens ici.' : 'Ce navigateur ne prend pas en charge les notifications.'));
@@ -122,11 +115,14 @@ async function notif() {
 function route() {
   screen?.destroy(); screen = null; lobby?.close(); lobby = null;
   const m = location.pathname.match(/^\/g\/([A-Z0-9]{4,6})$/i);
+  const g = location.pathname.match(/^\/profil(?:\/partie\/(\d+))?$/);
+  if (up && me && g) return void (g[1] ? past(host, Number(g[1])) : profile(host));
   if (up && m) openGame(m[1].toUpperCase()); else home();
 }
 (async () => {
   setTheme(theme()); ({ up, me } = await serverUp());
   if (up && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (up) addEventListener('popstate', route);
+  if (up && me) void flushSolo();
   route();
 })();
