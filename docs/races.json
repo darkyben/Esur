@@ -202,6 +202,19 @@
      "taiwan": 22,
      "tremac": 27
     }
+   },
+   "16,1,2": {
+    "victoires": 24.8,
+    "marge": 3.5,
+    "parties": 600,
+    "tours": 23.3,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 28,
+     "japon": 21,
+     "taiwan": 25,
+     "tremac": 26
+    }
    }
   },
   "t_garde": {
@@ -215,6 +228,19 @@
      "bretagne2": 11,
      "japon": 13,
      "taiwan": 10,
+     "tremac": 17
+    }
+   },
+   "16,1,2": {
+    "victoires": 13.3,
+    "marge": 2.7,
+    "parties": 600,
+    "tours": 23.3,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 14,
+     "japon": 11,
+     "taiwan": 12,
      "tremac": 17
     }
    }
@@ -246,6 +272,19 @@
      "japon": 28,
      "taiwan": 30,
      "tremac": 32
+    }
+   },
+   "16,1,2": {
+    "victoires": 26,
+    "marge": 3.5,
+    "parties": 600,
+    "tours": 22.7,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 26,
+     "japon": 26,
+     "taiwan": 24,
+     "tremac": 28
     }
    }
   },
