@@ -3,6 +3,19 @@ export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete';
 export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson';
 
+/** Pouvoirs passifs d'un peuple. Aucun ne demande de choix pendant le tour. */
+export interface FactionDef {
+  name: string; desc: string;
+  /** Effectifs affichés « ? ». */ hidden?: boolean;
+  /** Une conquête peut réattaquer une fois. */ twice?: boolean;
+  attack?: number; defense?: number; income?: number;
+  /** Défense d'une région dont aucune armée n'est partie ce tour. */ steady?: number;
+  /** Renforts par conquête du tour précédent. */ perGain?: number;
+  /** Ne touche pas les bonus de zone. */ noZones?: boolean;
+  /** Ses transferts traversent ses propres régions. */ flying?: boolean;
+  /** Une armée reste toujours sur place. */ guard?: boolean;
+}
+
 export interface TerritoryDef { id: string; name: string; sci: string; region: number; x: number; y: number; r: number; d: string; adj: number[]; neutral: number; hill: boolean }
 export interface RegionDef { id: string; name: string; sci: string; value: number; members: number[]; x: number; y: number; d: string; /** Couleur de la zone (#rrggbb). Absente : attribuée automatiquement. */ color?: string }
 export interface MapDef {
@@ -32,7 +45,7 @@ export interface Settings {
 }
 
 export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
-export interface PlayerState { alive: boolean; faction: FactionId; cards: Card[]; pieces: number; /** tour d'élimination */ out?: number }
+export interface PlayerState { alive: boolean; faction: FactionId; cards: Card[]; pieces: number; /** Conquêtes du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number; nextCard: number;
   /** -1 = neutre */

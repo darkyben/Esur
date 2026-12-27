@@ -3,7 +3,7 @@ import { bretagne2 } from './maps/bretagne2';
 import { japon } from './maps/japon';
 import { taiwan } from './maps/taiwan';
 import { tremac } from './maps/tremac';
-import type { CardType, FactionId, GameEvent, GameState, MapDef, Orders, Patch, SeenEvent, Settings, View } from './types';
+import type { CardType, FactionDef, FactionId, GameEvent, GameState, MapDef, Orders, Patch, SeenEvent, Settings, View } from './types';
 export * from './types';
 
 export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan, tremac };
@@ -26,7 +26,7 @@ export const CREEP_ARMIES = 4;
 export const CREEP_SHARE = 0.08;
 
 /** Peuples expérimentaux. Les valeurs sont calibrées par playtests IA (tools/balance.ts). */
-export const FACTIONS: Record<FactionId, { name: string; desc: string; hidden?: boolean; twice?: boolean; defense?: number; income?: number }> = {
+export const FACTIONS: Record<FactionId, FactionDef> = {
   aucun: { name: 'Sans peuple', desc: 'Règles de base.' },
   voile: { name: 'Le Voile', desc: 'Tes adversaires voient « ? » à la place de tes effectifs.', hidden: true },
   horde: { name: 'La Horde', desc: 'Les armées qui prennent un territoire peuvent réattaquer une fois dans le même tour.', twice: true },
@@ -128,15 +128,24 @@ function placeCreeps(map: MapDef, starts: number[][], s: { rng: number }): numbe
   return out.sort((a, b) => a - b);
 }
 
-export function incomeOf(s: Pick<GameState, 'settings' | 'owner'>, p: number, faction: FactionId = 'aucun'): number {
-  let v = s.settings.baseIncome + (FACTIONS[faction].income ?? 0);
-  for (const r of mapOf(s).regions) if (r.members.every((t) => s.owner[t] === p)) v += r.value;
+export function incomeOf(s: Pick<GameState, 'settings' | 'owner'>, p: number, faction: FactionId = 'aucun', gains = 0): number {
+  const f = FACTIONS[faction];
+  let v = s.settings.baseIncome + (f.income ?? 0) + Math.floor(gains * (f.perGain ?? 0));
+  if (!f.noZones) for (const r of mapOf(s).regions) if (r.members.every((t) => s.owner[t] === p)) v += r.value;
   if (s.settings.mode === 'collines') for (const t of mapOf(s).hills) if (s.owner[t] === p) v += s.settings.hillIncome ?? DEFAULTS.hillIncome;
   return Math.max(0, v);
 }
 
 /** Armées qui doivent rester sur place. */
-export const guardOf = (s: { settings: Settings }) => (s.settings.guard ? 1 : 0);
+export const guardOf = (s: { settings: Settings }, faction: FactionId = 'aucun') => (s.settings.guard || FACTIONS[faction].guard ? 1 : 0);
+
+/** Un peuple volant peut-il aller de `from` à `to` en ne survolant que ses régions ? */
+export function flightPath(map: MapDef, owner: number[], p: number, from: number, to: number): boolean {
+  if (owner[from] !== p || owner[to] !== p) return false;
+  const seen = new Uint8Array(owner.length), q = [from]; seen[from] = 1;
+  while (q.length) for (const a of map.territories[q.pop()!].adj) if (owner[a] === p && !seen[a]) { if (a === to) return true; seen[a] = 1; q.push(a); }
+  return false;
+}
 
 /** Issue d'un combat, sans hasard. */
 export function fight(n: number, d: number, attack: number, defense: number, guard = false): { lostA: number; lostD: number; captured: boolean } {
@@ -168,7 +177,7 @@ export function viewFor(s: GameState, p: number): View {
   return {
     settings: s.settings, turn: s.turn, me: p, owner, armies,
     players: s.players.map(({ alive, faction, out }) => ({ alive, faction, out })),
-    cards: me?.cards ?? [], pieces: me?.pieces ?? 0, income: me?.alive ? incomeOf(s, p, me.faction) : 0,
+    cards: me?.cards ?? [], pieces: me?.pieces ?? 0, income: me?.alive ? incomeOf(s, p, me.faction, me.gains) : 0,
     creeps: (s.creeps ?? []).filter((t) => vis[t] || s.settings.fog === 'leger'),
     winner: s.winner, winBy: s.winBy,
   };
@@ -182,7 +191,7 @@ export function sanitize(s: GameState, p: number, raw: unknown): Orders {
   const T = (t: unknown): t is number => Number.isInteger(t) && (t as number) >= 0 && (t as number) < n;
   const N = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 1e6;
   const mine = (t: number) => s.owner[t] === p;
-  let budget = incomeOf(s, p, me.faction);
+  let budget = incomeOf(s, p, me.faction, me.gains);
   const used = new Set<number>();
   for (const c of list(o.cards)) {
     const card = me.cards.find((k) => k.id === c.id);
@@ -198,9 +207,10 @@ export function sanitize(s: GameState, p: number, raw: unknown): Orders {
     if (!T(d.t) || !N(d.n) || !mine(d.t) || d.n > budget) continue;
     budget -= d.n; out.deploy.push({ t: d.t, n: d.n });
   }
-  const seen = new Set<number>(), reach = new Set<number>(), twice = FACTIONS[me.faction].twice;
+  const seen = new Set<number>(), reach = new Set<number>(), { twice, flying } = FACTIONS[me.faction];
   for (const m of list(o.moves)) {
-    if (!T(m.from) || !T(m.to) || !N(m.n) || !map.territories[m.from].adj.includes(m.to) || seen.has(m.from * n + m.to)) continue;
+    if (!T(m.from) || !T(m.to) || !N(m.n) || seen.has(m.from * n + m.to)) continue;
+    if (!map.territories[m.from].adj.includes(m.to) && !(flying && m.from !== m.to && flightPath(map, s.owner, p, m.from, m.to))) continue;
     if (!mine(m.from) && !(twice && reach.has(m.from))) continue;
     seen.add(m.from * n + m.to); reach.add(m.to); out.moves.push({ from: m.from, to: m.to, n: m.n });
   }
@@ -217,7 +227,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   const random = cfg.order === 'aleatoire';
   const order = (random ? shuffle(s.players.map((_, p) => p), s) : s.cycle).filter((p) => s.players[p].alive);
   if (!random && s.turn % 2 === 0) order.reverse();
-  const captured = new Set<number>();
+  const captured = new Set<number>(), gains = s.players.map(() => 0), left = new Set<number>();
   const rampart = new Set<number>();
   // Réserves par territoire : [n'ont pas bougé, ont conquis une fois (Horde), ne bougent plus]
   let fresh: number[] = [], again = map.territories.map(() => 0);
@@ -281,27 +291,31 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       const m = orders[p].moves[i];
       if (!m) continue;
       if (s.owner[m.from] !== p) { emit({ k: 'annule', p, from: m.from, to: m.to, why: 'perdu' }, [], 'acteur'); continue; }
-      const n = Math.min(m.n, fresh[m.from] + again[m.from], s.armies[m.from] - guardOf(s));
+      const power = FACTIONS[s.players[p].faction];
+      // Un vol n'est qu'un transfert : il faut encore un chemin de régions à soi.
+      if (power.flying && !map.territories[m.from].adj.includes(m.to) && !flightPath(map, s.owner, p, m.from, m.to)) { emit({ k: 'annule', p, from: m.from, to: m.to, why: 'perdu' }, [], 'acteur'); continue; }
+      const n = Math.min(m.n, fresh[m.from] + again[m.from], s.armies[m.from] - guardOf(s, s.players[p].faction));
       if (n <= 0) { emit({ k: 'annule', p, from: m.from, to: m.to, why: 'vide' }, [], 'acteur'); continue; }
       const useAgain = Math.min(n, again[m.from]), useFresh = n - useAgain, def = s.owner[m.to];
-      again[m.from] -= useAgain; fresh[m.from] -= useFresh;
+      left.add(m.from); again[m.from] -= useAgain; fresh[m.from] -= useFresh;
       if (def === p) {
         s.armies[m.from] -= n; s.armies[m.to] += n;
         emit({ k: 'move', p, from: m.from, to: m.to, n, result: 'transfert', def, lostA: 0, lostD: 0 }, [m.from, m.to]);
         continue;
       }
       const d = s.armies[m.to];
-      const rate = rampart.has(m.to) ? RAMPART_DEFENSE : def >= 0 ? FACTIONS[s.players[def].faction].defense ?? cfg.defense : cfg.defense;
-      const r = fight(n, d, cfg.attack, rate, cfg.guard);
+      const foe = def >= 0 ? FACTIONS[s.players[def].faction] : null;
+      const rate = rampart.has(m.to) ? RAMPART_DEFENSE : (!left.has(m.to) && foe?.steady) || (foe?.defense ?? cfg.defense);
+      const r = fight(n, d, power.attack ?? cfg.attack, rate, cfg.guard);
       if (r.captured) {
         s.armies[m.from] -= n; s.owner[m.to] = p; s.armies[m.to] = n - r.lostA;
         fresh[m.to] = 0; again[m.to] = FACTIONS[s.players[p].faction].twice && !useAgain ? n - r.lostA : 0;
-        rampart.delete(m.to); captured.add(p);
+        rampart.delete(m.to); captured.add(p); gains[p]++;
       } else {
         s.armies[m.from] -= r.lostA; s.armies[m.to] -= r.lostD;
         // Les pertes touchent d'abord les armées qui ont déjà bougé.
-        const left = s.armies[m.to];
-        fresh[m.to] = Math.min(fresh[m.to], left); again[m.to] = Math.min(again[m.to], left - fresh[m.to]);
+        const rest = s.armies[m.to];
+        fresh[m.to] = Math.min(fresh[m.to], rest); again[m.to] = Math.min(again[m.to], rest - fresh[m.to]);
       }
       emit({ k: 'move', p, from: m.from, to: m.to, n, result: r.captured ? 'conquete' : 'echec', def, lostA: r.lostA, lostD: r.lostD }, [m.from, m.to]);
       if (r.captured && s.creeps?.includes(m.to)) {
@@ -313,6 +327,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   }
 
   // 6. Fin de tour
+  s.players.forEach((pl, p) => { if (FACTIONS[pl.faction].perGain) pl.gains = gains[p]; });
   s.players.forEach((pl, p) => {
     if (pl.alive && !s.owner.includes(p)) { pl.alive = false; pl.out = s.turn; pl.cards = []; emit({ k: 'elimine', p }, [], 'tous'); }
   });

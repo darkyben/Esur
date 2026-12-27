@@ -1,0 +1,19 @@
+// Races à l'essai, pour la simulation seulement : elles ne sont enregistrées que par les outils, jamais par le jeu.
+import { FACTIONS, type FactionDef, type FactionId } from '../src/engine/engine';
+export const RACES: Record<string, FactionDef> = {
+  // Quatre premières races
+  voiles: { name: 'Voilés', desc: 'Effectifs cachés.', hidden: true },
+  nuee: { name: 'Nuée', desc: '+1 par conquête du tour précédent, pas de bonus de zone, défense divisée par 2.', perGain: 1, noZones: true, defense: 0.35 },
+  aeriens: { name: 'Aériens', desc: 'Transferts à travers ses régions, une armée reste partout.', flying: true, guard: true },
+  nains: { name: 'Nains', desc: 'Défense 0,8 si la région n’a pas bougé, attaque 0,5.', steady: 0.8, attack: 0.5 },
+  // Témoins : leur force réelle est connue d'avance par construction.
+  t_m2: { name: 'Témoin −2', desc: '', income: -2 }, t_m1: { name: 'Témoin −1', desc: '', income: -1 },
+  t_p1: { name: 'Témoin +1', desc: '', income: 1 }, t_p2: { name: 'Témoin +2', desc: '', income: 2 },
+  t_double: { name: 'Double ordre sans malus', desc: '', twice: true },
+  t_vol: { name: 'Vol sans malus', desc: '', flying: true },
+  t_att: { name: 'Attaque 0,7', desc: '', attack: 0.7 }, t_attm: { name: 'Attaque 0,5', desc: '', attack: 0.5 },
+  t_def: { name: 'Défense 0,8', desc: '', defense: 0.8 }, t_defm: { name: 'Défense 0,35', desc: '', defense: 0.35 },
+  t_garde: { name: 'Garde obligatoire', desc: '', guard: true }, t_zones: { name: 'Sans zones', desc: '', noZones: true },
+};
+export function registerRaces(extra: Record<string, FactionDef> = {}) { Object.assign(FACTIONS, RACES, extra); }
+export const race = (id: string) => id as FactionId;
