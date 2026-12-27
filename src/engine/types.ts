@@ -1,0 +1,62 @@
+export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart';
+export type FogMode = 'normal' | 'leger' | 'aucun';
+export type GameMode = 'collines' | 'conquete';
+export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson';
+
+export interface TerritoryDef { id: string; name: string; sci: string; region: number; x: number; y: number; r: number; d: string; adj: number[]; neutral: number; hill: boolean }
+export interface RegionDef { id: string; name: string; sci: string; value: number; members: number[] }
+export interface MapDef {
+  id: string; name: string; bbox: number[]; territories: TerritoryDef[]; regions: RegionDef[]; hills: number[];
+  /** Départs, par nombre de joueurs : liste d'emplacements, chacun une liste de territoires. */
+  starts: Record<number, number[][]>;
+  borders: { region: string; inner: string }; seaLinks: [number, number][];
+}
+
+export interface Settings {
+  mode: GameMode; fog: FogMode; mapId: string;
+  attack: number; defense: number; baseIncome: number; startArmies: number;
+  /** Fragments nécessaires pour une carte Renfort ; un fragment par tour avec au moins une conquête. */
+  piecesPerCard: number; reinforceValue: number;
+  /** Poids des contenus de coffre. */
+  chest: Record<CardType, number>;
+  factions: boolean;
+}
+
+export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
+export interface PlayerState { alive: boolean; faction: FactionId; cards: Card[]; pieces: number; /** tour d'élimination */ out?: number }
+export interface GameState {
+  settings: Settings; turn: number; rng: number; nextCard: number;
+  /** -1 = neutre */
+  owner: number[]; armies: number[]; players: PlayerState[];
+  /** Ordre de jeu cyclique : tiré au sort au tour 1, inversé un tour sur deux. */
+  cycle: number[];
+  /** Joueurs dont l'éclaireur est actif pendant le tour en cours de planification. */
+  scouting: number[];
+  winner: number | null; winBy?: 'collines' | 'elimination';
+}
+
+export interface Move { from: number; to: number; n: number }
+export interface PlayedCard { id: number; target?: number; target2?: number }
+export interface Orders { cards: PlayedCard[]; deploy: { t: number; n: number }[]; moves: Move[] }
+
+/** Changement visible d'un territoire : [territoire, propriétaire, armées]. -2 = propriétaire inconnu, null = armées inconnues. */
+export type Patch = [number, number, number | null];
+export type GameEvent =
+  | { k: 'card'; p: number; type: CardType; t?: number; t2?: number; n?: number | null }
+  | { k: 'deploy'; p: number; t: number; n: number | null }
+  | { k: 'move'; p: number; from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
+  | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
+  | { k: 'elimine'; p: number }
+  | { k: 'coffre'; p: number; hill: number; type: CardType | null }
+  | { k: 'fragment'; p: number; complete: boolean }
+  | { k: 'victoire'; p: number; by: 'collines' | 'elimination' };
+export type SeenEvent = GameEvent & { patch: Patch[] };
+
+/** Ce qu'un joueur a le droit de savoir. C'est la seule chose envoyée aux clients et aux IA. */
+export interface View {
+  settings: Settings; turn: number; me: number;
+  owner: number[]; armies: (number | null)[];
+  players: { alive: boolean; faction: FactionId; out?: number }[];
+  cards: Card[]; pieces: number; income: number;
+  winner: number | null; winBy?: 'collines' | 'elimination';
+}

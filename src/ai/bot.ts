@@ -1,0 +1,183 @@
+// IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
+// Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
+import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, fight, type MapDef, type Orders, type View } from '../engine/engine';
+
+export const GENES = {
+  territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
+  hill: 5, hillPull: 2, hillFinish: 12, hillBlock: 12, firstCapture: 3,
+  cost: 0.45, deployCost: 0.25, expect: 0.35, margin: 0.5, threshold: 0.5,
+  guard: 0.5, guardHill: 1.5, threat: 0.5, push: 0.7, enemyFirst: 0.5, defendShare: 0.3, bomb: 6, swap: 6,
+};
+export type Genome = Record<keyof typeof GENES, number>;
+export const GENE_KEYS = Object.keys(GENES) as (keyof typeof GENES)[];
+
+const distCache = new WeakMap<MapDef, number[][]>();
+export function distances(map: MapDef): number[][] {
+  let d = distCache.get(map);
+  if (!d) {
+    d = map.territories.map((_, s) => {
+      const r = map.territories.map(() => 99); r[s] = 0;
+      const q = [s];
+      for (let i = 0; i < q.length; i++) for (const v of map.territories[q[i]].adj) if (r[v] === 99) { r[v] = r[q[i]] + 1; q.push(v); }
+      return r;
+    });
+    distCache.set(map, d);
+  }
+  return d;
+}
+
+export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08): Orders {
+  const map = MAPS[v.settings.mapId], terr = map.territories, me = v.me, cfg = v.settings, n = terr.length;
+  const out: Orders = { cards: [], deploy: [], moves: [] };
+  if (!v.players[me]?.alive) return out;
+  const dist = distances(map), hills = cfg.mode === 'collines' ? map.hills : [];
+  const twice = !!FACTIONS[v.players[me].faction].twice;
+  const enemyAt = (t: number) => v.owner[t] >= 0 && v.owner[t] !== me;
+  const guess = 3 + v.turn * 0.4;
+  const army = v.armies.map((a, t) => a ?? (v.owner[t] >= 0 ? guess : terr[t].neutral));
+  const own: number[] = [];
+  for (let t = 0; t < n; t++) if (v.owner[t] === me) own.push(t);
+  const defRate = (t: number) => (enemyAt(t) ? FACTIONS[v.players[v.owner[t]].faction].defense ?? cfg.defense : cfg.defense);
+
+  let budget = v.income;
+  for (const c of v.cards) {
+    if (c.type === 'renfort') { out.cards.push({ id: c.id }); budget += cfg.reinforceValue; }
+    if (c.type === 'eclaireur') out.cards.push({ id: c.id });
+  }
+
+  // Menace sur chaque territoire possédé
+  const threat = new Array<number>(n).fill(0);
+  for (const t of own) {
+    let m = 0, sum = 0;
+    for (const a of terr[t].adj) if (enemyAt(a)) { const x = army[a] - 1; m = Math.max(m, x); sum += x; }
+    if (sum > 0 || m > 0) threat[t] = (m + 0.4 * (sum - m)) + g.expect * 5;
+  }
+
+  // Valeur de chaque cible
+  const hillOwner = new Map<number, number>();
+  for (const h of hills) if (v.owner[h] >= 0) hillOwner.set(v.owner[h], (hillOwner.get(v.owner[h]) ?? 0) + 1);
+  const value = new Array<number>(n).fill(0);
+  const regionLeft = map.regions.map((r) => r.members.reduce((a, t) => a + (v.owner[t] === me ? 0 : 1 + army[t] * 0.25), 0));
+  const regionHeld = map.regions.map((r) => { const o = v.owner[r.members[0]]; return o >= 0 && o !== me && r.members.every((t) => v.owner[t] === o); });
+  for (let t = 0; t < n; t++) {
+    if (v.owner[t] === me || v.owner[t] === UNKNOWN) continue;
+    const r = terr[t].region, rv = map.regions[r].value;
+    let x = g.territory + (v.owner[t] === NEUTRAL ? g.neutral : g.enemy);
+    x += (g.region * rv) / Math.pow(Math.max(1, regionLeft[r]), g.regionFocus);
+    if (regionHeld[r]) x += g.deny * rv;
+    let pull = 0;
+    for (const h of hills) {
+      if (v.owner[h] === me) continue;
+      const heat = v.owner[h] >= 0 && hillOwner.get(v.owner[h])! >= 2 ? 2 : 1;
+      pull = Math.max(pull, (g.hillPull * heat) / (1 + dist[t][h]));
+      if (h === t) {
+        x += g.hill;
+        if ((hillOwner.get(me) ?? 0) === hills.length - 1) x += g.hillFinish;
+        const k = v.owner[h] >= 0 ? hillOwner.get(v.owner[h])! : 0;
+        if (k >= 2) x += g.hillBlock * (k - 1);
+      }
+    }
+    value[t] = (x + pull) * (1 + noise * (rand() * 2 - 1));
+  }
+
+  // Bombe : sur la plus grosse pile adjacente, pondérée par l'intérêt de la cible
+  for (const c of v.cards) if (c.type === 'bombe') {
+    let b = -1, bs = g.bomb;
+    for (const t of own) for (const a of terr[t].adj) if (v.owner[a] !== me) { const s = army[a] * 0.5 + (army[a] >= 4 ? value[a] * 0.4 : 0); if (s > bs) { bs = s; b = a; } }
+    if (b >= 0) { out.cards.push({ id: c.id, target: b }); army[b] = Math.floor(army[b] / 2); }
+  }
+
+  const stock = army.slice(); // armées après déploiement
+  const free = new Array<number>(n).fill(0);
+  for (const t of own) free[t] = army[t] - 1;
+  const deployed = new Array<number>(n).fill(0);
+  const targets = new Map<number, { from: number; n: number; left: number }>();
+  const need = (t: number, extra: number) => {
+    const d = Math.max(0, Math.round(army[t] + extra));
+    let k = Math.max(1, Math.floor(d / cfg.attack) - 1);
+    while (!fight(k, d, cfg.attack, defRate(t)).captured) k++;
+    return { k, loss: fight(k, d, cfg.attack, defRate(t)).lostA };
+  };
+  const wants = (t: number) => (terr[t].hill && hills.length ? g.guardHill : g.guard) * threat[t];
+
+  for (let iter = 0; iter < 14; iter++) {
+    let best: { t: number; from: number; k: number; add: number; loss: number } | null = null, bs = g.threshold;
+    for (const from of own) for (const t of terr[from].adj) {
+      if (v.owner[t] === me || targets.has(t)) continue;
+      const nd = need(t, enemyAt(t) ? g.expect * 5 : 0);
+      const k = nd.k + (enemyAt(t) ? Math.round(g.margin * 2) : 0);
+      const add = Math.max(0, k - free[from]);
+      if (add > budget) continue;
+      const after = stock[from] + add - k;
+      const risk = Math.max(0, wants(from) - after);
+      const s = value[t] + (targets.size ? 0 : g.firstCapture) - g.cost * nd.loss - g.deployCost * add - 0.15 * risk;
+      if (s > bs) { bs = s; best = { t, from, k, add, loss: nd.loss }; }
+    }
+    if (!best) break;
+    const { t, from, k, add, loss } = best;
+    budget -= add; deployed[from] += add; stock[from] += add - k; free[from] += add - k;
+    targets.set(t, { from, n: k, left: k - loss });
+  }
+
+  // Défense puis poussée avec le reste du déploiement
+  const need2 = own.filter((t) => threat[t] > 0).sort((a, b) => (terr[b].hill ? 100 : 0) + threat[b] - (terr[a].hill ? 100 : 0) - threat[a]);
+  let def = Math.round(budget * g.defendShare);
+  for (const t of need2) { const x = Math.min(def, budget, Math.max(0, Math.ceil(wants(t) - stock[t]))); if (x > 0) { deployed[t] += x; stock[t] += x; budget -= x; def -= x; } }
+  if (budget > 0) {
+    let b = own[0], bs = -1e9;
+    for (const t of own) { let s = threat[t] * g.threat; for (const a of terr[t].adj) if (v.owner[a] !== me) s = Math.max(s, s * 0.5 + value[a]); if (s > bs) { bs = s; b = t; } }
+    deployed[b] += budget; stock[b] += budget; free[b] += budget; budget = 0;
+  }
+  for (const t of own) if (deployed[t]) out.deploy.push({ t, n: deployed[t] });
+
+  // Les surplus suivent l'attaque quand la base n'est pas menacée
+  for (const [t, a] of targets) {
+    const spare = Math.min(free[a.from], Math.floor(stock[a.from] - 1 - Math.max(0, wants(a.from))));
+    const x = Math.floor(spare * Math.min(1, g.push));
+    if (x > 0 && value[t] > 0) { a.n += x; a.left += x; free[a.from] -= x; stock[a.from] -= x; }
+  }
+  const attacks = [...targets].map(([to, a]) => ({ from: a.from, to, n: a.n, left: a.left }));
+  attacks.sort((a, b) => { const k = (m: { to: number }) => (enemyAt(m.to) ? g.enemyFirst - 0.5 : 0) * 20 + value[m.to]; return k(b) - k(a); });
+  for (const a of attacks) out.moves.push({ from: a.from, to: a.to, n: a.n });
+
+  if (twice) for (const a of attacks) {
+    let b = -1, bs = g.threshold;
+    for (const t of terr[a.to].adj) if (v.owner[t] !== me && v.owner[t] !== UNKNOWN && !targets.has(t)) {
+      const nd = need(t, enemyAt(t) ? g.expect * 5 : 0);
+      const s = value[t] - g.cost * nd.loss;
+      if (nd.k <= a.left - 1 && s > bs) { bs = s; b = t; }
+    }
+    if (b >= 0) { targets.set(b, { from: a.to, n: a.left - 1, left: 0 }); out.moves.push({ from: a.to, to: b, n: a.left - 1 }); }
+  }
+
+  // Les armées de l'intérieur rejoignent le front le plus utile
+  for (const t of own) {
+    if (free[t] <= 0 || terr[t].adj.some((a) => v.owner[a] !== me)) continue;
+    let b = -1, bs = -1e9;
+    for (const f of own) {
+      if (f === t) continue;
+      let s = threat[f] * g.threat * 0.5, front = false;
+      for (const a of terr[f].adj) if (v.owner[a] !== me) { front = true; s = Math.max(s, value[a]); }
+      if (!front) continue;
+      s -= dist[t][f] * 3; if (s > bs) { bs = s; b = f; }
+    }
+    if (b < 0) continue;
+    const step = terr[t].adj.filter((a) => v.owner[a] === me).sort((x, y) => dist[x][b] - dist[y][b])[0];
+    if (step !== undefined) { out.moves.push({ from: t, to: step, n: Math.floor(free[t]) }); }
+  }
+
+  for (const c of v.cards) {
+    if (c.type === 'rempart') {
+      let b = -1, bs = 2;
+      for (const t of own) { const s = threat[t] * (terr[t].hill && hills.length ? 2 : 0.6); if (s > bs) { bs = s; b = t; } }
+      if (b >= 0) out.cards.push({ id: c.id, target: b });
+    }
+    if (c.type === 'echange' && out.moves.length) {
+      const busy = new Set(out.moves.map((m) => m.from));
+      let big = -1, weak = -1;
+      for (const t of own) if (!busy.has(t)) { if (threat[t] === 0 && (big < 0 || stock[t] > stock[big])) big = t; if (threat[t] > 0 && (weak < 0 || threat[t] - stock[t] > threat[weak] - stock[weak])) weak = t; }
+      if (big >= 0 && weak >= 0 && stock[big] - stock[weak] >= g.swap) out.cards.push({ id: c.id, target: big, target2: weak });
+    }
+  }
+  return out;
+}

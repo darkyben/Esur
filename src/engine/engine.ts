@@ -1,0 +1,269 @@
+import { bretagne } from './maps/bretagne';
+import type { Card, CardType, FactionId, GameEvent, GameState, MapDef, Orders, Patch, SeenEvent, Settings, View } from './types';
+export * from './types';
+
+export const MAPS: Record<string, MapDef> = { bretagne };
+export const NEUTRAL = -1, UNKNOWN = -2;
+export const CARD_TYPES: CardType[] = ['renfort', 'echange', 'bombe', 'eclaireur', 'rempart'];
+
+/** Règles par défaut de war.app : 0,6 / 0,7, sans hasard, arrondi au plus proche, une armée reste en garde. */
+export const DEFAULTS: Settings = {
+  mode: 'collines', fog: 'normal', mapId: 'bretagne',
+  attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5,
+  piecesPerCard: 4, reinforceValue: 5,
+  chest: { renfort: 1, echange: 1, bombe: 1, eclaireur: 1, rempart: 1 },
+  factions: false,
+};
+
+/** Peuples expérimentaux. Les valeurs sont calibrées par playtests IA (tools/balance.ts). */
+export const FACTIONS: Record<FactionId, { name: string; desc: string; hidden?: boolean; twice?: boolean; defense?: number; income?: number }> = {
+  aucun: { name: 'Sans peuple', desc: 'Règles de base.' },
+  voile: { name: 'Le Voile', desc: 'Tes adversaires voient « ? » à la place de tes effectifs.', hidden: true },
+  horde: { name: 'La Horde', desc: 'Les armées qui prennent un territoire peuvent réattaquer une fois dans le même tour.', twice: true },
+  bastion: { name: 'Le Bastion', desc: 'Tes défenseurs tuent 0,8 attaquant au lieu de 0,7.', defense: 0.8 },
+  moisson: { name: 'La Moisson', desc: '+1 armée par tour.', income: 1 },
+};
+export const RAMPART_DEFENSE = 1;
+
+export function nextRandom(s: { rng: number }): number {
+  s.rng = (s.rng + 0x6d2b79f5) | 0;
+  let t = Math.imul(s.rng ^ (s.rng >>> 15), 1 | s.rng);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+function shuffle<T>(a: T[], s: { rng: number }): T[] {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(nextRandom(s) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+export const mapOf = (s: { settings: Settings }) => MAPS[s.settings.mapId];
+/** Arrondi « Straight Round » : au plus proche, 0,5 vers le haut (tolérant aux erreurs de virgule). */
+export const round = (v: number) => Math.floor(v + 0.5 + 1e-9);
+
+export function createGame(count: number, seed: number, opts: Partial<Settings> = {}, factions: FactionId[] = [], slots?: number[]): GameState {
+  const settings: Settings = { ...DEFAULTS, ...opts, chest: { ...DEFAULTS.chest, ...opts.chest } };
+  const map = MAPS[settings.mapId];
+  if (!map.starts[count]) throw new Error('Nombre de joueurs non pris en charge');
+  const s: GameState = {
+    settings, turn: 1, rng: seed | 0, nextCard: 1,
+    owner: map.territories.map(() => NEUTRAL), armies: map.territories.map((t) => t.neutral),
+    players: Array.from({ length: count }, (_, i) => ({ alive: true, faction: settings.factions ? factions[i] ?? 'aucun' : 'aucun', cards: [], pieces: 0 })),
+    cycle: [], scouting: [], winner: null,
+  };
+  const order = slots ?? shuffle(map.starts[count].map((_, i) => i), s);
+  order.forEach((slot, p) => map.starts[count][slot].forEach((t) => { s.owner[t] = p; s.armies[t] = settings.startArmies; }));
+  s.cycle = shuffle(s.players.map((_, i) => i), s);
+  return s;
+}
+
+export function incomeOf(s: Pick<GameState, 'settings' | 'owner'>, p: number, faction: FactionId = 'aucun'): number {
+  let v = s.settings.baseIncome + (FACTIONS[faction].income ?? 0);
+  for (const r of mapOf(s).regions) if (r.members.every((t) => s.owner[t] === p)) v += r.value;
+  return v;
+}
+
+/** Issue d'un combat, sans hasard. */
+export function fight(n: number, d: number, attack: number, defense: number): { lostA: number; lostD: number; captured: boolean } {
+  let lostD = Math.min(d, round(n * attack)), lostA = Math.min(n, round(d * defense));
+  const captured = lostD === d && lostA < n;
+  if (lostD === d && lostA === n) lostD = Math.max(0, d - 1); // destruction mutuelle : un défenseur survit
+  return { lostA, lostD, captured };
+}
+
+export function visibleSet(s: GameState, p: number): boolean[] {
+  const map = mapOf(s), all = s.settings.fog === 'aucun' || s.winner !== null || !s.players[p]?.alive || s.scouting.includes(p);
+  const v = map.territories.map(() => all);
+  if (!all) s.owner.forEach((o, t) => { if (o === p) { v[t] = true; for (const a of map.territories[t].adj) v[a] = true; } });
+  return v;
+}
+/** Projection d'un état pour un joueur : [propriétaires, armées]. */
+function project(s: GameState, p: number, vis: boolean[]): [number[], (number | null)[]] {
+  const map = mapOf(s), light = s.settings.fog === 'leger';
+  const owner = s.owner.map((o, t) => (vis[t] || light || (s.settings.mode === 'collines' && map.territories[t].hill) ? o : UNKNOWN));
+  const armies = s.armies.map((a, t) => (vis[t] && !masked(s, s.owner[t], p) ? a : null));
+  return [owner, armies];
+}
+/** Les effectifs de `who` sont-ils cachés à `p` ? */
+const masked = (s: GameState, who: number, p: number) => who >= 0 && who !== p && s.winner === null && s.players[p]?.alive && !!FACTIONS[s.players[who].faction].hidden;
+
+export function viewFor(s: GameState, p: number): View {
+  const [owner, armies] = project(s, p, visibleSet(s, p));
+  const me = s.players[p];
+  return {
+    settings: s.settings, turn: s.turn, me: p, owner, armies,
+    players: s.players.map(({ alive, faction, out }) => ({ alive, faction, out })),
+    cards: me?.cards ?? [], pieces: me?.pieces ?? 0, income: me?.alive ? incomeOf(s, p, me.faction) : 0,
+    winner: s.winner, winBy: s.winBy,
+  };
+}
+
+/** Nettoie des ordres reçus : tout ce qui est illégal est retiré, jamais corrigé en faveur du joueur. */
+export function sanitize(s: GameState, p: number, raw: unknown): Orders {
+  const map = mapOf(s), n = map.territories.length, me = s.players[p], out: Orders = { cards: [], deploy: [], moves: [] };
+  if (!me?.alive || typeof raw !== 'object' || !raw) return out;
+  const o = raw as Partial<Orders>, list = (x: unknown): any[] => (Array.isArray(x) ? x.slice(0, 200).filter((e) => e && typeof e === 'object') : []);
+  const T = (t: unknown): t is number => Number.isInteger(t) && (t as number) >= 0 && (t as number) < n;
+  const N = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 1e6;
+  const mine = (t: number) => s.owner[t] === p;
+  let budget = incomeOf(s, p, me.faction);
+  const used = new Set<number>();
+  for (const c of list(o.cards)) {
+    const card = me.cards.find((k) => k.id === c.id);
+    if (!card || used.has(card.id)) continue;
+    if (card.type === 'bombe' && !(T(c.target) && !mine(c.target) && map.territories[c.target].adj.some(mine))) continue;
+    if (card.type === 'rempart' && !(T(c.target) && mine(c.target))) continue;
+    if (card.type === 'echange' && !(T(c.target) && T(c.target2) && c.target !== c.target2 && mine(c.target) && mine(c.target2))) continue;
+    used.add(card.id);
+    if (card.type === 'renfort') budget += s.settings.reinforceValue;
+    out.cards.push({ id: card.id, ...(c.target !== undefined && T(c.target) ? { target: c.target } : {}), ...(card.type === 'echange' ? { target2: c.target2 } : {}) });
+  }
+  for (const d of list(o.deploy)) {
+    if (!T(d.t) || !N(d.n) || !mine(d.t) || d.n > budget) continue;
+    budget -= d.n; out.deploy.push({ t: d.t, n: d.n });
+  }
+  const seen = new Set<number>(), reach = new Set<number>(), twice = FACTIONS[me.faction].twice;
+  for (const m of list(o.moves)) {
+    if (!T(m.from) || !T(m.to) || !N(m.n) || !map.territories[m.from].adj.includes(m.to) || seen.has(m.from * n + m.to)) continue;
+    if (!mine(m.from) && !(twice && reach.has(m.from))) continue;
+    seen.add(m.from * n + m.to); reach.add(m.to); out.moves.push({ from: m.from, to: m.to, n: m.n });
+  }
+  return out;
+}
+
+export interface Resolution { state: GameState; /** Événements vus par chaque joueur, avec les changements de carte visibles. */ seen: SeenEvent[][]; all: GameEvent[] }
+
+/** Résout un tour. `watch: false` saute la construction des journaux (simulations). */
+export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch = true): Resolution {
+  const s: GameState = structuredCloneFast(prev), map = mapOf(s), P = s.players.length, cfg = s.settings;
+  const seen: SeenEvent[][] = s.players.map(() => []), all: GameEvent[] = [];
+  const orders = ordersIn.map((o, p) => (o && s.players[p].alive ? o : { cards: [], deploy: [], moves: [] }));
+  const order = s.cycle.filter((p) => s.players[p].alive);
+  if (s.turn % 2 === 0) order.reverse();
+  const captured = new Set<number>();
+  const rampart = new Set<number>();
+  // Réserves par territoire : [n'ont pas bougé, ont conquis une fois (Horde), ne bougent plus]
+  let fresh: number[] = [], again = map.territories.map(() => 0);
+
+  let vis = s.players.map((_, p) => visibleSet(s, p));
+  let proj = watch ? s.players.map((_, p) => project(s, p, vis[p])) : [];
+  /** Enregistre un événement pour chaque joueur autorisé à le voir. */
+  const emit = (e: GameEvent, where: number[], who: 'tous' | 'acteur' | 'vue' = 'vue') => {
+    all.push(e);
+    if (!watch) return;
+    const vis2 = s.players.map((_, p) => visibleSet(s, p));
+    for (let p = 0; p < P; p++) {
+      const np = project(s, p, vis2[p]), patch: Patch[] = [];
+      np[0].forEach((o, t) => { if (o !== proj[p][0][t] || np[1][t] !== proj[p][1][t]) patch.push([t, o, np[1][t]]); });
+      const actor = 'p' in e && e.p === p, see = (t: number) => vis[p][t] || vis2[p][t];
+      let show = who === 'tous' || actor || (who === 'vue' && where.some(see)), ev = e;
+      if (show && !actor) {
+        const hide = masked(s, e.p, p);
+        if (ev.k === 'move') {
+          const hideD = ev.def >= 0 && masked(s, ev.def, p);
+          ev = { ...ev, from: ev.from !== null && see(ev.from) ? ev.from : null, n: hide ? null : ev.n, lostA: hide ? null : ev.lostA, lostD: hideD ? null : ev.lostD };
+          if (ev.result === 'transfert' && ev.from === null) ev.from = ev.to;
+        } else if (ev.k === 'deploy' && hide) ev = { ...ev, n: null };
+        else if (ev.k === 'coffre') ev = { ...ev, type: null };
+        else if (ev.k === 'card' && ev.type === 'echange') ev = { ...ev, t: see(ev.t!) ? ev.t : undefined, t2: see(ev.t2!) ? ev.t2 : undefined };
+      } else if (show && ev.k === 'move' && ev.def >= 0 && masked(s, ev.def, p)) ev = { ...ev, lostD: null };
+      if (show || patch.length) seen[p].push({ ...ev, patch } as SeenEvent);
+      proj[p] = np;
+    }
+    vis = vis2;
+  };
+
+  // 1. Cartes instantanées
+  s.scouting = [];
+  const scoutNext: number[] = [];
+  const play = (p: number, type: CardType, f: (c: { target?: number; target2?: number }) => void) => {
+    for (const c of orders[p].cards) {
+      const i = s.players[p].cards.findIndex((k) => k.id === c.id);
+      if (i < 0 || s.players[p].cards[i].type !== type) continue;
+      s.players[p].cards.splice(i, 1); f(c);
+    }
+  };
+  for (const p of order) {
+    play(p, 'renfort', () => emit({ k: 'card', p, type: 'renfort' }, [], 'acteur'));
+    play(p, 'eclaireur', () => { scoutNext.push(p); emit({ k: 'card', p, type: 'eclaireur' }, [], 'acteur'); });
+    play(p, 'rempart', (c) => { rampart.add(c.target!); emit({ k: 'card', p, type: 'rempart', t: c.target }, [c.target!]); });
+  }
+  // 2. Déploiements
+  for (const p of order) for (const d of orders[p].deploy) { s.armies[d.t] += d.n; emit({ k: 'deploy', p, t: d.t, n: d.n }, [d.t]); }
+  // 3. Bombes, 4. échanges
+  for (const p of order) play(p, 'bombe', (c) => { const t = c.target!, n = Math.ceil(s.armies[t] / 2); s.armies[t] -= n; emit({ k: 'card', p, type: 'bombe', t, n }, [t]); });
+  for (const p of order) play(p, 'echange', (c) => { const a = c.target!, b = c.target2!; [s.armies[a], s.armies[b]] = [s.armies[b], s.armies[a]]; emit({ k: 'card', p, type: 'echange', t: a, t2: b }, [a, b]); });
+
+  // 5. Mouvements : un ordre par joueur, puis l'ordre des joueurs s'inverse, etc.
+  fresh = s.armies.slice();
+  const max = Math.max(0, ...order.map((p) => orders[p].moves.length));
+  for (let i = 0; i < max; i++) {
+    const seq = i % 2 ? order.slice().reverse() : order;
+    for (const p of seq) {
+      const m = orders[p].moves[i];
+      if (!m) continue;
+      if (s.owner[m.from] !== p) { emit({ k: 'annule', p, from: m.from, to: m.to, why: 'perdu' }, [], 'acteur'); continue; }
+      const n = Math.min(m.n, fresh[m.from] + again[m.from], s.armies[m.from] - 1);
+      if (n <= 0) { emit({ k: 'annule', p, from: m.from, to: m.to, why: 'vide' }, [], 'acteur'); continue; }
+      const useAgain = Math.min(n, again[m.from]), useFresh = n - useAgain, def = s.owner[m.to];
+      again[m.from] -= useAgain; fresh[m.from] -= useFresh;
+      if (def === p) {
+        s.armies[m.from] -= n; s.armies[m.to] += n;
+        emit({ k: 'move', p, from: m.from, to: m.to, n, result: 'transfert', def, lostA: 0, lostD: 0 }, [m.from, m.to]);
+        continue;
+      }
+      const d = s.armies[m.to];
+      const rate = rampart.has(m.to) ? RAMPART_DEFENSE : def >= 0 ? FACTIONS[s.players[def].faction].defense ?? cfg.defense : cfg.defense;
+      const r = fight(n, d, cfg.attack, rate);
+      if (r.captured) {
+        s.armies[m.from] -= n; s.owner[m.to] = p; s.armies[m.to] = n - r.lostA;
+        fresh[m.to] = 0; again[m.to] = FACTIONS[s.players[p].faction].twice && !useAgain ? n - r.lostA : 0;
+        rampart.delete(m.to); captured.add(p);
+      } else {
+        s.armies[m.from] -= r.lostA; s.armies[m.to] -= r.lostD;
+        // Les pertes touchent d'abord les armées qui ont déjà bougé.
+        const left = s.armies[m.to];
+        fresh[m.to] = Math.min(fresh[m.to], left); again[m.to] = Math.min(again[m.to], left - fresh[m.to]);
+      }
+      emit({ k: 'move', p, from: m.from, to: m.to, n, result: r.captured ? 'conquete' : 'echec', def, lostA: r.lostA, lostD: r.lostD }, [m.from, m.to]);
+    }
+  }
+
+  // 6. Fin de tour
+  s.players.forEach((pl, p) => {
+    if (pl.alive && !s.owner.includes(p)) { pl.alive = false; pl.out = s.turn; pl.cards = []; emit({ k: 'elimine', p }, [], 'tous'); }
+  });
+  const alive = s.players.flatMap((pl, p) => (pl.alive ? [p] : []));
+  const h = map.hills, king = s.owner[h[0]];
+  if (cfg.mode === 'collines' && king >= 0 && h.every((t) => s.owner[t] === king)) { s.winner = king; s.winBy = 'collines'; }
+  else if (alive.length === 1) { s.winner = alive[0]; s.winBy = 'elimination'; }
+  if (s.winner === null) {
+    for (const p of alive) if (captured.has(p)) {
+      const pl = s.players[p]; pl.pieces++;
+      const complete = pl.pieces >= cfg.piecesPerCard;
+      if (complete) { pl.pieces = 0; pl.cards.push({ id: s.nextCard++, type: 'renfort', from: 'fragments', turn: s.turn + 1 }); }
+      emit({ k: 'fragment', p, complete }, [], 'acteur');
+    }
+    if (cfg.mode === 'collines') for (const t of h) {
+      const p = s.owner[t]; if (p < 0) continue;
+      const type = drawChest(s, p);
+      s.players[p].cards.push({ id: s.nextCard++, type, from: 'coffre', turn: s.turn + 1, hill: t } as Card);
+      emit({ k: 'coffre', p, hill: t, type }, [t], 'tous');
+    }
+    s.scouting = scoutNext.filter((p) => s.players[p].alive);
+    s.turn++;
+  } else emit({ k: 'victoire', p: s.winner, by: s.winBy! }, [], 'tous');
+  return { state: s, seen, all };
+}
+
+/** Butin imposé par joueur, uniquement pour mesurer chaque butin en simulation. */
+export const chestOverride: { table: (CardType | null)[] | null } = { table: null };
+function drawChest(s: GameState, p: number): CardType {
+  let x = nextRandom(s) * CARD_TYPES.reduce((a, c) => a + s.settings.chest[c], 0);
+  const forced = chestOverride.table?.[p];
+  if (forced) return forced;
+  for (const c of CARD_TYPES) if ((x -= s.settings.chest[c]) < 0) return c;
+  return 'renfort';
+}
+
+function structuredCloneFast(s: GameState): GameState {
+  return { ...s, owner: s.owner.slice(), armies: s.armies.slice(), scouting: s.scouting.slice(), players: s.players.map((p) => ({ ...p, cards: p.cards.slice() })) };
+}
