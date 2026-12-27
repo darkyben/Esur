@@ -71,6 +71,7 @@ export class GameScreen {
       this.rp.abort++; this.turnKey = key; this.sel = this.edit = this.dep = this.region = this.picking = null; this.phase = 'renforts'; this.links.clear();
       const saved = store.get<{ key: string; d: Draft } | null>('draft:' + this.p.code, null);
       this.draft = this.p.orders ? { ...structuredClone(this.p.orders), hold: [] } : saved?.key === key ? saved.d : { cards: [], deploy: [], moves: [], hold: [] };
+      if (!this.left()) this.phase = 'ordres'; // rien à placer : directement les ordres
       const seen = store.get('seen:' + this.p.code, 0);
       if (this.p.replay && this.p.replay.turn > seen) {
         if (this.ses.local && !first) this.replay();
@@ -139,23 +140,30 @@ export class GameScreen {
   private openDeploy(t: number) { if (this.dep !== t) this.undo = structuredClone(this.draft); this.sel = t; this.edit = null; this.dep = t; }
   private openOrder(m: Move, undo = structuredClone(this.draft)) { this.undo = undo; this.dep = null; this.edit = m; }
   private closeBubble = () => { this.dep = null; this.edit = null; this.trim(); this.changed(); };
+  /** OK de la bulle. Si c'était la dernière armée de renfort, on enchaîne sur les ordres. */
+  private okBubble = () => { const placed = this.dep !== null; this.closeBubble(); if (placed) this.toOrders(); };
+  /** Tous les renforts sont placés : le mode Ordres s'active seul, la région reste choisie et montre ses flèches. */
+  private toOrders() { if (this.phase !== 'renforts' || this.left() > 0) return; this.setMode('ordres'); this.calmUntil = performance.now() + 350; }
+  /** Un appui de trop, juste après la dernière armée placée, ne doit pas donner d'ordre. */
+  private calmUntil = 0;
   /** Annuler : tout revient comme avant l'ouverture de la bulle. */
   private cancelBubble = () => { if (this.undo) this.draft = this.undo; this.undo = null; this.closeBubble(); };
   private tap(t: number | null) {
-    if (this.mode === 'replay') return;
+    if (this.mode === 'replay' || performance.now() < this.calmUntil) return;
     if (this.tab && !this.wide) { this.tab = null; return this.draw(); } // toucher la carte replie le panneau, sans donner d'ordre
     this.region = null;
     if (this.picking) return this.pick(t);
     if (this.phase === 'explorer') { if (t === null) this.links.clear(); else if (!this.links.delete(t)) this.links.add(t); this.sel = t !== null && this.links.has(t) ? t : [...this.links].at(-1) ?? null; this.edit = null; return this.draw(); }
     if (this.locked || t === null) { this.select(t); return this.draw(); }
     if (this.phase === 'renforts') {
-      const left = this.left(), open = this.dep === t; if (!open) this.dep = null;
+      const left = this.left(), open = this.dep === t; if (this.dep !== null && !open && !left) { this.select(t); this.save(); return this.toOrders(); } // toucher ailleurs vaut OK
+      if (!open) this.dep = null;
       this.sel = t; this.edit = null;
       if (this.v.owner[t] === this.p.me) {
         if (!open && (left >= BIG_STOCK || (!left && this.added(t)))) this.openDeploy(t);
         if (left > 0) this.setDeploy(t, this.added(t) + 1); else if (this.dep === null) toast('Tous les renforts sont placés');
       }
-      this.trim(); return this.changed();
+      this.trim(); this.changed(); if (left > 0 && this.dep === null) this.toOrders(); return;
     }
     // Ordres : source → cible
     const from = this.sel;
@@ -208,7 +216,7 @@ export class GameScreen {
     if (document.querySelector('.veil') || (e.target as HTMLElement).matches?.('input[type=text],input[type=password],select')) return;
     if (this.mode === 'replay') { if (e.key === ' ') { e.preventDefault(); this.toggle(); } if (e.key === 'ArrowRight') this.jump(false); if (e.key === 'ArrowLeft') this.jump(true); if (e.key === 'Escape' && !this.waiting) this.skip(); return; }
     const k = e.key.toLowerCase();
-    if (this.edit || this.dep !== null) { if (k === 'escape') return this.cancelBubble(); if (k === 'enter' && !(e.target as HTMLElement).closest('button')) return this.closeBubble(); }
+    if (this.edit || this.dep !== null) { if (k === 'escape') return this.cancelBubble(); if (k === 'enter' && !(e.target as HTMLElement).closest('button')) return this.okBubble(); }
     if (k === 'escape') { this.picking = null; this.sel = this.edit = this.region = null; this.tab = null; this.draw(); }
     else if (this.locked) return;
     else if (k === '1' || k === '2' || k === '3') this.setMode(MODES[+k - 1][0]);
@@ -319,7 +327,7 @@ export class GameScreen {
   private drawBubble() {
     const show = this.mode === 'plan' && !this.locked && !this.picking && (this.wide || !this.tab), m = show ? this.edit : null, d = show && !m ? this.dep : null, b = this.bubble;
     const key = m ? `o${m.from}>${m.to}` : d !== null ? 'r' + d : ''; b.hidden = !key; if (!key) { this.bubbleKey = ''; return; }
-    const kids: Node[] = [], buttons = (ok: string) => h('div', { class: 'row' }, h('button', { class: 'btn small cancel', onclick: this.cancelBubble }, 'Annuler'), h('button', { class: 'btn small primary grow', onclick: this.closeBubble }, ok));
+    const kids: Node[] = [], buttons = (ok: string) => h('div', { class: 'row' }, h('button', { class: 'btn small cancel', onclick: this.cancelBubble }, 'Annuler'), h('button', { class: 'btn small primary grow', onclick: this.okBubble }, ok));
     const side = (t: number, n: string) => h('div', { class: 'end-pt' }, this.view.thumb(t), h('strong', {}, this.tn(t)), h('span', {}, n));
     if (m) {
       const max = m.n + this.avail(m.from), e = this.enemy(m.to), own = this.v.owner[m.to] === this.p.me, has = (n: number | null) => (n === null ? 'effectif inconnu' : plural(n, 'armée'));
