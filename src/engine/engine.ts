@@ -162,9 +162,11 @@ export function fight(n: number, d: number, attack: number, defense: number, gua
 }
 
 export function visibleSet(s: GameState, p: number): boolean[] {
-  const map = mapOf(s), all = s.settings.fog === 'aucun' || s.winner !== null || !s.players[p]?.alive || s.scouting.includes(p);
+  const map = mapOf(s), all = s.settings.fog === 'aucun' || s.winner !== null || !s.players[p]?.alive;
   const v = map.territories.map(() => all);
   if (!all) s.owner.forEach((o, t) => { if (o === p) { v[t] = true; for (const a of map.territories[t].adj) v[a] = true; } });
+  // Longue-vue : un territoire plus loin que la vue normale.
+  if (!all && s.scouting.includes(p)) v.slice().forEach((seen, t) => { if (seen) for (const a of map.territories[t].adj) v[a] = true; });
   return v;
 }
 /** Projection d'un état pour un joueur : [propriétaires, armées]. */
@@ -352,10 +354,12 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
 /** Butin imposé par joueur, uniquement pour mesurer chaque butin en simulation. */
 export const chestOverride: { table: (CardType | null)[] | null } = { table: null };
 function drawChest(s: GameState, p: number): CardType {
-  let x = nextRandom(s) * CARD_TYPES.reduce((a, c) => a + s.settings.chest[c], 0);
+  // Sans brouillard, la Longue-vue ne servirait à rien : elle ne sort pas.
+  const odds = (c: CardType) => (c === 'eclaireur' && s.settings.fog === 'aucun' ? 0 : s.settings.chest[c]);
+  let x = nextRandom(s) * CARD_TYPES.reduce((a, c) => a + odds(c), 0);
   const forced = chestOverride.table?.[p];
   if (forced) return forced;
-  for (const c of CARD_TYPES) if ((x -= s.settings.chest[c]) < 0) return c;
+  for (const c of CARD_TYPES) if ((x -= odds(c)) < 0) return c;
   return 'renfort';
 }
 

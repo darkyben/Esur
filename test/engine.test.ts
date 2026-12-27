@@ -14,6 +14,7 @@ function board(p: Record<string, [number, number]>, opts: Partial<Settings> = {}
 }
 const run = (s: GameState, a: Partial<Orders>, b: Partial<Orders> = {}) => resolveTurn(s, [sanitize(s, 0, { ...none, ...a }), sanitize(s, 1, { ...none, ...b })]);
 const mv = (from: string, to: string, n: number) => ({ from: at(from), to: at(to), n });
+const give = (s: GameState, type: any) => { s.players[0].cards.push({ id: 90, type, from: 'coffre', turn: 1 }); return s; };
 
 describe('combat de war.app', () => {
   it('reproduit les exemples du wiki', () => {
@@ -122,16 +123,25 @@ describe('brouillard', () => {
   });
 });
 describe('cartes', () => {
-  const give = (s: GameState, type: any) => { s.players[0].cards.push({ id: 90, type, from: 'coffre', turn: 1 }); return s; };
   it('bombe : la moitié des armées, sur un voisin seulement', () => {
     const s = give(board({ rennes: [0, 9], vitre: [1, 9], brest: [1, 9] }), 'bombe');
     expect(run(s, { cards: [{ id: 90, target: at('vitre') }] }).state.armies[at('vitre')]).toBe(4); expect(sanitize(s, 0, { ...none, cards: [{ id: 90, target: at('brest') }] }).cards).toEqual([]);
   });
-  it('échange, renfort, éclaireur et rempart', () => {
+  it('échange, renfort et rempart', () => {
     let r = run(give(board({ rennes: [0, 9], quimper: [0, 2], brest: [1, 3] }), 'echange'), { cards: [{ id: 90, target: at('rennes'), target2: at('quimper') }] }).state; expect([r.armies[at('rennes')], r.armies[at('quimper')]]).toEqual([2, 9]);
     r = run(give(board({ rennes: [0, 1], brest: [1, 3] }), 'renfort'), { cards: [{ id: 90 }], deploy: [{ t: at('rennes'), n: 10 }] }).state; expect(r.armies[at('rennes')]).toBe(11);
-    r = run(give(board({ rennes: [0, 1], brest: [1, 3] }), 'eclaireur'), { cards: [{ id: 90 }] }).state; expect(viewFor(r, 0).armies[at('brest')]).toBe(3);
     r = run(give(board({ rennes: [0, 5], vitre: [1, 9] }), 'rempart'), { cards: [{ id: 90, target: at('rennes') }] }, { moves: [mv('vitre', 'rennes', 8)] }).state; expect([r.owner[at('rennes')], r.armies[at('vitre')]]).toEqual([1, 1]);
+  });
+});
+describe('longue-vue', () => {
+  const D = distances(map)[at('rennes')], seen = (s: GameState) => viewFor(s, 0).armies.map((a, t) => (a === null ? -1 : t)).filter((t) => t >= 0), upTo = (d: number) => map.territories.map((_, t) => t).filter((t) => D[t] <= d);
+  it('montre un territoire plus loin pendant un tour, puis plus rien', () => {
+    const s = give(board({ rennes: [0, 1], brest: [1, 3] }), 'eclaireur'); expect(seen(s)).toEqual(upTo(1));
+    const r = run(s, { cards: [{ id: 90 }] }).state; expect(seen(r)).toEqual(upTo(2)); expect(viewFor(r, 0).cards).toEqual([]); expect(seen(run(r, {}).state)).toEqual(upTo(1));
+  });
+  it('ne sort jamais d’un coffre sans brouillard', () => {
+    const drawn = (fog: Settings['fog']) => { const got = new Set<string>(); for (let k = 0; k < 200; k++) { const s = board({ rennes: [0, 9], brest: [1, 5] }, { fog, creep: true }); s.creeps = [at('vitre')]; s.rng = k * 7919; for (const c of run(s, { moves: [mv('rennes', 'vitre', 8)] }).state.players[0].cards) got.add(c.type); } return [...got].sort(); };
+    expect(drawn('aucun')).toEqual(['bombe', 'echange', 'rempart', 'renfort']); expect(drawn('normal')).toContain('eclaireur');
   });
 });
 describe('ordres illégaux', () => {

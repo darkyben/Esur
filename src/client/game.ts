@@ -9,7 +9,7 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
   renfort: { name: 'Renfort', desc: '+5 armées à placer ce tour-ci.', pick: [] },
   echange: { name: 'Échange', desc: 'Permute les armées de deux de tes territoires, même éloignés.', pick: ['Choisis le premier territoire', 'Choisis le second territoire'] },
   bombe: { name: 'Bombe', desc: 'Détruit la moitié des armées d’un territoire voisin.', pick: ['Choisis un territoire voisin à bombarder'] },
-  eclaireur: { name: 'Éclaireur', desc: 'Révèle toute la carte au prochain tour.', pick: [] },
+  eclaireur: { name: 'Longue-vue', desc: 'Au prochain tour, tu vois un territoire plus loin : les voisins de tes voisins.', pick: [] },
   rempart: { name: 'Rempart', desc: 'Un de tes territoires défend à 1,0 au lieu de 0,7 pendant ce tour.', pick: ['Choisis le territoire à protéger'] },
 };
 /** Un peuple sans icône ici reçoit l'étoile. */
