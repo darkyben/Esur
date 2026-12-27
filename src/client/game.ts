@@ -372,7 +372,7 @@ export class GameScreen {
     if (this.sel === null) return h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, 'Explorer la carte'), h('p', {}, 'Touche des régions pour voir leurs liens, ou un carré de bonus pour voir sa zone.')));
     return h('div', { class: 'line' }, h('div', { class: 'grow' }, this.info(this.sel), this.wide && h('p', {}, 'Voisins : ' + this.map.territories[this.sel].adj.map((t) => this.tn(t)).join(', '))), this.links.size > 1 && h('button', { class: 'btn small', onclick: () => { this.links.clear(); this.sel = null; this.draw(); } }, 'Effacer'));
   }
-  private hillCost() { const n = this.p.settings.hillIncome ?? DEFAULTS.hillIncome; return `${n < 0 ? '−' : '+'}${Math.abs(n)} renfort`; }
+  private hillCost() { const n = this.p.settings.hillIncome ?? DEFAULTS.hillIncome; return `${n < 0 ? '−' : '+'}${plural(Math.abs(n), 'renfort')}`; }
   private info(t: number) {
     const o = this.v.owner[t], a = this.v.armies[t], r = this.map.territories[t].region;
     return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}`)));
@@ -536,7 +536,7 @@ export function rules(p?: Packet) {
     h('p', {}, h('b', {}, 'Le combat. '), `Sans hasard : chaque attaquant tue ${a} défenseur, chaque défenseur tue ${d} attaquant, arrondi au plus proche. Une armée ne se déplace qu’une fois par tour. ${s?.guard ? 'Une armée reste toujours en garde.' : 'Tu peux tout envoyer : la région vide reste à toi, mais n’importe qui peut la prendre sans perte.'}`),
     h('p', {}, h('b', {}, 'Les zones. '), `Tu reçois ${s?.baseIncome ?? 5} armées par tour, plus le bonus de chaque zone que tu tiens en entier. C’est la clé de la partie.`),
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
-    s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), 'Tout le monde voit toujours qui les possède. En tenir une ne rapporte rien : elle coûte 1 renfort par tour. Tenir les trois à la fin d’un tour donne la victoire.'),
+    s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),
     s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre, visible quand la région l’est. Celui qui prend la région gagne une carte au hasard, une seule fois.`),
     s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), Object.entries(FACTIONS).filter(([k]) => k !== 'aucun').map(([, f]) => `${f.name} : ${f.desc}`).join(' '))));
 }

@@ -4,8 +4,8 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 
 ## Jouer
 
-- **Trois collines** (par défaut) : tenir les trois collines en fin de tour donne la victoire. Chaque colline tenue coûte 1 renfort par tour. Leur propriétaire est toujours visible.
-- **Creeps** (option, cumulable avec les deux modes) : environ 8 % des territoires sont des neutres à 5 défenseurs qui gardent un coffre ; celui qui prend le territoire gagne une carte au hasard.
+- **Trois collines** (par défaut) : tenir les trois collines en fin de tour donne la victoire. Chaque colline tenue coûte 2 renforts par tour. Leur propriétaire est toujours visible.
+- **Creeps** (option, cumulable avec les deux modes) : environ 8 % des territoires sont des neutres à 4 défenseurs qui gardent un coffre ; celui qui prend le territoire gagne une carte au hasard.
 - **Conquête** : le dernier en jeu gagne.
 - Les règles de base sont celles de war.app : attaque 0,6, défense 0,7, sans hasard, toutes les armées d’un territoire peuvent partir (option « garde » pour en laisser une), 5 armées par tour plus le bonus de chaque zone tenue en entier.
 

@@ -60,10 +60,10 @@ describe('résolution', () => {
   });
 });
 describe('collines', () => {
-  it('chaque colline tenue coûte un renfort et ne donne aucun coffre ; les trois donnent la victoire', () => {
+  it('chaque colline tenue coûte deux renforts et ne donne aucun coffre ; les trois donnent la victoire', () => {
     const s = board({ arree: [0, 3], guerledan: [0, 3], broceliande: [1, 3] });
-    expect([viewFor(s, 0).income, viewFor(s, 1).income]).toEqual([3, 4]);
-    let r = run(s, { deploy: [{ t: at('arree'), n: 5 }] }); expect(r.state.armies[at('arree')]).toBe(3); // 5 dépasse les 3 renforts restants
+    expect([viewFor(s, 0).income, viewFor(s, 1).income]).toEqual([1, 3]);
+    let r = run(s, { deploy: [{ t: at('arree'), n: 5 }] }); expect(r.state.armies[at('arree')]).toBe(3); // 5 dépasse le renfort restant
     expect(r.state.players.map((p) => p.cards.length)).toEqual([0, 0]); expect(r.state.winner).toBeNull();
     r = run(board({ arree: [0, 3], guerledan: [0, 3], broceliande: [0, 3], brest: [1, 5] }), {}); expect([r.state.winner, r.state.winBy]).toEqual([0, 'collines']);
   });
