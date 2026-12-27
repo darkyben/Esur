@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAPS, NEUTRAL, UNKNOWN, createGame, fight, incomeOf, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
+import { MAPS, NEUTRAL, OFFERED, UNKNOWN, createGame, distances, fight, incomeOf, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
 import { botOrders, GENES } from '../src/ai/bot';
 import { playGame } from '../src/ai/play';
 
@@ -7,7 +7,7 @@ const map = MAPS.bretagne, at = (id: string) => map.territories.findIndex((t) =>
 const none: Orders = { cards: [], deploy: [], moves: [] };
 /** Partie à deux joueurs sur un plateau vidé, puis garni à la main. */
 function board(p: Record<string, [number, number]>, opts: Partial<Settings> = {}, factions?: any): GameState {
-  const s = createGame(2, 1, { order: 'cyclique', guard: true, ...opts }, factions); s.cycle = [0, 1];
+  const s = createGame(2, 1, { mapId: 'bretagne', order: 'cyclique', guard: true, ...opts }, factions); s.cycle = [0, 1];
   s.owner.fill(NEUTRAL); s.armies = map.territories.map(() => 2);
   for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; }
   return s;
@@ -125,8 +125,27 @@ describe('ordres illégaux', () => {
     expect(go('horde').owner[at('fougeres')]).toBe(0); expect(go('horde').owner[at('saintmalo')]).toBe(NEUTRAL); expect(go('aucun').owner[at('fougeres')]).toBe(NEUTRAL);
   });
 });
-it('la carte est cohérente : voisinages réciproques, tout est relié', () => {
-  map.territories.forEach((t, i) => t.adj.forEach((a) => expect(map.territories[a].adj).toContain(i)));
-  const seen = new Set([0]), q = [0]; while (q.length) for (const a of map.territories[q.pop()!].adj) if (!seen.has(a)) { seen.add(a); q.push(a); } expect(seen.size).toBe(map.territories.length);
+describe('les cartes du jeu', () => {
+  const links = (m: (typeof MAPS)[string]) => m.territories.reduce((a, t) => a + t.adj.length, 0) / 2;
+  it.each(Object.values(MAPS))('$name ($id) : voisinages réciproques, tout est relié, contours présents', (m) => {
+    m.territories.forEach((t, i) => { expect(new Set(t.adj).size).toBe(t.adj.length); expect(t.region).toBeGreaterThanOrEqual(0); expect(t.d).toMatch(/^M.*Z$/); t.adj.forEach((a) => { expect(a).not.toBe(i); expect(m.territories[a].adj).toContain(i); }); });
+    m.regions.forEach((r) => { expect(r.members.length).toBeGreaterThan(0); expect(r.d).toMatch(/^M.*Z$/); });
+    expect(new Set(m.territories.map((t) => t.id)).size).toBe(m.territories.length); expect(m.hills.length).toBe(3);
+    const seen = new Set([0]), q = [0]; while (q.length) for (const a of m.territories[q.pop()!].adj) if (!seen.has(a)) { seen.add(a); q.push(a); } expect(seen.size).toBe(m.territories.length);
+  });
+  it('Japon et Taïwan ont les régions, zones, liaisons et bonus de war.app', () => {
+    const j = MAPS.japon, t = MAPS.taiwan, sum = (m: typeof j) => m.regions.reduce((a, r) => a + r.value, 0), v = (m: typeof j, id: string) => { const r = m.regions.find((x) => x.id === id)!; return [r.members.length, r.value]; };
+    expect([j.territories.length, j.regions.length, links(j), sum(j)]).toEqual([142, 28, 306, 96]); expect([v(j, 'tokyo'), v(j, 'hokkaido'), v(j, 'kyoto')]).toEqual([[8, 7], [9, 5], [1, 1]]);
+    expect([t.territories.length, t.regions.length, links(t), sum(t)]).toEqual([301, 73, 696, 342]); expect([v(t, 'taipei'), v(t, 'north-nantou'), v(t, 'penghu')]).toEqual([[7, 8], [4, 4], [1, 0]]);
+  });
+  it('la grande Bretagne a au moins quatre fois plus de régions que la première', () => expect(MAPS.bretagne2.territories.length).toBeGreaterThanOrEqual(4 * MAPS.bretagne.territories.length));
+  it('la distribution donne quatre régions à chacun, sans contact au premier tour', () => {
+    for (const id of OFFERED) for (const n of [2, 3, 4, 5]) for (let seed = 1; seed < 6; seed++) {
+      const s = createGame(n, seed, { mapId: id }), D = distances(MAPS[id]);
+      for (let p = 0; p < n; p++) expect(s.owner.filter((o) => o === p).length).toBe(4);
+      s.owner.forEach((o, a) => s.owner.forEach((q, b) => { if (o >= 0 && q >= 0 && o !== q) expect(D[a][b]).toBeGreaterThan(1); }));
+      MAPS[id].hills.forEach((h) => expect(s.owner[h]).toBe(NEUTRAL));
+    }
+  });
 });
 it('une partie est reproductible avec la même graine', () => expect(playGame([GENES, GENES, GENES], 42).state).toEqual(playGame([GENES, GENES, GENES], 42).state));

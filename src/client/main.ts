@@ -6,7 +6,8 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/chakra-petch/latin-500.css';
 import '@fontsource/chakra-petch/latin-700.css';
 import './style.css';
-import { FACTIONS, MAPS, type FactionId } from '../engine/engine';
+import './carte.css';
+import { DEFAULTS, FACTIONS, MAPS, OFFERED, isMap, type FactionId } from '../engine/engine';
 import { TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { GameScreen, rules, shareGame } from './game';
 import { login, past, profile, type Host } from './profile';
@@ -20,9 +21,9 @@ const setTheme = (t: Theme) => { store.set('theme', t); document.documentElement
 const go = (path: string) => { if (up) history.pushState(null, '', path); };
 
 function shell(...kids: any[]) {
-  const m = MAPS.bretagne, [x0, y0, x1, y1] = m.bbox;
+  const m = MAPS.bretagne2, [x0, y0, x1, y1] = m.bbox;
   document.documentElement.dataset.theme = theme();
-  document.body.replaceChildren(h('main', { class: 'home' }, h('div', { class: 'backdrop', 'aria-hidden': 'true' }, s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: 'xMidYMid slice' }, s('path', { d: m.territories.map((t) => t.d).join(''), class: 'bd-land' }), s('path', { d: m.borders.region, class: 'bd-line' }))), h('div', { class: 'column' }, kids)));
+  document.body.replaceChildren(h('main', { class: 'home' }, h('div', { class: 'backdrop', 'aria-hidden': 'true' }, s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: 'xMidYMid slice' }, s('path', { d: m.territories.map((t) => t.d).join(''), class: 'bd-land' }), s('path', { d: m.regions.map((r) => r.d).join(''), class: 'bd-line' }))), h('div', { class: 'column' }, kids)));
 }
 const fail = (e: unknown) => toast((e as Error).message);
 const seg = <T extends string | number>(label: string, opts: [T, string][], val: T, set: (v: T) => void) => {
@@ -61,7 +62,14 @@ function identify(then: () => void) {
 }
 
 function create(solo: boolean) {
-  const n: NewGame = { mode: 'collines', fog: 'normal', theme: theme(), players: 4, bots: 0, turnHours: 72, factions: false, faction: 'voile' };
+  const n: NewGame = { mapId: store.get('map', DEFAULTS.mapId), mode: 'collines', fog: 'normal', theme: theme(), players: 4, bots: 0, turnHours: 72, factions: false, faction: 'voile' };
+  if (!isMap(n.mapId)) n.mapId = DEFAULTS.mapId;
+  const maps = h('div', { class: 'field' }), drawMaps = () => maps.replaceChildren(h('span', { class: 'label' }, 'Carte'), h('div', { class: 'maps', role: 'group', 'aria-label': 'Carte' }, OFFERED.map((id) => {
+    const m = MAPS[id], [x0, y0, x1, y1] = m.bbox;
+    return h('button', { type: 'button', class: 'pick' + (n.mapId === id ? ' on' : ''), 'aria-pressed': String(n.mapId === id), onclick: () => { n.mapId = id; store.set('map', id); drawMaps(); } },
+      s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, 'aria-hidden': 'true' }, s('path', { d: m.regions.map((r) => r.d).join('') })), h('strong', {}, m.name), h('small', {}, `${m.territories.length} régions, ${m.regions.length} zones`));
+  })));
+  drawMaps();
   const fac = h('div', { class: 'field', hidden: true });
   const facs = Object.entries(FACTIONS).filter(([k]) => k !== 'aucun') as [FactionId, (typeof FACTIONS)[FactionId]][];
   const drawFac = () => { fac.hidden = !n.factions; fac.replaceChildren(h('span', { class: 'label' }, 'Ton peuple'), ...facs.map(([k, f]) => h('button', { class: 'pick' + (n.faction === k ? ' on' : ''), 'aria-pressed': String(n.faction === k), onclick: () => { n.faction = k; drawFac(); } }, h('strong', {}, f.name), h('small', {}, f.desc)))); };
@@ -72,7 +80,7 @@ function create(solo: boolean) {
     identify(async () => { try { const p = await api<Packet>('/games', 'POST', n); openGame(p.code); } catch (e) { fail(e); } });
   };
   shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: home }, icon('back')), h('h1', { class: 'sub' }, solo ? 'Partie solo' : 'Nouvelle partie')),
-    h('div', { class: 'form' }, seg<NewGame['mode']>('Mode', [['collines', 'Trois collines'], ['conquete', 'Conquête']], n.mode, (v) => { n.mode = v; }), seg<number>('Joueurs', [2, 3, 4, 5].map((x) => [x, String(x)]), n.players, (v) => { n.players = v; drawBots(); }), bots,
+    h('div', { class: 'form' }, maps, seg<NewGame['mode']>('Mode', [['collines', 'Trois collines'], ['conquete', 'Conquête']], n.mode, (v) => { n.mode = v; }), seg<number>('Joueurs', [2, 3, 4, 5].map((x) => [x, String(x)]), n.players, (v) => { n.players = v; drawBots(); }), bots,
       seg<NewGame['fog']>('Brouillard de guerre', [['normal', 'Normal'], ['leger', 'Léger'], ['aucun', 'Aucun']], n.fog, (v) => { n.fog = v; }),
       !solo && seg<number>('Temps par tour', [...TURN_HOURS.map((x) => [x, x / 24 + ' j'] as [number, string]), [0, 'Sans limite']], 72, (v) => { n.turnHours = v || null; }),
       seg<Theme>('Univers', [['fantastique', 'Fantastique'], ['spatial', 'Spatial']], n.theme, (v) => { n.theme = v; setTheme(v); }),

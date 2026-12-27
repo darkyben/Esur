@@ -1,4 +1,4 @@
-import { createGame, resolveTurn, sanitize, viewFor, nextRandom, type FactionId, type GameState, type Orders, type Settings } from '../engine/engine';
+import { createGame, mapOf, resolveTurn, sanitize, viewFor, nextRandom, type FactionId, type GameState, type Orders, type Settings } from '../engine/engine';
 import { botOrders, type Genome } from './bot';
 
 export interface GameLog { state: GameState; turns: number; hillsAt: number[][]; incomeAt5: number[]; orders: number }
@@ -12,7 +12,7 @@ export function playGame(genomes: Genome[], seed: number, opts: Partial<Settings
     for (const o of orders) count += (o?.moves.length ?? 0) + (o?.deploy.length ?? 0);
     if (s.turn === 5) incomeAt5 = genomes.map((_, p) => (s.players[p].alive ? viewFor(s, p).income : 0));
     s = resolveTurn(s, orders, false).state;
-    hillsAt.push(s.owner.filter((_, t) => t === 5 || t === 20 || t === 30));
+    hillsAt.push(mapOf(s).hills.map((h) => s.owner[h]));
   }
   return { state: s, turns: s.turn, hillsAt, incomeAt5, orders: count };
 }

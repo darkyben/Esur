@@ -54,10 +54,21 @@ Un Worker, ses fichiers statiques et deux classes de Durable Objects SQLite. Les
 ```sh
 npm run train -- 60 collines    # auto-jeu : 60 générations
 npm run balance -- 4000         # mesures, écrites dans docs/equilibrage.json
-node tools/run.mjs tools/autotune.ts 100 7   # égalise les départs à 4 joueurs
-node tools/run.mjs tools/starts.ts 900 3     # compare des départs à 3 joueurs
+npm run balance -- 1000 japon   # une seule carte
 ```
 
-Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), la carte dans `src/engine/maps/bretagne.ts`.
+Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), les cartes dans `src/engine/maps`.
 
-Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson).
+## Cartes
+
+| Carte | Régions | Zones | Fabrication |
+|---|---|---|---|
+| Bretagne (`bretagne2`) | 200 | 39 | `python3 tools/cartes/bretagne2.py` |
+| Japon | 142 | 28 | `python3 tools/cartes/japon.py` |
+| Taïwan | 301 | 73 | `python3 tools/cartes/taiwan.py` |
+
+Le Japon et Taïwan reprennent les régions, liaisons, zones et bonus de deux cartes de war.app (« Japan Shinkansen Bullet Train » et « Formosa Taiwan »), relevés dans `tools/cartes/*.txt`. Les contours sont les nôtres : communes et cantons réels regroupés, puis surfaces rapprochées. Deux régions qui se touchent sans être liées sont séparées par un bras d'eau ; deux régions liées à distance le sont par un trait.
+Sur ces cartes, chaque joueur reçoit quatre régions au hasard (`deal` dans `src/engine/engine.ts`), loin des autres. La première Bretagne (`bretagne`, 38 régions) n'est plus proposée mais sert à relire les anciennes parties.
+Les outils demandent Python avec `shapely` et `numpy`.
+
+Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT).

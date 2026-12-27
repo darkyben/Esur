@@ -2,7 +2,7 @@
 // calcule les adjacences et écrit src/engine/maps/bretagne.geo.json.
 import fs from 'node:fs';
 import { topology } from 'topojson-server';
-import { mergeArcs, feature, mesh, neighbors } from 'topojson-client';
+import { mergeArcs, feature, neighbors } from 'topojson-client';
 import { presimplify, simplify, quantile } from 'topojson-simplify';
 import { SEEDS, SEA_LINKS } from './bretagne-seeds.mjs';
 
@@ -111,7 +111,7 @@ function pole(poly) {
   return best;
 }
 
-const out = { territories: [], borders: {}, coast: '', bbox: null };
+const out = { territories: [], bbox: null };
 let bb = [Infinity, Infinity, -Infinity, -Infinity];
 objs.forEach((o, k) => {
   let ps = feature(topo, o).geometry.coordinates.map((p) => [p[0]]) // sans trous parasites
@@ -123,10 +123,6 @@ objs.forEach((o, k) => {
   out.territories.push({ id: seeds[k].id, x: r1(x), y: r1(y), r: r1(r), adj: [...adj[k]].map((j) => seeds[j].id).sort(), d: ps.map((p) => pathOf(p, true)).join('') });
 });
 out.bbox = bb.map(r1);
-const gc = { type: 'GeometryCollection', geometries: objs };
-const reg = (o) => seeds[objs.indexOf(o)].region;
-out.borders.region = pathOf(mesh(topo, gc, (a, b) => a !== b && reg(a) !== reg(b)).coordinates, false);
-out.borders.inner = pathOf(mesh(topo, gc, (a, b) => a !== b && reg(a) === reg(b)).coordinates, false);
 // Contour de chaque zone, et point le plus dégagé pour y poser son badge de bonus.
 out.regions = {};
 for (const rid of [...new Set(seeds.map((s) => s.region))]) {

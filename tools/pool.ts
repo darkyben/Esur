@@ -2,19 +2,19 @@
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import os from 'node:os';
 import { playGame } from '../src/ai/play';
-import { chestOverride, MAPS, type CardType, type FactionId, type Settings } from '../src/engine/engine';
+import { chestOverride, DEFAULTS, MAPS, type CardType, type FactionId, type Settings } from '../src/engine/engine';
 import type { Genome } from '../src/ai/bot';
 
 export interface Job { genomes: Genome[]; seed: number; slots?: number[]; opts?: Partial<Settings>; factions?: FactionId[]; loot?: (CardType | null)[]; cap?: number; map?: MapTweak }
 /** Variante de carte, pour tester un réglage sans modifier les fichiers. */
-export interface MapTweak { neutral?: Record<string, number>; region?: Record<string, number>; starts?: Record<number, string[][]> }
+export interface MapTweak { map?: string; neutral?: Record<string, number>; region?: Record<string, number>; starts?: Record<number, string[][]> }
 export interface Result { winner: number | null; by?: string; turns: number; hillsAt: number[][]; income5: number[]; orders: number; cycle0: number }
 
 export function applyTweak(t: MapTweak) {
-  const m = MAPS.bretagne, at = (id: string) => m.territories.findIndex((x) => x.id === id);
+  const m = MAPS[t.map ?? DEFAULTS.mapId], at = (id: string) => m.territories.findIndex((x) => x.id === id);
   for (const [k, v] of Object.entries(t.neutral ?? {})) m.territories[at(k)].neutral = v;
   for (const [k, v] of Object.entries(t.region ?? {})) m.regions.find((r) => r.id === k)!.value = v;
-  for (const [k, v] of Object.entries(t.starts ?? {})) m.starts[+k] = v.map((l) => l.map(at));
+  for (const [k, v] of Object.entries(t.starts ?? {})) (m.starts ??= {})[+k] = v.map((l) => l.map(at));
 }
 if (!isMainThread) parentPort!.on('message', ({ id, jobs, tweak }: { id: number; jobs: Job[]; tweak?: MapTweak }) => {
   if (tweak) applyTweak(tweak);

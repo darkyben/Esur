@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { FACTIONS, createGame, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders, type Settings } from '../engine/engine';
+import { DEFAULTS, FACTIONS, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
 import { type Archive, BOT_NAMES, TURN_HOURS, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
 import { botOrders } from '../ai/bot';
@@ -9,7 +9,7 @@ import type { User } from './hub';
 
 interface SeatRow { uid: string | null; name: string; bot: boolean; faction: FactionId; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string } }
 interface Film { from: number; frames: string[]; tally: Tally[] | null }
-interface Meta { code: string; site: string; host: string; theme: Theme; settings: Pick<Settings, 'mode' | 'fog' | 'factions'>; turnHours: number | null; status: Packet['status']; seats: SeatRow[]; deadline: number | null; nudged: number; ended?: number; /** le résultat est dans l'annuaire */ recorded?: boolean }
+interface Meta { code: string; site: string; host: string; theme: Theme; settings: Pick<Settings, 'mode' | 'fog' | 'factions'> & Partial<Pick<Settings, 'mapId'>>; turnHours: number | null; status: Packet['status']; seats: SeatRow[]; deadline: number | null; nudged: number; ended?: number; /** le résultat est dans l'annuaire */ recorded?: boolean }
 const err = (error: string, status = 400) => ({ error, status });
 const isFaction = (f: unknown): f is FactionId => typeof f === 'string' && f !== 'aucun' && Object.hasOwn(FACTIONS, f);
 const FLIST = (Object.keys(FACTIONS) as FactionId[]).filter((f) => f !== 'aucun');
@@ -34,7 +34,7 @@ export class Game extends DurableObject<Env> {
     if (this.meta) return err('Réessaie.', 409);
     const players = Number(n.players), bots = Number(n.bots);
     if (!Number.isInteger(players) || players < 2 || players > 5 || !Number.isInteger(bots) || bots < 0 || bots > players - 1) return err('Nombre de joueurs invalide.');
-    const settings = { mode: n.mode === 'conquete' ? 'conquete' : 'collines', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions } as const;
+    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'conquete' ? 'conquete' : 'collines', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions } as const;
     const seats: SeatRow[] = Array.from({ length: players }, (_, i) => i === 0 ? { uid: user.id, name: user.name, bot: false, faction: settings.factions ? (isFaction(n.faction) ? n.faction : 'voile') : 'aucun' }
       : i >= players - bots ? { uid: null, name: BOT_NAMES[i - 1], bot: true, faction: 'aucun' } : { uid: null, name: '', bot: false, faction: 'aucun' });
     this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats, deadline: null, nudged: 0 };

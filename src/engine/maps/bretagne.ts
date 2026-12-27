@@ -74,5 +74,5 @@ export const bretagne: MapDef = {
   regions: R.map(([id, name, sci, value]) => ({ id, name, sci, value, ...(geo.regions as Record<string, { x: number; y: number; d: string }>)[id], members: T.flatMap((t, i) => (t[3] === id ? [i] : [])) })),
   hills: HILLS.map(at),
   starts: Object.fromEntries(Object.entries(STARTS).map(([n, s]) => [n, s.map((l) => l.map(at))])),
-  borders: geo.borders, seaLinks: [[at('crozon'), at('brest')]],
+  seaLinks: [[at('crozon'), at('brest')]],
 };

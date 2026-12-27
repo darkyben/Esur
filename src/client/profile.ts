@@ -178,7 +178,7 @@ function film(game: PastGame, a: Archive) {
   const pick = (e: PointerEvent) => { const b = chart.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * W; stop(); show(Math.max(0, Math.min(n - 1, Math.round(((x - L) / (W - L - R)) * (n - 1))))); };
   chart.addEventListener('pointermove', (e) => pick(e as PointerEvent)); chart.addEventListener('pointerdown', (e) => pick(e as PointerEvent));
   const box = h('section', { class: 'form film' }, h('h2', {}, 'Le film de la partie'),
-    fits ? s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, class: 'mini', role: 'img', 'aria-label': 'Carte au tour choisi' }, ...lands, s('path', { class: 'region', d: map.borders.region })) : h('p', { class: 'note' }, 'La carte a changé depuis cette partie : seule la courbe reste disponible.'),
+    fits ? s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, class: 'mini', role: 'img', 'aria-label': 'Carte au tour choisi' }, ...lands, s('path', { class: 'region', d: map.regions.map((r) => r.d).join('') })) : h('p', { class: 'note' }, 'La carte a changé depuis cette partie : seule la courbe reste disponible.'),
     n > 1 && h('div', { class: 'line' }, playBtn, slider), label,
     h('div', { class: 'keys' }, game.seats.map((x, p) => h('span', { class: 'p' + p }, h('i', { class: 'dot' }), x.me ? 'Toi' : x.name, ' ', values[p]))),
     n > 1 && h('span', { class: 'label' }, 'Territoires tenus, tour par tour'), n > 1 && chart);

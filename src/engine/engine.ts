@@ -1,14 +1,20 @@
 import { bretagne } from './maps/bretagne';
+import { bretagne2 } from './maps/bretagne2';
+import { japon } from './maps/japon';
+import { taiwan } from './maps/taiwan';
 import type { Card, CardType, FactionId, GameEvent, GameState, MapDef, Orders, Patch, SeenEvent, Settings, View } from './types';
 export * from './types';
 
-export const MAPS: Record<string, MapDef> = { bretagne };
+export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan };
+/** Cartes proposées à la création. La première Bretagne reste dans MAPS pour relire les anciennes parties. */
+export const OFFERED = ['bretagne2', 'japon', 'taiwan'];
+export const isMap = (id: unknown): id is string => typeof id === 'string' && OFFERED.includes(id);
 export const NEUTRAL = -1, UNKNOWN = -2;
 export const CARD_TYPES: CardType[] = ['renfort', 'echange', 'bombe', 'eclaireur', 'rempart'];
 
 /** Règles par défaut de war.app : 0,6 / 0,7, sans hasard, arrondi au plus proche. Sans garde obligatoire (option de war.app). */
 export const DEFAULTS: Settings = {
-  mode: 'collines', fog: 'normal', mapId: 'bretagne',
+  mode: 'collines', fog: 'normal', mapId: 'bretagne2',
   attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5, order: 'aleatoire', guard: false,
   piecesPerCard: 4, reinforceValue: 5,
   chest: { renfort: 1, echange: 1, bombe: 1, eclaireur: 1, rempart: 1 },
@@ -39,18 +45,63 @@ export const mapOf = (s: { settings: Settings }) => MAPS[s.settings.mapId];
 /** Arrondi « Straight Round » : au plus proche, 0,5 vers le haut (tolérant aux erreurs de virgule). */
 export const round = (v: number) => Math.floor(v + 0.5 + 1e-9);
 
+/** Distances (en territoires) entre toutes les régions d'une carte. */
+const distCache = new WeakMap<MapDef, Uint8Array[]>();
+export function distances(map: MapDef): Uint8Array[] {
+  let d = distCache.get(map);
+  if (!d) distCache.set(map, d = map.territories.map((_, s) => {
+    const r = new Uint8Array(map.territories.length).fill(99), q = [s]; r[s] = 0;
+    for (let i = 0; i < q.length; i++) for (const v of map.territories[q[i]].adj) if (r[v] === 99) { r[v] = r[q[i]] + 1; q.push(v); }
+    return r;
+  }));
+  return d;
+}
+
+export const DEALT = 4;
+/**
+ * Distribution automatique : quatre territoires par joueur, au hasard, aussi loin que possible des adversaires
+ * pour laisser le temps de grignoter les neutres. Parmi plusieurs tirages, on garde le plus équitable.
+ */
+export function deal(map: MapDef, count: number, s: { rng: number }, hillsMatter = true): number[][] {
+  const D = distances(map), T = map.territories, n = T.length, all = T.map((_, t) => t).filter((t) => !T[t].hill);
+  let best: number[][] = [], bs = Infinity;
+  for (let k = 0; k < 40; k++) {
+    const hands: number[][] = Array.from({ length: count }, () => []), taken: [number, number][] = [];
+    for (let i = 0; i < DEALT; i++) for (let j = 0; j < count; j++) {
+      const p = i % 2 ? count - 1 - j : j; let pick = -1, ps = -1;
+      for (let a = 0; a < 7; a++) { // un tirage un peu éloigné des autres vaut mieux, sans devenir prévisible
+        const t = all[Math.floor(nextRandom(s) * all.length)];
+        if (taken.some(([u]) => u === t) || hands[p].some((u) => T[u].region === T[t].region)) continue;
+        const d = Math.min(5, ...taken.filter(([, q]) => q !== p).map(([u]) => D[t][u])); if (d > ps) { ps = d; pick = t; }
+      }
+      if (pick < 0) pick = all.find((t) => !taken.some(([u]) => u === t))!;
+      hands[p].push(pick); taken.push([pick, p]);
+    }
+    // Équité : espace libre autour de chacun (régions neutres atteintes en premier) et accès aux collines.
+    const room = hands.map(() => 0), hill = hands.map(() => 0);
+    for (let t = 0; t < n; t++) { const d = hands.map((h) => Math.min(...h.map((u) => D[t][u]))), m = Math.min(...d), w = d.filter((x) => x === m).length; d.forEach((x, p) => { if (x === m) room[p] += 1 / (w * (1 + m)); }); }
+    if (hillsMatter) hands.forEach((h, p) => { for (const c of map.hills) hill[p] += 1 / (1 + Math.min(...h.map((u) => D[c][u]))); });
+    const gap = (v: number[]) => { const a = v.reduce((x, y) => x + y, 0) / count; return a ? (Math.max(...v) - Math.min(...v)) / a : 0; };
+    let near = 0; for (const [t, p] of taken) for (const [u, q] of taken) if (p < q && D[t][u] < 3) near += 3 - D[t][u];
+    const score = gap(room) + gap(hill) * 0.6 + near * 0.4;
+    if (score < bs) { bs = score; best = hands; }
+  }
+  return best;
+}
+
 export function createGame(count: number, seed: number, opts: Partial<Settings> = {}, factions: FactionId[] = [], slots?: number[]): GameState {
   const settings: Settings = { ...DEFAULTS, ...opts, chest: { ...DEFAULTS.chest, ...opts.chest } };
   const map = MAPS[settings.mapId];
-  if (!map.starts[count]) throw new Error('Nombre de joueurs non pris en charge');
+  if (count < 2 || count > 5) throw new Error('Nombre de joueurs non pris en charge');
   const s: GameState = {
     settings, turn: 1, rng: seed | 0, nextCard: 1,
     owner: map.territories.map(() => NEUTRAL), armies: map.territories.map((t) => t.neutral),
     players: Array.from({ length: count }, (_, i) => ({ alive: true, faction: settings.factions ? factions[i] ?? 'aucun' : 'aucun', cards: [], pieces: 0 })),
     cycle: [], scouting: [], winner: null,
   };
-  const order = slots ?? shuffle(map.starts[count].map((_, i) => i), s);
-  order.forEach((slot, p) => map.starts[count][slot].forEach((t) => { s.owner[t] = p; s.armies[t] = settings.startArmies; }));
+  const starts = map.starts?.[count] ?? deal(map, count, s, settings.mode === 'collines');
+  const order = slots ?? shuffle(starts.map((_, i) => i), s);
+  order.forEach((slot, p) => starts[slot].forEach((t) => { s.owner[t] = p; s.armies[t] = settings.startArmies; }));
   s.cycle = shuffle(s.players.map((_, i) => i), s);
   return s;
 }
@@ -103,7 +154,7 @@ export function viewFor(s: GameState, p: number): View {
 export function sanitize(s: GameState, p: number, raw: unknown): Orders {
   const map = mapOf(s), n = map.territories.length, me = s.players[p], out: Orders = { cards: [], deploy: [], moves: [] };
   if (!me?.alive || typeof raw !== 'object' || !raw) return out;
-  const o = raw as Partial<Orders>, list = (x: unknown): any[] => (Array.isArray(x) ? x.slice(0, 200).filter((e) => e && typeof e === 'object') : []);
+  const o = raw as Partial<Orders>, list = (x: unknown): any[] => (Array.isArray(x) ? x.slice(0, 1200).filter((e) => e && typeof e === 'object') : []);
   const T = (t: unknown): t is number => Number.isInteger(t) && (t as number) >= 0 && (t as number) < n;
   const N = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0 && (v as number) < 1e6;
   const mine = (t: number) => s.owner[t] === p;

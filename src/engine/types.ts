@@ -7,9 +7,10 @@ export interface TerritoryDef { id: string; name: string; sci: string; region: n
 export interface RegionDef { id: string; name: string; sci: string; value: number; members: number[]; x: number; y: number; d: string; /** Couleur de la zone (#rrggbb). Absente : attribuée automatiquement. */ color?: string }
 export interface MapDef {
   id: string; name: string; bbox: number[]; territories: TerritoryDef[]; regions: RegionDef[]; hills: number[];
-  /** Départs, par nombre de joueurs : liste d'emplacements, chacun une liste de territoires. */
-  starts: Record<number, number[][]>;
-  borders: { region: string; inner: string }; seaLinks: [number, number][];
+  /** Départs fixes, par nombre de joueurs. Absents : chaque joueur reçoit des territoires au hasard (voir `deal`). */
+  starts?: Record<number, number[][]>;
+  /** Liaisons par mer ou par pont, déjà comprises dans `adj`. */
+  seaLinks: [number, number][];
 }
 
 export interface Settings {

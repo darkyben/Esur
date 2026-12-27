@@ -18,6 +18,6 @@ export async function measure(count: number, N: number, tweak: MapTweak, opts: P
 }
 if (isMainThread && /[\\/]tune\.mjs$/.test(process.argv[1])) {
   const H = (n: number) => ({ arree: n, guerledan: n, broceliande: n });
-  for (const order of ['cyclique', 'aleatoire'] as const) for (const h of [5, 8, 12]) console.log(order, 'colline', h, JSON.stringify(await measure(4, 2400, { neutral: H(h) }, { order })));
+  for (const order of ['cyclique', 'aleatoire'] as const) for (const h of [5, 8, 12]) console.log(order, 'colline', h, JSON.stringify(await measure(4, 2400, { map: 'bretagne', neutral: H(h) }, { mapId: 'bretagne', order })));
   closePool();
 }

@@ -25,7 +25,7 @@ export type StatScope = 'tous' | 'amis' | 'ia';
 export interface SoloReport { id: string; ended: number; mode: Settings['mode']; theme: Theme; turns: number; by: PastGame['by']; seats: SeatResult[]; archive: Archive }
 /** Un pseudo tel qu'il est enregistré. La clé du mot de passe en dépend : client et serveur doivent le nettoyer pareil. */
 export const cleanName = (n: string) => n.normalize('NFC').replace(/[\p{C}<>]/gu, '').trim().replace(/\s+/g, ' ').slice(0, 20).trim();
-export interface NewGame { mode: Settings['mode']; fog: Settings['fog']; theme: Theme; players: number; bots: number; turnHours: number | null; factions: boolean; faction?: FactionId }
+export interface NewGame { mapId?: string; mode: Settings['mode']; fog: Settings['fog']; theme: Theme; players: number; bots: number; turnHours: number | null; factions: boolean; faction?: FactionId }
 export const BOT_NAMES = ['Morgane', 'Gwenc’hlan', 'Nominoë', 'Dahut', 'Merlin'];
 export const TURN_HOURS = [24, 72, 168];
 export const EMPTY: Orders = { cards: [], deploy: [], moves: [] };

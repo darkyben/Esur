@@ -1,10 +1,10 @@
 // Playtests IA : mesure l'équilibre des départs, des coffres et des peuples.
-// npm run balance -- [parties par mesure]   → docs/equilibrage.json
+// npm run balance -- [parties par mesure] [cartes, séparées par des virgules]   → docs/equilibrage.json
 import { isMainThread } from 'node:worker_threads';
 import fs from 'node:fs';
 import { genomeFor } from '../src/ai/genomes';
 import { STYLES } from './tune';
-import { CARD_TYPES, DEFAULTS, FACTIONS, MAPS, type FactionId, type Settings } from '../src/engine/engine';
+import { CARD_TYPES, FACTIONS, OFFERED, type FactionId, type Settings } from '../src/engine/engine';
 import { closePool, runJobs, type Job, type MapTweak, type Result } from './pool';
 
 const style = (i: number) => STYLES[Math.floor(i / 120) % STYLES.length];
@@ -26,12 +26,13 @@ async function slots(count: number, N: number, tweak?: MapTweak, opts: Partial<S
   return { win: win.map((w) => pct(w, n)), collines: pct(res.filter((r) => r.by === 'collines').length, n), elimination: pct(res.filter((r) => r.by === 'elimination').length, n), sansVainqueur: pct(res.filter((r) => r.winner === null).length, n), tours: { p10: len[n * 0.1 | 0], median: len[n >> 1], p90: len[n * 0.9 | 0] }, premierJoueur: pct(first, n), meneurTour5: pct(lead, leadN) , ordresParTour: +(res.reduce((a, r) => a + r.orders / r.turns / count, 0) / n).toFixed(1) } ;
 }
 if (isMainThread) {
-  const N = +(process.argv[2] ?? 6000), names: Record<number, string[]> = {};
-  const map = MAPS[DEFAULTS.mapId];
-  for (const c of [2, 3, 4, 5]) names[c] = map.starts[c].map((s) => s.map((t) => map.territories[t].name).join(' + '));
-  const out: any = { parties: 0, marge: ci(25, N), departs: {} };
-  for (const c of [2, 3, 4, 5]) { const r = await slots(c, N); out.departs[c] = { ...r, noms: names[c] }; out.parties += N; console.log(c, 'joueurs', JSON.stringify(r)); }
-  out.conquete = await slots(4, N, undefined, { mode: 'conquete' }); out.parties += N; console.log('conquête', JSON.stringify(out.conquete));
+  const N = +(process.argv[2] ?? 6000), only = process.argv[3]?.split(',') ?? OFFERED;
+  const out: any = { parties: 0, marge: ci(25, N), cartes: {} };
+  for (const mapId of only) {
+    out.cartes[mapId] = {};
+    for (const c of [2, 3, 4, 5]) { const r = await slots(c, N, undefined, { mapId }); out.cartes[mapId][c] = r; out.parties += N; console.log(mapId, c, 'joueurs', JSON.stringify(r)); }
+    out.cartes[mapId].conquete = await slots(4, N, undefined, { mapId, mode: 'conquete' }); out.parties += N; console.log(mapId, 'conquête', JSON.stringify(out.cartes[mapId].conquete));
+  }
   // Butins : quatre joueurs, chacun ne reçoit qu'un seul type de butin
   const win: Record<string, number> = {}, play: Record<string, number> = {};
   const jobs: Job[] = Array.from({ length: N * 2 }, (_, i) => ({ genomes: [0, 1, 2, 3].map(() => style(i)), seed: 777 + i, slots: perm(4, i % 24), loot: perm(5, i % 120).slice(0, 4).map((k) => CARD_TYPES[k]) }));

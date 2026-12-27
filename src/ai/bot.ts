@@ -1,6 +1,6 @@
 // IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
-import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, fight, guardOf, type MapDef, type Orders, type View } from '../engine/engine';
+import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, distances, fight, guardOf, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
   territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
@@ -11,21 +11,6 @@ export const GENES = {
 };
 export type Genome = Record<keyof typeof GENES, number>;
 export const GENE_KEYS = Object.keys(GENES) as (keyof typeof GENES)[];
-
-const distCache = new WeakMap<MapDef, number[][]>();
-export function distances(map: MapDef): number[][] {
-  let d = distCache.get(map);
-  if (!d) {
-    d = map.territories.map((_, s) => {
-      const r = map.territories.map(() => 99); r[s] = 0;
-      const q = [s];
-      for (let i = 0; i < q.length; i++) for (const v of map.territories[q[i]].adj) if (r[v] === 99) { r[v] = r[q[i]] + 1; q.push(v); }
-      return r;
-    });
-    distCache.set(map, d);
-  }
-  return d;
-}
 
 export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08): Orders {
   const map = MAPS[v.settings.mapId], terr = map.territories, me = v.me, cfg = v.settings, n = terr.length, stay = guardOf(v);
@@ -103,7 +88,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08):
 
   // Plus les armées s'accumulent sans servir, plus l'IA accepte de prendre des risques (évite les parties figées).
   const idle = own.reduce((a, t) => a + free[t], 0), patience = Math.max(0, 1 - idle / (v.income * 5));
-  for (let iter = 0; iter < 14; iter++) {
+  for (let iter = 0; iter < 40; iter++) {
     let best: { t: number; from: number; k: number; add: number; loss: number } | null = null, bs = g.threshold * patience - (1 - patience) * 0.5;
     for (const from of own) for (const t of terr[from].adj) {
       if (v.owner[t] === me || targets.has(t)) continue;
