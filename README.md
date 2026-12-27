@@ -71,9 +71,12 @@ Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), 
 | Bretagne (`bretagne2`) | 200 | 39 | `python3 tools/cartes/bretagne2.py` |
 | Japon | 142 | 28 | `python3 tools/cartes/japon.py` |
 | Taïwan | 301 | 73 | `python3 tools/cartes/taiwan.py` |
+| Tremac | 160 | 33 | `python3 tools/cartes/tremac.py` |
 
 Le Japon et Taïwan reprennent les régions, liaisons, zones et bonus de deux cartes de war.app (« Japan Shinkansen Bullet Train » et « Formosa Taiwan »), relevés dans `tools/cartes/*.txt`. Les contours sont les nôtres : communes et cantons réels regroupés, puis surfaces rapprochées. Deux régions qui se touchent sans être liées sont séparées par un bras d'eau ; deux régions liées à distance le sont par un trait.
 Sur ces cartes, chaque joueur reçoit quatre régions au hasard (`deal` dans `src/engine/engine.ts`), loin des autres. La première Bretagne (`bretagne`, 38 régions) n'est plus proposée mais sert à relire les anciennes parties.
-Les outils demandent Python avec `shapely` et `numpy`.
+Tremac réunit les lieux-dits autour du hameau de Trémac, à Guipry-Messac, sur 5,5 km de rayon : une région par lieu-dit, découpée le long des vrais chemins, routes et ruisseaux. La Vilaine sépare les deux rives ; on la passe au pont des Deux Rives et à l’écluse de Mâlon.
+Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac.
 
+Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL.
 Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT).

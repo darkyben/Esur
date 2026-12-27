@@ -158,6 +158,7 @@ describe('les cartes du jeu', () => {
     expect([j.territories.length, j.regions.length, links(j), sum(j)]).toEqual([142, 28, 306, 96]); expect([v(j, 'tokyo'), v(j, 'hokkaido'), v(j, 'kyoto')]).toEqual([[8, 7], [9, 5], [1, 1]]);
     expect([t.territories.length, t.regions.length, links(t), sum(t)]).toEqual([301, 73, 696, 342]); expect([v(t, 'taipei'), v(t, 'north-nantou'), v(t, 'penghu')]).toEqual([[7, 8], [4, 4], [1, 0]]);
   });
+  it('Tremac : 160 lieux-dits, deux rives reliées par deux ponts', () => { const m = MAPS.tremac; expect([m.territories.length, m.regions.length, m.seaLinks!.length]).toEqual([160, 33, 2]); expect(m.regions.every((r) => r.value === r.members.length - 1)).toBe(true); });
   it('la grande Bretagne a au moins quatre fois plus de régions que la première', () => expect(MAPS.bretagne2.territories.length).toBeGreaterThanOrEqual(4 * MAPS.bretagne.territories.length));
   it('la distribution donne quatre régions à chacun, sans contact au premier tour', () => {
     for (const id of OFFERED) for (const n of [2, 3, 4, 5]) for (let seed = 1; seed < 6; seed++) {

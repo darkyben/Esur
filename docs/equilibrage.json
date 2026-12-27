@@ -286,6 +286,101 @@
     "meneurTour5": 49.3,
     "ordresParTour": 27.9
    }
+  },
+  "tremac": {
+   "2": {
+    "win": [
+     51.5,
+     48.5
+    ],
+    "collines": 99.8,
+    "elimination": 0.3,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 8,
+     "median": 12,
+     "p90": 16
+    },
+    "premierJoueur": 50.6,
+    "meneurTour5": 66.7,
+    "ordresParTour": 20.6
+   },
+   "3": {
+    "win": [
+     32.6,
+     32.1,
+     35.3
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 9,
+     "median": 12,
+     "p90": 17
+    },
+    "premierJoueur": 31.8,
+    "meneurTour5": 66.1,
+    "ordresParTour": 16.8
+   },
+   "4": {
+    "win": [
+     22.9,
+     25.8,
+     27.6,
+     23.8
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 10,
+     "median": 14,
+     "p90": 20
+    },
+    "premierJoueur": 29,
+    "meneurTour5": 59.3,
+    "ordresParTour": 14.3
+   },
+   "5": {
+    "win": [
+     18.8,
+     22.3,
+     22.5,
+     18.4,
+     18.1
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 11,
+     "median": 15,
+     "p90": 22
+    },
+    "premierJoueur": 18.9,
+    "meneurTour5": 56,
+    "ordresParTour": 12.6
+   },
+   "conquete": {
+    "win": [
+     26.3,
+     24.6,
+     26.4,
+     22.8
+    ],
+    "collines": 0,
+    "elimination": 100,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 15,
+     "median": 19,
+     "p90": 25
+    },
+    "premierJoueur": 26.9,
+    "meneurTour5": 61.7,
+    "ordresParTour": 14.7
+   }
   }
  },
  "butins": {

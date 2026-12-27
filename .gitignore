@@ -5,3 +5,4 @@ data/
 *.tsbuildinfo
 .dev.vars
 dist-demo/
+__pycache__/

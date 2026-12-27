@@ -2,12 +2,13 @@ import { bretagne } from './maps/bretagne';
 import { bretagne2 } from './maps/bretagne2';
 import { japon } from './maps/japon';
 import { taiwan } from './maps/taiwan';
+import { tremac } from './maps/tremac';
 import type { CardType, FactionId, GameEvent, GameState, MapDef, Orders, Patch, SeenEvent, Settings, View } from './types';
 export * from './types';
 
-export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan };
+export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan, tremac };
 /** Cartes proposées à la création. La première Bretagne reste dans MAPS pour relire les anciennes parties. */
-export const OFFERED = ['bretagne2', 'japon', 'taiwan'];
+export const OFFERED = ['bretagne2', 'japon', 'taiwan', 'tremac'];
 export const isMap = (id: unknown): id is string => typeof id === 'string' && OFFERED.includes(id);
 export const NEUTRAL = -1, UNKNOWN = -2;
 export const CARD_TYPES: CardType[] = ['renfort', 'echange', 'bombe', 'eclaireur', 'rempart'];

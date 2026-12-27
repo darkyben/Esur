@@ -76,7 +76,7 @@ function create(solo: boolean) {
     const m = MAPS[id], [x0, y0, x1, y1] = m.bbox;
     return h('button', { type: 'button', class: 'pick' + (n.mapId === id ? ' on' : ''), 'aria-pressed': String(n.mapId === id), onclick: () => { n.mapId = id; store.set('map', id); drawMaps(); } },
       s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, 'aria-hidden': 'true' }, s('path', { d: m.regions.map((r) => r.d).join('') })), h('strong', {}, m.name), h('small', {}, `${m.territories.length} régions, ${m.regions.length} zones`));
-  })));
+  })), n.mapId === 'tremac' ? h('p', { class: 'note' }, 'Données : © les contributeurs d’', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL)') : '');
   drawMaps();
   const fac = h('div', { class: 'field', hidden: true });
   const facs = Object.entries(FACTIONS).filter(([k]) => k !== 'aucun') as [FactionId, (typeof FACTIONS)[FactionId]][];
