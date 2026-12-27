@@ -7,7 +7,7 @@ const map = MAPS.bretagne, at = (id: string) => map.territories.findIndex((t) =>
 const none: Orders = { cards: [], deploy: [], moves: [] };
 /** Partie à deux joueurs sur un plateau vidé, puis garni à la main. */
 function board(p: Record<string, [number, number]>, opts: Partial<Settings> = {}, factions?: any): GameState {
-  const s = createGame(2, 1, { order: 'cyclique', ...opts }, factions); s.cycle = [0, 1];
+  const s = createGame(2, 1, { order: 'cyclique', guard: true, ...opts }, factions); s.cycle = [0, 1];
   s.owner.fill(NEUTRAL); s.armies = map.territories.map(() => 2);
   for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; }
   return s;
@@ -20,7 +20,14 @@ describe('combat de war.app', () => {
     expect(fight(10, 5, 0.6, 0.7)).toEqual({ lostA: 4, lostD: 5, captured: true });
     expect(fight(10, 10, 0.6, 0.7)).toEqual({ lostA: 7, lostD: 6, captured: false });
   });
-  it('laisse un défenseur après une destruction mutuelle', () => expect(fight(1, 1, 0.6, 0.7)).toEqual({ lostA: 1, lostD: 0, captured: false }));
+  it('laisse un défenseur après une destruction mutuelle', () => expect(fight(1, 1, 0.6, 0.7, true)).toEqual({ lostA: 1, lostD: 0, captured: false }));
+  it('sans garde, les renforts posés peuvent tous repartir le même tour', () => {
+    const s = board({ rennes: [0, 5], brest: [1, 5] }, { guard: false });
+    const r = run(s, { deploy: [{ t: at('rennes'), n: 1 }], moves: [mv('rennes', 'vitre', 3), mv('rennes', 'fougeres', 3)] }).state;
+    expect([r.armies[at('rennes')], r.owner[at('rennes')], r.owner[at('fougeres')]]).toEqual([0, 0, 0]);
+    const z = run(r, {}, {}).state; expect(z.owner[at('rennes')]).toBe(0);
+  });
+  it('un territoire vide se prend sans perte', () => expect(fight(1, 0, 0.6, 0.7)).toEqual({ lostA: 0, lostD: 0, captured: true }));
   it('une prise déplace les survivants, un échec les laisse chez eux', () => {
     let r = run(board({ rennes: [0, 11], brest: [1, 5], vitre: [NEUTRAL, 5] }), { moves: [mv('rennes', 'vitre', 10)] }).state;
     expect([r.owner[at('vitre')], r.armies[at('vitre')], r.armies[at('rennes')]]).toEqual([0, 6, 1]);

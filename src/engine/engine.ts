@@ -6,10 +6,10 @@ export const MAPS: Record<string, MapDef> = { bretagne };
 export const NEUTRAL = -1, UNKNOWN = -2;
 export const CARD_TYPES: CardType[] = ['renfort', 'echange', 'bombe', 'eclaireur', 'rempart'];
 
-/** Règles par défaut de war.app : 0,6 / 0,7, sans hasard, arrondi au plus proche, une armée reste en garde. */
+/** Règles par défaut de war.app : 0,6 / 0,7, sans hasard, arrondi au plus proche. Sans garde obligatoire (option de war.app). */
 export const DEFAULTS: Settings = {
   mode: 'collines', fog: 'normal', mapId: 'bretagne',
-  attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5, order: 'aleatoire',
+  attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5, order: 'aleatoire', guard: false,
   piecesPerCard: 4, reinforceValue: 5,
   chest: { renfort: 1, echange: 1, bombe: 1, eclaireur: 1, rempart: 1 },
   factions: false,
@@ -61,11 +61,14 @@ export function incomeOf(s: Pick<GameState, 'settings' | 'owner'>, p: number, fa
   return v;
 }
 
+/** Armées qui doivent rester sur place. */
+export const guardOf = (s: { settings: Settings }) => (s.settings.guard ? 1 : 0);
+
 /** Issue d'un combat, sans hasard. */
-export function fight(n: number, d: number, attack: number, defense: number): { lostA: number; lostD: number; captured: boolean } {
+export function fight(n: number, d: number, attack: number, defense: number, guard = false): { lostA: number; lostD: number; captured: boolean } {
   let lostD = Math.min(d, round(n * attack)), lostA = Math.min(n, round(d * defense));
   const captured = lostD === d && lostA < n;
-  if (lostD === d && lostA === n) lostD = Math.max(0, d - 1); // destruction mutuelle : un défenseur survit
+  if (guard && lostD === d && lostA === n) lostD = Math.max(0, d - 1); // destruction mutuelle : un défenseur survit
   return { lostA, lostD, captured };
 }
 
@@ -203,7 +206,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       const m = orders[p].moves[i];
       if (!m) continue;
       if (s.owner[m.from] !== p) { emit({ k: 'annule', p, from: m.from, to: m.to, why: 'perdu' }, [], 'acteur'); continue; }
-      const n = Math.min(m.n, fresh[m.from] + again[m.from], s.armies[m.from] - 1);
+      const n = Math.min(m.n, fresh[m.from] + again[m.from], s.armies[m.from] - guardOf(s));
       if (n <= 0) { emit({ k: 'annule', p, from: m.from, to: m.to, why: 'vide' }, [], 'acteur'); continue; }
       const useAgain = Math.min(n, again[m.from]), useFresh = n - useAgain, def = s.owner[m.to];
       again[m.from] -= useAgain; fresh[m.from] -= useFresh;
@@ -214,7 +217,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       }
       const d = s.armies[m.to];
       const rate = rampart.has(m.to) ? RAMPART_DEFENSE : def >= 0 ? FACTIONS[s.players[def].faction].defense ?? cfg.defense : cfg.defense;
-      const r = fight(n, d, cfg.attack, rate);
+      const r = fight(n, d, cfg.attack, rate, cfg.guard);
       if (r.captured) {
         s.armies[m.from] -= n; s.owner[m.to] = p; s.armies[m.to] = n - r.lostA;
         fresh[m.to] = 0; again[m.to] = FACTIONS[s.players[p].faction].twice && !useAgain ? n - r.lostA : 0;
