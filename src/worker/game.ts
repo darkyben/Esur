@@ -1,20 +1,18 @@
 import { DurableObject } from 'cloudflare:workers';
-import { DEFAULTS, FACTIONS, MAPS, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders, type Settings } from '../engine/engine';
+import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, losersFirst, countIn, ranks, type Tally } from '../engine/results';
-import { type Archive, BOT_NAMES, REMATCH_HOURS, TURN_HOURS, type NewGame, type Packet, type Rematch, type Replay, type Theme } from '../engine/protocol';
-import { botOrders } from '../ai/bot';
+import { type Archive, BOT_NAMES, MAX_SEATS, REMATCH_HOURS, TURN_HOURS, type NewGame, type Packet, type Rematch, type Replay, type Theme } from '../engine/protocol';
+import { botOrders, chooseMissing } from '../ai/bot';
 import { genomeFor } from '../ai/genomes';
 import { newCode, type Env, type Res } from './index';
 import type { User } from './hub';
 
-interface SeatRow { uid: string | null; name: string; bot: boolean; faction: FactionId; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string; /** tour du départ ; la décimale garde l'ordre des départs d'un même tour */ turn?: number } }
+interface SeatRow { uid: string | null; name: string; bot: boolean; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string; /** tour du départ ; la décimale garde l'ordre des départs d'un même tour */ turn?: number } }
 /** La revanche : places qui ne rejouent pas, fin du choix réservé au perdant, puis la partie lancée. */
 interface Next { out: number[]; until: number | null; code?: string; map?: string }
 interface Film { from: number; frames: string[]; tally: Tally[] | null }
-interface Meta { code: string; site: string; host: string; theme: Theme; settings: Pick<Settings, 'mode' | 'fog' | 'factions'> & Partial<Pick<Settings, 'mapId'>>; turnHours: number | null; status: Packet['status']; seats: SeatRow[]; deadline: number | null; nudged: number; ended?: number; /** le résultat est dans l'annuaire */ recorded?: boolean; rematch?: Next }
+interface Meta { code: string; site: string; host: string; theme: Theme; settings: Pick<Settings, 'mode' | 'fog' | 'factions'> & Partial<Pick<Settings, 'mapId'>>; turnHours: number | null; status: Packet['status']; seats: SeatRow[]; deadline: number | null; nudged: number; ended?: number; /** le résultat est dans l'annuaire */ recorded?: boolean; /** invités qui n'ont pas encore répondu */ invited?: { uid: string; name: string; by: string }[]; rematch?: Next }
 const err = (error: string, status = 400) => ({ error, status });
-const isFaction = (f: unknown): f is FactionId => typeof f === 'string' && f !== 'aucun' && Object.hasOwn(FACTIONS, f);
-const FLIST = (Object.keys(FACTIONS) as FactionId[]).filter((f) => f !== 'aucun');
 const rand32 = () => crypto.getRandomValues(new Int32Array(1))[0];
 
 /** Une partie = un objet durable. Lui seul connaît l'état complet ; les clients ne reçoivent que leur vue. */
@@ -25,6 +23,8 @@ export class Game extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
     const get = <T>(k: string): T | null => { const r = ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]; return r ? JSON.parse(r.v) : null; };
     this.meta = get('meta'); this.state = get('state'); this.orders = get('orders') ?? {}; this.replays = get('replays'); this.film = get('film');
+    // Salons d'avant l'adaptation aux présents : les places vides n'existent plus.
+    if (this.meta?.status === 'lobby') this.meta.seats = this.meta.seats.filter((s) => s.uid || s.bot);
   }
   private put(k: string, v: unknown) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO kv VALUES (?, ?)', k, JSON.stringify(v)); }
   /** La place d'un joueur. Une fois la partie finie, celui qui avait abandonné la retrouve, pour la revanche. */
@@ -36,52 +36,97 @@ export class Game extends DurableObject<Env> {
   private waiting() { return this.meta!.seats.flatMap((s, i) => (!s.bot && this.state?.players[i].alive && !this.orders[i] ? [i] : [])); }
 
   // ---------- Avant la partie ----------
-  async create(code: string, user: User, n: NewGame, site: string): Promise<Res<Packet>> {
+  async create(code: string, user: User, n: NewGame, site: string, friends: { uid: string; name: string }[] = []): Promise<Res<Packet>> {
     if (this.meta) return err('Réessaie.', 409);
-    const players = Number(n.players), bots = Number(n.bots);
-    if (!Number.isInteger(players) || players < 2 || players > 5 || !Number.isInteger(bots) || bots < 0 || bots > players - 1) return err('Nombre de joueurs invalide.');
-    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'conquete' ? 'conquete' : 'collines', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: !!n.creep } as const;
-    const seats: SeatRow[] = Array.from({ length: players }, (_, i) => i === 0 ? { uid: user.id, name: user.name, bot: false, faction: settings.factions ? (isFaction(n.faction) ? n.faction : 'voile') : 'aucun' }
-      : i >= players - bots ? { uid: null, name: BOT_NAMES[i - 1], bot: true, faction: 'aucun' } : { uid: null, name: '', bot: false, faction: 'aucun' });
-    this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats, deadline: null, nudged: 0 };
+    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'collines' ? 'collines' : 'conquete', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: n.creep !== false } as const;
+    this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats: [{ uid: user.id, name: user.name, bot: false }], deadline: null, nudged: 0 };
+    for (let k = Math.min(MAX_SEATS - 1, Number(n.bots) || 0); k > 0; k--) this.pushBot();
+    this.ask(user, friends);
     this.put('meta', this.meta); await this.publish(); return this.packet(user.id);
+  }
+  private pushBot() { const s = this.meta!.seats; s.push({ uid: null, name: BOT_NAMES.find((b) => !s.some((x) => x.name === b)) ?? 'IA', bot: true }); }
+  /** Ajoute des invités et les prévient. Une invitation ne réserve pas de place : les premiers arrivés jouent. */
+  private ask(by: User, list: { uid: string; name: string }[]) {
+    const m = this.meta!, inv = (m.invited ??= []), fresh = list.filter((x) => !inv.some((i) => i.uid === x.uid) && !m.seats.some((s) => s.uid === x.uid));
+    inv.push(...fresh.map((x) => ({ ...x, by: by.name })));
+    this.tell(fresh.map((x) => x.uid), `${by.name} t’invite à jouer`, `${MAPS[m.settings.mapId ?? DEFAULTS.mapId].name}, ${m.settings.mode === 'collines' ? 'Trois collines' : 'Conquête'}. Touche pour rejoindre.`);
+  }
+  /** Le salon, si ce joueur y est (et s'il en est l'hôte, quand il le faut). */
+  private lobby(uid: string, host = false): Res<Meta> {
+    const m = this.meta; if (!m || this.seatOf(uid) < 0) return err('Tu n’es pas dans cette partie.', 403);
+    if (m.status !== 'lobby') return err('La partie a déjà commencé.', 409);
+    return host && m.host !== uid ? err('Seul le créateur peut faire ça.', 403) : { ok: m };
+  }
+  async invite(user: User, friends: { uid: string; name: string }[]): Promise<Res<Packet>> {
+    const l = this.lobby(user.id); if ('error' in l) return l;
+    this.ask(user, friends); this.put('meta', l.ok); await this.publish(); return this.packet(user.id);
+  }
+  async decline(user: User): Promise<Res<true>> {
+    const m = this.meta, i = m?.invited?.findIndex((x) => x.uid === user.id) ?? -1; if (i < 0) return { ok: true };
+    m!.invited!.splice(i, 1); this.put('meta', m); await this.publish(); this.tell([m!.host], `${user.name} ne vient pas`, 'Lance la partie sans attendre, ou invite quelqu’un d’autre.');
+    return { ok: true };
+  }
+  async addBot(uid: string): Promise<Res<Packet>> {
+    const l = this.lobby(uid, true); if ('error' in l) return l;
+    if (l.ok.seats.length >= MAX_SEATS) return err('La partie est complète.', 409);
+    this.pushBot(); this.put('meta', l.ok); await this.publish(); return this.packet(uid);
+  }
+  /** Retire une IA ou un joueur du salon. Le nom confirme la place, qui a pu changer entre-temps. */
+  async remove(uid: string, seat: number, name: string): Promise<Res<Packet>> {
+    const l = this.lobby(uid, true); if ('error' in l) return l;
+    const s = l.ok.seats[seat]; if (s && s.name === name && s.uid !== uid) { l.ok.seats.splice(seat, 1); this.put('meta', l.ok); await this.publish(); }
+    return this.packet(uid);
+  }
+  /** Quitte le salon. Si l'hôte part, un autre joueur prend sa place ; sans personne, la partie est annulée. */
+  async leave(uid: string): Promise<Res<true>> {
+    const l = this.lobby(uid); if ('error' in l) return l;
+    const m = l.ok; m.seats.splice(this.seatOf(uid), 1); const next = m.seats.find((s) => s.uid);
+    if (!next) { this.ctx.storage.sql.exec('DELETE FROM kv'); this.meta = null; this.broadcast(); await this.env.HUB.getByName('hub').drop(m.code); return { ok: true }; }
+    if (m.host === uid) { m.host = next.uid!; this.tell([m.host], 'La partie est à toi', 'Son créateur est parti : c’est à toi de la lancer.'); }
+    this.put('meta', m); await this.publish(); return { ok: true };
   }
   async join(user: User): Promise<Res<true>> {
     const m = this.meta; if (!m) return err('Aucune partie avec ce code.', 404);
     if (this.seatOf(user.id) >= 0) return { ok: true };
     if (m.status !== 'lobby') return err('Cette partie a déjà commencé.', 409);
-    const seat = m.seats.find((s) => !s.uid && !s.bot); if (!seat) return err('Cette partie est complète.', 409);
-    seat.uid = user.id; seat.name = user.name; if (m.settings.factions) seat.faction = FLIST[m.seats.indexOf(seat) % FLIST.length];
+    // Un joueur passe avant une IA quand la partie est pleine.
+    if (m.seats.length >= MAX_SEATS) { const b = m.seats.map((s) => s.bot).lastIndexOf(true); if (b < 0) return err('Cette partie est complète.', 409); m.seats.splice(b, 1); }
+    const at = m.seats.findIndex((s) => s.bot); m.seats.splice(at < 0 ? m.seats.length : at, 0, { uid: user.id, name: user.name, bot: false });
+    m.invited = m.invited?.filter((x) => x.uid !== user.id);
     this.put('meta', m); await this.publish();
-    if (m.host !== user.id) this.tell([m.host], `${user.name} a rejoint ta partie`, 'Lance-la quand tout le monde est là.');
+    if (m.host !== user.id) this.tell([m.host], `${user.name} a rejoint ta partie`, m.invited?.length ? `En attente : ${m.invited.map((x) => x.name).join(', ')}.` : 'Tout le monde est là, tu peux la lancer.');
     return { ok: true };
-  }
-  async faction(uid: string, f: unknown): Promise<Res<Packet>> {
-    const i = this.seatOf(uid); if (i < 0 || this.meta!.status !== 'lobby' || !this.meta!.settings.factions || !isFaction(f)) return err('Choix impossible.');
-    this.meta!.seats[i].faction = f; this.put('meta', this.meta); this.broadcast(); return this.packet(uid);
   }
   async start(uid: string): Promise<Res<Packet>> {
     const m = this.meta; if (!m || m.host !== uid) return err('Seul le créateur peut lancer la partie.', 403);
     if (m.status !== 'lobby') return this.packet(uid);
+    if (m.seats.length < 2) return err('Invite un ami ou ajoute une IA pour commencer.');
     await this.begin();
     this.tell(m.seats.flatMap((s) => (s.uid && s.uid !== uid ? [s.uid] : [])), 'La partie commence', 'Donne tes premiers ordres.');
     return this.packet(uid);
   }
-  /** Distribue la carte et ouvre le premier tour. Les places encore libres vont à l'IA. */
+  /** Distribue la carte et ouvre le premier tour. */
   private async begin() {
-    const m = this.meta!, used = new Set(m.seats.map((s) => s.name));
-    for (const s of m.seats) { if (!s.uid && !s.bot) { s.bot = true; s.name = BOT_NAMES.find((b) => !used.has(b)) ?? 'IA'; used.add(s.name); } if (s.bot && m.settings.factions) s.faction = FLIST[Math.abs(rand32()) % FLIST.length]; }
-    this.state = createGame(m.seats.length, rand32(), m.settings, m.seats.map((s) => s.faction));
+    const m = this.meta!; m.invited = [];
+    this.state = createGame(m.seats.length, rand32(), m.settings);
     this.film = { from: 1, frames: [frameOf(this.state)], tally: newTally(m.seats.length) }; this.put('film', this.film);
     m.status = 'playing'; await this.arm();
     this.put('state', this.state); this.put('meta', m); await this.publish();
   }
 
   // ---------- Tours ----------
+  /** Choix du peuple au premier tour. Personne n'est prévenu : le peuple reste secret jusqu'à la résolution. */
+  async faction(uid: string, f: unknown): Promise<Res<Packet>> {
+    const i = this.seatOf(uid), s = this.state; if (i < 0 || !s || this.meta!.status !== 'playing') return err('Tu ne joues pas dans cette partie.', 403);
+    if (chooseFaction(s, i, f)) this.put('state', s);
+    else if (mustChoose(s, i)) return err('Ce peuple ne t’est pas proposé.');
+    return this.packet(uid); // déjà choisi, sur un autre appareil par exemple : on renvoie simplement la partie
+  }
   async commit(uid: string, turn: number, raw: unknown): Promise<Res<Packet>> {
     const i = this.seatOf(uid), s = this.state; if (i < 0 || !s || this.meta!.status !== 'playing') return err('Tu ne joues pas dans cette partie.', 403);
     if (turn !== s.turn) return err('Ce tour est déjà résolu.', 409);
     if (!s.players[i].alive) return err('Tu es éliminé.', 403);
+    if (mustChoose(s, i)) return err('Choisis d’abord ton peuple.', 409);
     this.orders[i] = sanitize(s, i, raw); this.put('orders', this.orders);
     const w = this.waiting();
     if (!w.length) await this.resolve();
@@ -113,7 +158,8 @@ export class Game extends DurableObject<Env> {
   async alarm() { const m = this.meta; if (m?.status === 'over') return this.openRematch(); if (m?.status !== 'playing' || !m.deadline) return; if (Date.now() < m.deadline - 1000) return void (await this.ctx.storage.setAlarm(m.deadline)); await this.resolve(); }
 
   private step(watch: boolean) {
-    const m = this.meta!, s = this.state!, r = { rng: rand32() }, rand = () => nextRandom(r), before = s.players.map((_, p) => viewFor(s, p));
+    const m = this.meta!, s = this.state!, r = { rng: rand32() }, rand = () => nextRandom(r); chooseMissing(s, rand);
+    const before = s.players.map((_, p) => viewFor(s, p));
     const all = s.players.map((p, i) => (!p.alive ? null : this.orders[i] ?? sanitize(s, i, botOrders(before[i], genomeFor(m.settings.mode), rand))));
     const res = resolveTurn(s, all, watch);
     if (watch) this.replays = res.seen.map((events, p) => ({ turn: s.turn, owner: before[p].owner, armies: before[p].armies, events }));
@@ -191,12 +237,12 @@ export class Game extends DurableObject<Env> {
       const hub = this.env.HUB.getByName('hub'), code = newCode(), slot = await hub.reserve(uid, code); if ('error' in slot) return slot;
       const ids = m!.seats.map((_, k) => this.uidOf(k)), known = await hub.people(ids.flatMap((x) => (x ? [x] : [])));
       let at = 0; const seats = m!.seats.flatMap((x, k): SeatRow[] => {
-        if (!ids[k]) return [{ uid: null, name: x.name, bot: true, faction: 'aucun' }];
-        const u = known[at++]; return r.out.includes(k) || !u ? [] : [{ uid: u.id, name: u.name, bot: false, faction: x.faction }];
+        if (!ids[k]) return [{ uid: null, name: x.name, bot: true }];
+        const u = known[at++]; return r.out.includes(k) || !u ? [] : [{ uid: u.id, name: u.name, bot: false }];
       });
       // Une place laissée libre disparaît, sauf s'il faut une IA pour avoir un adversaire.
-      if (seats.length < 2) seats.push({ uid: null, name: BOT_NAMES[0], bot: true, faction: 'aucun' });
-      await this.env.GAME.getByName(code).relaunch({ code, site: m!.site, host: uid, theme: m!.theme, settings: { ...m!.settings, mapId: map }, turnHours: m!.turnHours, status: 'lobby', seats, deadline: null, nudged: 0 });
+      if (seats.length < 2) seats.push({ uid: null, name: BOT_NAMES[0], bot: true });
+      await this.env.GAME.getByName(code).relaunch({ code, site: m!.site, host: uid, theme: m!.theme, settings: { ...m!.settings, creep: !!this.state!.settings.creep, mapId: map } as Meta['settings'], turnHours: m!.turnHours, status: 'lobby', seats, deadline: null, nudged: 0 });
       r.code = code; r.map = map; this.put('meta', m); await this.arm();
     } finally { this.launching = false; }
     await this.publish(); return this.packet(uid);
@@ -231,6 +277,7 @@ export class Game extends DurableObject<Env> {
     const m = this.meta; if (!m) return;
     const taken = from !== to && m.seats.some((x) => x.uid === to || x.quit?.uid === to); if (taken) return;
     for (const x of m.seats) { if (x.uid === from) { x.uid = to; if (m.status !== 'over') x.name = name; } if (x.quit?.uid === from) x.quit.uid = to; }
+    for (const x of m.invited ?? []) if (x.uid === from) { x.uid = to; x.name = name; }
     if (m.host === from) m.host = to;
     this.put('meta', m); await this.publish();
   }
@@ -242,14 +289,14 @@ export class Game extends DurableObject<Env> {
     if (me < 0) return err('Tu ne joues pas dans cette partie.', 403);
     const s = this.state, view = s ? viewFor(s, me) : null;
     return { ok: { code: m.code, status: m.status, theme: m.theme, me, host: m.host === uid, settings: view?.settings ?? ({ ...m.settings } as Settings),
-      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, faction: x.faction, committed: x.bot || !!this.orders[i], ...(!x.uid && !x.bot ? { empty: true } : {}) })),
+      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, committed: x.bot || !!this.orders[i] })), ...(m.status === 'lobby' ? { invited: (m.invited ?? []).map((x) => x.name) } : {}),
       view, orders: this.orders[me] ?? null, replay: this.replays?.[me] ?? null, deadline: m.deadline, turnHours: m.turnHours, ...(m.status === 'over' ? { rematch: this.rematchInfo(me) } : {}) } };
   }
   private async publish() {
     const m = this.meta!, r = m.rematch;
     const over = m.status === 'over', w = m.status === 'playing' ? this.waiting() : over && r && !r.code && r.until && Date.now() < r.until ? [this.picker()] : [];
     this.broadcast();
-    await this.env.HUB.getByName('hub').update(m.code, { code: m.code, status: m.status, theme: m.theme, turn: this.state?.turn ?? 0, names: m.seats.filter((s) => s.name).map((s) => (over && s.quit?.name) || s.name), deadline: m.deadline }, m.seats.flatMap((_, i) => { const s = m.seats[i], uid = over ? this.uidOf(i) : s.bot ? null : s.uid; return uid ? [{ uid, waiting: w.includes(i) }] : []; }));
+    await this.env.HUB.getByName('hub').update(m.code, { code: m.code, status: m.status, theme: m.theme, turn: this.state?.turn ?? 0, names: m.seats.filter((s) => s.name).map((s) => (over && s.quit?.name) || s.name), deadline: m.deadline, map: m.settings.mapId ?? DEFAULTS.mapId, mode: m.settings.mode }, m.seats.flatMap((s, i) => { const uid = over ? this.uidOf(i) : s.bot ? null : s.uid; return uid ? [{ uid, waiting: w.includes(i) }] : []; }), m.status === 'lobby' ? m.invited ?? [] : []);
   }
   private tell(uids: string[], title: string, body: string) {
     const m = this.meta!;

@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { cleanName, type Archive, type GameSummary, type Me, type PastGame, type Profile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
+import { cleanName, type Archive, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
 import { statsOf, type ResultRow, type Tally } from '../engine/results';
 import { hex, sha, type Env, type Res } from './index';
 
@@ -38,8 +38,14 @@ export class Hub extends DurableObject<Env> {
       CREATE INDEX IF NOT EXISTS results_uid ON results (uid, ended);
       CREATE INDEX IF NOT EXISTS results_code ON results (code);
       CREATE TABLE IF NOT EXISTS archives (code TEXT PRIMARY KEY, body TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS moved (uid TEXT PRIMARY KEY, dest TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS moved (uid TEXT PRIMARY KEY, dest TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS friends (uid TEXT NOT NULL, other TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (uid, other));
+      CREATE TABLE IF NOT EXISTS requests (src TEXT NOT NULL, dst TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (src, dst));
+      CREATE INDEX IF NOT EXISTS requests_dst ON requests (dst);
+      CREATE TABLE IF NOT EXISTS invites (uid TEXT NOT NULL, code TEXT NOT NULL, by TEXT NOT NULL, PRIMARY KEY (uid, code));
+      CREATE INDEX IF NOT EXISTS invites_code ON invites (code);`);
     // Migrations d'un annuaire déjà en ligne : on ajoute des colonnes, on ne détruit rien.
+    this.addColumn('users', 'pid', 'TEXT'); this.addColumn('users', 'link', 'TEXT');
     this.addColumn('users', 'recovery', 'TEXT'); if (this.addColumn('games', 'ended', 'INTEGER')) this.sql.exec("UPDATE games SET ended = created WHERE json_extract(summary, '$.status') = 'over'");
   }
   private addColumn(table: string, col: string, type: string) { if (this.sql.exec<{ name: string }>(`SELECT name FROM pragma_table_info('${table}')`).toArray().some((c) => c.name === col)) return false; this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`); return true; }
@@ -115,10 +121,16 @@ export class Hub extends DurableObject<Env> {
   logoutOthers(uid: string, th: string) { return this.sql.exec('DELETE FROM sessions WHERE uid = ? AND th <> ? RETURNING th', uid, th).toArray().length; }
   /** Verse un joueur invité dans un compte. Rend les parties où il faut changer l'occupant de la place. */
   absorb(from: string, to: string): string[] {
-    const codes = this.sql.exec<{ code: string }>('SELECT code FROM members WHERE uid = ? UNION SELECT code FROM results WHERE uid = ? AND solo = 0', from, from).toArray().map((r) => r.code);
+    const codes = this.sql.exec<{ code: string }>('SELECT code FROM members WHERE uid = ? UNION SELECT code FROM results WHERE uid = ? AND solo = 0 UNION SELECT code FROM invites WHERE uid = ?', from, from, from).toArray().map((r) => r.code);
     this.sql.exec('INSERT OR REPLACE INTO moved VALUES (?, ?)', from, to); this.sql.exec('UPDATE moved SET dest = ? WHERE dest = ?', to, from);
     this.sql.exec('UPDATE OR IGNORE results SET uid = ? WHERE uid = ?', to, from);
     this.sql.exec('UPDATE games SET owner = ? WHERE owner = ?', to, from); this.sql.exec('UPDATE push SET uid = ? WHERE uid = ?', to, from);
+    for (const [t, a, b] of [['friends', 'uid', 'other'], ['requests', 'src', 'dst']]) {
+      this.sql.exec(`UPDATE OR IGNORE ${t} SET ${a} = ? WHERE ${a} = ?`, to, from); this.sql.exec(`UPDATE OR IGNORE ${t} SET ${b} = ? WHERE ${b} = ?`, to, from);
+      this.sql.exec(`DELETE FROM ${t} WHERE ${a} = ? OR ${b} = ? OR ${a} = ${b}`, from, from);
+    }
+    // Deux amis de part et d'autre : la demande en attente n'a plus d'objet.
+    this.sql.exec('DELETE FROM requests WHERE EXISTS (SELECT 1 FROM friends f WHERE f.uid = requests.src AND f.other = requests.dst)');
     this.sql.exec('DELETE FROM sessions WHERE uid = ?', from);
     return codes;
   }
@@ -141,17 +153,68 @@ export class Hub extends DurableObject<Env> {
   }
   exists(code: string) { return !!this.one('SELECT 1 AS x FROM games WHERE code = ?', code); }
   /** Une partie met à jour sa ligne dans l'annuaire : qui y joue, et qui doit agir. */
-  update(code: string, s: Omit<GameSummary, 'myTurn'>, members: { uid: string; waiting: boolean }[]) {
+  update(code: string, s: Omit<GameSummary, 'myTurn'>, members: { uid: string; waiting: boolean }[], invited: { uid: string; by: string }[] = []) {
     this.sql.exec('UPDATE games SET summary = ? WHERE code = ?', JSON.stringify(s), code);
     if (s.status === 'over') this.sql.exec('UPDATE games SET ended = ? WHERE code = ? AND ended IS NULL', Date.now(), code);
     this.sql.exec('DELETE FROM members WHERE code = ?', code);
     for (const m of members) this.sql.exec('INSERT OR REPLACE INTO members VALUES (?, ?, ?)', m.uid, code, m.waiting ? 1 : 0);
+    this.sql.exec('DELETE FROM invites WHERE code = ?', code);
+    for (const i of invited) this.sql.exec('INSERT OR REPLACE INTO invites VALUES (?, ?, ?)', i.uid, code, i.by);
+  }
+  /** Salon annulé avant le début. */
+  drop(code: string) { for (const t of ['games', 'members', 'invites']) this.sql.exec(`DELETE FROM ${t} WHERE code = ?`, code); }
+  invitesOf(uid: string): Invite[] {
+    return this.sql.exec<{ code: string; by: string; summary: string }>('SELECT i.code, i.by, g.summary FROM invites i JOIN games g ON g.code = i.code WHERE i.uid = ? ORDER BY g.created DESC LIMIT 20', uid).toArray()
+      .map((r) => { const s = JSON.parse(r.summary); return { code: r.code, by: r.by, map: s.map, mode: s.mode, names: s.names }; });
   }
   activeOf(uid: string) { return this.sql.exec<{ code: string }>("SELECT m.code FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND json_extract(g.summary, '$.status') <> 'over'", uid).toArray().map((r) => r.code); }
   /** Parties en cours, et celles finies depuis moins d'une semaine. Les autres sont dans l'historique. */
   gamesOf(uid: string): GameSummary[] {
     return this.sql.exec<{ summary: string; waiting: number }>('SELECT g.summary, m.waiting FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND g.summary IS NOT NULL AND (g.ended IS NULL OR g.ended > ?) ORDER BY m.waiting DESC, g.created DESC LIMIT 30', uid, Date.now() - 7 * 864e5)
       .toArray().map((r) => ({ ...JSON.parse(r.summary), myTurn: !!r.waiting }));
+  }
+
+  // ---------- Amis ----------
+  private areFriends(a: string, b: string) { return !!this.one('SELECT 1 AS x FROM friends WHERE uid = ? AND other = ?', a, b); }
+  private befriend(a: string, b: string) {
+    const now = Date.now(); for (const [x, y] of [[a, b], [b, a]]) { this.sql.exec('INSERT OR IGNORE INTO friends VALUES (?, ?, ?)', x, y, now); this.sql.exec('DELETE FROM requests WHERE src = ? AND dst = ?', x, y); }
+  }
+  requestsOf(uid: string) { return this.one<{ n: number }>('SELECT COUNT(*) AS n FROM requests WHERE dst = ?', uid)!.n; }
+  friendsOf(uid: string): Friends {
+    // `pid` désigne un joueur aux autres ; `link` est secret et vaut accord de son propriétaire.
+    this.sql.exec('UPDATE users SET pid = lower(hex(randomblob(8))), link = lower(hex(randomblob(10))) WHERE pid IS NULL');
+    const list = (q: string, ...a: string[]) => this.sql.exec<{ id: string; name: string }>(q, ...a).toArray();
+    return {
+      link: this.one<{ link: string }>('SELECT link FROM users WHERE id = ?', uid)!.link,
+      friends: this.sql.exec<{ id: string; name: string; games: number }>(`SELECT u.pid AS id, u.name, (SELECT COUNT(*) FROM results a JOIN results b ON b.code = a.code WHERE a.uid = f.uid AND b.uid = f.other) AS games
+        FROM friends f JOIN users u ON u.id = f.other WHERE f.uid = ? ORDER BY games DESC, u.name COLLATE NOCASE`, uid).toArray(),
+      incoming: list('SELECT u.pid AS id, u.name FROM requests r JOIN users u ON u.id = r.src WHERE r.dst = ? ORDER BY r.created DESC', uid),
+      outgoing: list('SELECT u.pid AS id, u.name FROM requests r JOIN users u ON u.id = r.dst WHERE r.src = ? ORDER BY r.created DESC', uid),
+      known: list(`SELECT u.pid AS id, u.name FROM (SELECT DISTINCT b.uid FROM members a JOIN members b ON b.code = a.code WHERE a.uid = ? UNION SELECT DISTINCT b.uid FROM results a JOIN results b ON b.code = a.code WHERE a.uid = ?) k JOIN users u ON u.id = k.uid
+        WHERE u.id <> ? AND NOT EXISTS (SELECT 1 FROM friends f WHERE f.uid = ? AND f.other = u.id) AND NOT EXISTS (SELECT 1 FROM requests r WHERE (r.src = ? AND r.dst = u.id) OR (r.dst = ? AND r.src = u.id)) ORDER BY u.name COLLATE NOCASE LIMIT 12`, uid, uid, uid, uid, uid, uid),
+    };
+  }
+  /** Demande par identifiant de compte ou par joueur déjà croisé ; immédiate avec un lien, ou si l'autre avait déjà demandé. */
+  addFriend(me: User, by: { name?: unknown; id?: unknown; link?: unknown }, site: string): Res<{ name: string; friend: boolean }> {
+    if (this.limited('f' + me.id, 40)) return err('Trop de demandes. Réessaie dans une heure.', 429);
+    type U = { id: string; name: string }; const linked = typeof by.link === 'string';
+    const u = linked ? this.one<U>('SELECT id, name FROM users WHERE link = ?', by.link as string) : typeof by.id === 'string' ? this.one<U>('SELECT id, name FROM users WHERE pid = ?', by.id) : this.one<U>('SELECT id, name FROM users WHERE login = ?', cleanName(String(by.name ?? '')).toLowerCase());
+    if (!u) return err(linked ? 'Ce lien d’ami n’existe pas.' : 'Aucun compte ne porte cet identifiant. Envoie plutôt ton lien d’ami.', 404);
+    if (u.id === me.id) return err(linked ? 'C’est ton propre lien : envoie-le à un ami.' : 'C’est toi !');
+    if (this.areFriends(me.id, u.id)) return linked ? { ok: { name: u.name, friend: true } } : err(`${u.name} est déjà ton ami.`);
+    const say = (title: string, body: string) => this.ctx.waitUntil(this.notify([u.id], { title, body, url: '/amis', tag: 'amis' }, site).catch((e) => console.error(JSON.stringify({ notif: String(e) }))));
+    if (linked || this.one('SELECT 1 AS x FROM requests WHERE src = ? AND dst = ?', u.id, me.id)) { this.befriend(me.id, u.id); say(`${me.name} est ton ami`, 'Invite ton ami dans ta prochaine partie.'); return { ok: { name: u.name, friend: true } }; }
+    if (this.sql.exec('INSERT OR IGNORE INTO requests VALUES (?, ?, ?) RETURNING src', me.id, u.id, Date.now()).toArray().length) say(`${me.name} veut être ton ami`, 'Accepte pour jouer ensemble.');
+    return { ok: { name: u.name, friend: false } };
+  }
+  /** Retire un ami, refuse sa demande ou annule la sienne. */
+  removeFriend(uid: string, pid: string) {
+    const o = this.one<{ id: string }>('SELECT id FROM users WHERE pid = ?', pid)?.id; if (!o) return;
+    this.sql.exec('DELETE FROM friends WHERE (uid = ? AND other = ?) OR (uid = ? AND other = ?)', uid, o, o, uid); this.sql.exec('DELETE FROM requests WHERE (src = ? AND dst = ?) OR (src = ? AND dst = ?)', uid, o, o, uid);
+  }
+  /** On n'invite que ses amis. */
+  invitable(uid: string, pids: unknown): { uid: string; name: string }[] {
+    return (Array.isArray(pids) ? pids.slice(0, 10) : []).flatMap((p) => { const u = typeof p === 'string' ? this.one<{ id: string; name: string }>('SELECT u.id, u.name FROM users u JOIN friends f ON f.other = u.id WHERE f.uid = ? AND u.pid = ?', uid, p) : null; return u ? [{ uid: u.id, name: u.name }] : []; });
   }
 
   // ---------- Historique et statistiques ----------
