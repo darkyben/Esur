@@ -7,6 +7,7 @@ import '@fontsource/chakra-petch/latin-700.css';
 import './style.css';
 import './carte.css';
 import './fantasy.css';
+import { modeArt } from './art';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
 import { MAX_SEATS, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { acceptLink, friendsPage, picker } from './friends';
@@ -63,7 +64,7 @@ async function home() {
   if (up && me) try {
     const r = await myGames(); host.setRequests(r.requests);
     if (r.invites.length) asked.replaceChildren(h('h2', {}, plural(r.invites.length, 'invitation')), ...r.invites.map((x) => {
-      const el = h('div', { class: 'form invite' }, h('p', {}, h('strong', {}, `${x.by} t’invite`), h('small', {}, [MAPS[x.map]?.name, MODES[x.mode], x.names.length > 1 && 'avec ' + x.names.filter((y) => y !== x.by).join(', ')].filter(Boolean).join(' · '))),
+      const el = h('div', { class: 'form invite' }, h('div', { class: 'pic' }, modeArt(x.mode), h('p', {}, h('strong', {}, `${x.by} t’invite`), h('small', {}, [MAPS[x.map]?.name, MODES[x.mode], x.names.length > 1 && 'avec ' + x.names.filter((y) => y !== x.by).join(', ')].filter(Boolean).join(' · ')))),
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => { try { await api('/games/' + x.code + '/invite', 'DELETE'); el.remove(); if (asked.childElementCount === 1) asked.replaceChildren(); } catch (e) { fail(e); } } }, 'Refuser'), h('button', { class: 'btn primary', onclick: () => openGame(x.code) }, 'Rejoindre')));
       return el;
     }));
@@ -100,14 +101,14 @@ function create(solo: boolean) {
     if (solo) return play(LocalSession.create(n, me?.name ?? 'Toi'));
     identify(async () => { btn.disabled = true; try { const p = await api<Packet>('/games', 'POST', { ...n, friends: [...chosen] }); openGame(p.code); } catch (e) { fail(e); btn.disabled = false; } });
   };
-  const help = h('small', { class: 'label' }, MODE_HELP[n.mode]);
-  const mode = h('select', { onchange: () => { n.mode = mode.value as NewGame['mode']; help.textContent = MODE_HELP[n.mode]; } }, Object.entries(MODES).map(([k, v]) => h('option', { value: k }, v))) as HTMLSelectElement;
+  const help = h('small', { class: 'label' }, MODE_HELP[n.mode]), emblem = h('span', {}, modeArt(n.mode, 56));
+  const mode = h('select', { onchange: () => { n.mode = mode.value as NewGame['mode']; help.textContent = MODE_HELP[n.mode]; emblem.replaceChildren(modeArt(n.mode, 56)); } }, Object.entries(MODES).map(([k, v]) => h('option', { value: k }, v))) as HTMLSelectElement;
   if (solo) n.players = 4;
   shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: home }, icon('back')), h('h1', { class: 'sub' }, solo ? 'Partie solo' : 'Nouvelle partie')),
     h('div', { class: 'form' }, maps,
       !solo && me && h('div', { class: 'field' }, h('span', { class: 'label' }, 'Inviter mes amis'), picker(chosen, MAX_SEATS - 1, label, h('div', { class: 'row wrap' }, h('p', { class: 'note grow' }, 'Pas encore d’amis dans ta liste. Tu pourras aussi partager un lien juste après.'), h('button', { class: 'btn small', onclick: openFriends }, 'Ajouter des amis')))),
       solo && seg<number>('Adversaires IA', [1, 2, 3, 4].map((x) => [x, String(x)]), 3, (v) => { n.players = v + 1; }),
-      h('label', { class: 'field' }, h('span', { class: 'label' }, 'Mode'), mode, help),
+      h('label', { class: 'field' }, h('span', { class: 'label' }, 'Mode'), h('div', { class: 'pic' }, emblem, h('div', {}, mode, help))),
       !solo && seg<number>('Temps par tour', [...TURN_HOURS.map((x) => [x, x / 24 + ' j'] as [number, string]), [0, 'Sans limite']], 72, (v) => { n.turnHours = v || null; }),
       check('Activer les peuples', 'Chacun en choisit un parmi trois au premier tour. Ils ne sont pas encore équilibrés.', n.factions, (v) => { n.factions = v; }),
       h('details', { class: 'advanced' }, h('summary', {}, icon('right', 16), 'Avancé'), h('div', { class: 'stack' },
@@ -140,7 +141,7 @@ function showLobby(ses: OnlineSession) {
     const p = ses.packet; if (p.status !== 'lobby') { ses.onGone = () => {}; return play(ses); }
     setTheme(p.theme); const n = p.seats.length, wait = p.invited ?? [], alone = p.seats.filter((x) => !x.bot).length === 1;
     shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: quit }, icon('back')), h('h1', { class: 'sub' }, 'Partie ' + p.code)),
-      h('div', { class: 'form' }, h('p', { class: 'note' }, [MAPS[p.settings.mapId].name, MODES[p.settings.mode], p.settings.creep && 'Creeps', p.settings.factions && 'Peuples', p.settings.fog !== 'normal' && 'Brouillard : ' + FOGS.find(([k]) => k === p.settings.fog)![1].toLowerCase(), p.turnHours ? `${p.turnHours / 24} j par tour` : 'Sans limite de temps'].filter(Boolean).join(' · ')),
+      h('div', { class: 'form' }, h('div', { class: 'pic' }, modeArt(p.settings.mode), h('p', { class: 'note' }, [MAPS[p.settings.mapId].name, MODES[p.settings.mode], p.settings.creep && 'Creeps', p.settings.factions && 'Peuples', p.settings.fog !== 'normal' && 'Brouillard : ' + FOGS.find(([k]) => k === p.settings.fog)![1].toLowerCase(), p.turnHours ? `${p.turnHours / 24} j par tour` : 'Sans limite de temps'].filter(Boolean).join(' · '))),
         h('ol', { class: 'lobby' }, p.seats.map((x, i) => h('li', { class: 'p' + i }, h('i', {}), h('span', { class: 'grow' }, x.name), x.bot && h('small', {}, 'IA'), i === p.me && h('small', {}, 'toi'), p.host && i !== p.me && h('button', { class: 'ib sm', 'aria-label': `Retirer ${x.name}`, onclick: () => act('/remove', 'POST', { seat: i, name: x.name }) }, icon('close', 16)))),
           wait.map((x) => h('li', { class: 'asked' }, h('i', {}), h('span', { class: 'grow' }, x), h('small', {}, 'invité, en attente')))),
         n < MAX_SEATS && h('div', { class: 'row wrap adds' }, h('button', { class: 'btn', onclick: invite }, icon('user'), 'Inviter un ami'), h('button', { class: 'btn', onclick: () => shareGame(p.code) }, icon('share'), 'Partager le lien'), p.host && h('button', { class: 'btn', onclick: () => act('/bot') }, icon('bot'), 'Ajouter une IA')),

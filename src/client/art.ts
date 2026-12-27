@@ -1,0 +1,29 @@
+import type { CardType, FactionId, Settings } from '../engine/engine';
+import type { Icone } from './icones';
+import { h, icon } from './ui';
+
+/** Icône de la banque (voir docs/icones.md). Le thème spatial, ou une image absente, montre l'icône au trait à la place.
+ *  L'image n'est demandée au serveur que lorsqu'elle s'affiche. */
+export function art(name: Icone, line: string, size = 44, cls = ''): HTMLElement {
+  const img = h('img', { loading: 'lazy', decoding: 'async', alt: '', width: size, height: size, onerror: () => { img.remove(); el.classList.remove('art'); } });
+  img.src = `/icones/${name}.webp`; // après « loading », sinon le navigateur charge tout de suite
+  const el = h('b', { class: 'cardic art ' + cls, 'aria-hidden': 'true', style: { '--art': size + 'px' } }, img, icon(line, Math.round(size * .55)));
+  return el;
+}
+
+export const CARD_ART: Record<CardType, Icone> = { renfort: 'plus-5', echange: 'cycle', bombe: 'bombe', eclaireur: 'longue-vue', rempart: 'mur' };
+export const cardArt = (t: CardType, size?: number) => art(CARD_ART[t], t, size);
+
+export const MODE_ART: Record<Settings['mode'], [Icone, string]> = { conquete: ['banniere-rouge', 'ordre'], collines: ['colline-couronne', 'hill'] };
+export const modeArt = (m: Settings['mode'], size?: number) => art(...MODE_ART[m], size);
+
+/** Pour chaque peuple : son emblème, l'image de son pouvoir, son icône au trait. Un peuple absent d'ici reçoit l'étoile. */
+const FOLK_ART: Partial<Record<FactionId, [Icone, Icone, string]>> = {
+  voile: ['dissimulation', 'oeil-cache', 'eclaireur'],
+  horde: ['orc', 'haches-croisees', 'ordre'],
+  bastion: ['fort-bouclier', 'bouclier-a-pointes', 'rempart'],
+  moisson: ['epis', 'plus-1', 'renfort'],
+};
+const folk = (f: FactionId) => FOLK_ART[f] ?? (['etoile', 'etoile-eclat', 'hill'] as const);
+export const folkArt = (f: FactionId, size?: number) => art(folk(f)[0], folk(f)[2], size);
+export const powerArt = (f: FactionId, size = 34) => art(folk(f)[1], folk(f)[2], size, 'power');
