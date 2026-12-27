@@ -1,6 +1,6 @@
 import { createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
-import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
+import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type Invite, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
 import { botOrders } from '../ai/bot';
 import { genomeFor } from '../ai/genomes';
 import { store } from './ui';
@@ -23,10 +23,10 @@ export class LocalSession implements Session {
   local = true; onChange = () => {}; packet!: Packet;
   constructor(private g: Saved) { this.refresh(); }
   static create(n: NewGame, name: string) {
-    const seed = crypto.getRandomValues(new Int32Array(1))[0], count = n.players;
+    const seed = crypto.getRandomValues(new Int32Array(1))[0], count = Math.min(5, Math.max(2, n.players ?? 4));
     const pool: FactionId[] = ['voile', 'horde', 'bastion', 'moisson'];
-    const fac: FactionId[] = Array.from({ length: count }, (_, i) => (i === 0 ? n.faction ?? 'aucun' : pool[(Math.abs(seed) + i) % 4]));
-    const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: !!n.creep }, fac);
+    const fac: FactionId[] = Array.from({ length: count }, (_, i) => (i === 0 && n.faction ? n.faction : pool[(Math.abs(seed) + i) % 4]));
+    const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: n.creep !== false }, fac);
     return new LocalSession({ state, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now(), frames: [frameOf(state)], tally: newTally(count) });
   }
   static open(id: string) { const g = localGames().find((x) => x.id === id); return g ? new LocalSession(g) : null; }
@@ -67,13 +67,13 @@ export class LocalSession implements Session {
 }
 
 // ---------- En ligne ----------
-export class ApiError extends Error {}
+export class ApiError extends Error { constructor(m: string, public status = 0) { super(m); } }
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let r: Response;
   try { r = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); }
   catch { throw new ApiError('Pas de connexion. Réessaie dans un instant.'); }
   const j = (await r.json().catch(() => null)) as any;
-  if (!r.ok) throw new ApiError(j?.error ?? 'Le serveur ne répond pas correctement.');
+  if (!r.ok) throw new ApiError(j?.error ?? 'Le serveur ne répond pas correctement.', r.status);
   return j as T;
 }
 let flushing = false;
@@ -100,14 +100,14 @@ export async function deriveKey(name: string, password: string): Promise<string>
   const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: e.encode('esur:' + cleanName(name).toLowerCase()), iterations: 600000 }, k, 256);
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
-export const myGames = () => api<{ games: GameSummary[] }>('/games').then((r) => r.games);
+export const myGames = () => api<{ games: GameSummary[]; invites: Invite[]; requests: number }>('/games');
 
 export class OnlineSession implements Session {
-  local = false; onChange = () => {}; private ws: WebSocket | null = null; private dead = false; private wait = 1000; private timer = 0;
+  local = false; onChange = () => {}; /** la partie est annulée, ou l'hôte nous a retiré du salon */ onGone = () => {}; private ws: WebSocket | null = null; private dead = false; private wait = 1000; private timer = 0;
   private constructor(public packet: Packet) { this.connect(); document.addEventListener('visibilitychange', this.wake); }
   static async open(code: string) { return new OnlineSession(await api<Packet>('/games/' + code)); }
   private wake = () => { if (!document.hidden && !this.dead) { this.pull(); if (!this.ws || this.ws.readyState > 1) this.connect(); } };
-  private async pull() { try { this.set(await api<Packet>('/games/' + this.packet.code)); } catch { /* on réessaiera à la reconnexion */ } }
+  private async pull() { try { this.set(await api<Packet>('/games/' + this.packet.code)); } catch (e) { const s = (e as ApiError).status; if (!this.dead && (s === 403 || s === 404)) this.onGone(); /* sinon on réessaiera à la reconnexion */ } }
   private set(p: Packet) { this.packet = p; this.onChange(); }
   private connect() {
     clearTimeout(this.timer);

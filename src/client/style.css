@@ -66,6 +66,15 @@ input[type='text'], input[type='password'] { width: 100%; min-height: 50px; padd
 .curve { width: 100%; display: block; touch-action: pan-y; cursor: crosshair; } .curve .series { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .curve .grid { stroke: var(--line); stroke-width: 1; } .curve .cursor { stroke: var(--dim); stroke-width: 1; } .curve .cdot { fill: var(--c); stroke: var(--panel); stroke-width: 2; } .curve .tick { fill: var(--dim); font-size: 12px; text-anchor: end; }
 @media (min-width: 1000px) { .column:has(.wide) { width: min(640px, 100%); } .tiles { grid-template-columns: repeat(4, 1fr); } }
 
+/* Amis, invitations, création */
+.navbox { position: relative; display: flex; } .dotnum { position: absolute; top: 2px; left: 26px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 12px; line-height: 18px; text-align: center; pointer-events: none; }
+.people { display: grid; gap: 4px; } .people li { display: flex; align-items: center; gap: 10px; min-height: 48px; } .people li > .grow { overflow: hidden; text-overflow: ellipsis; } .people small { display: block; color: var(--dim); }
+.pickers { max-height: 290px; overflow-y: auto; } .check strong, .check small { display: block; } .check small { color: var(--dim); }
+.invite { gap: 12px; } .invite strong, .invite small { display: block; } .invite small { color: var(--dim); } .invite .btn, .adds .btn { flex: 1 1 auto; } .adds .btn { padding: 0 12px; }
+.lobby .asked { opacity: .7; } .lobby .asked i { background: none; border: 1.5px dashed var(--dim); }
+select { width: 100%; min-height: 50px; padding: 0 40px 0 14px; font: inherit; font-size: 18px; color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); appearance: none; -webkit-appearance: none; cursor: pointer; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9b991' stroke-width='2.500' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 12px center / 20px no-repeat; } option { background: #1b1e22; color: #f3ecda; }
+.advanced summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; cursor: pointer; list-style: none; } .advanced summary::-webkit-details-marker { display: none; } .advanced summary .ic { transition: transform .15s; } .advanced[open] summary .ic { transform: rotate(90deg); } .advanced .stack { padding-top: 6px; gap: 16px; }
+
 /* Partie */
 .game { position: fixed; inset: 0; overflow: hidden; background: var(--sea); user-select: none; -webkit-user-select: none; }
 .stage, .map { position: absolute; inset: 0; width: 100%; height: 100%; } .map { touch-action: none; display: block; cursor: grab; } .map:active { cursor: grabbing; }

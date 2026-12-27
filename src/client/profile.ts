@@ -6,7 +6,7 @@ import { api, deriveKey, flushSolo } from './session';
 import { h, icon, modal, plural, s, store, toast } from './ui';
 
 /** Ce que l'accueil prête à ces pages. */
-export interface Host { shell(...kids: any[]): void; go(path: string): void; home(): void; me(): Me | null; setMe(m: Me | null): void }
+export interface Host { shell(...kids: any[]): void; go(path: string): void; home(): void; me(): Me | null; setMe(m: Me | null): void; setRequests(n: number): void }
 const fail = (e: unknown) => toast((e as Error).message);
 const MODES: Record<string, string> = { collines: 'Trois collines', conquete: 'Conquête' };
 const num = (n: number) => n.toLocaleString('fr-FR');
@@ -139,7 +139,7 @@ export async function profile(host: Host, scope: StatScope = store.get<StatScope
   root.replaceChildren(
     ...(p.me.account ? [] : [h('div', { class: 'form' }, h('p', {}, 'Tu joues sans compte : tes parties et tes statistiques ne sont accessibles que depuis ce navigateur.'), h('button', { class: 'btn primary', onclick: () => auth(host, again, 'register') }, 'Créer un compte'), h('button', { class: 'btn', onclick: () => auth(host, again) }, 'J’ai déjà un compte'))]),
     tabs, h('section', { class: 'form' }, h('h2', {}, 'Statistiques'), stats),
-    ...(p.rivals.length ? [h('section', { class: 'form' }, h('h2', {}, 'Face à tes amis'), h('p', { class: 'note' }, 'Qui a fini devant l’autre dans vos parties communes.'), h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Ami', 'Parties', 'Devant', 'Derrière'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, p.rivals.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', {}, num(r.games)), h('td', {}, num(r.wins)), h('td', {}, num(r.losses)))))))] : []),
+    ...(p.rivals.length ? [h('section', { class: 'form' }, h('h2', {}, 'Face à face'), h('p', { class: 'note' }, 'Qui a fini devant l’autre dans vos parties communes.'), h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Joueur', 'Parties', 'Devant', 'Derrière'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, p.rivals.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', {}, num(r.games)), h('td', {}, num(r.wins)), h('td', {}, num(r.losses)))))))] : []),
     h('h2', {}, 'Historique'), list, more,
     h('section', { class: 'form', id: 'compte' }, h('h2', {}, 'Compte'), h('p', { class: 'note' }, `${p.me.account ? 'Compte' : 'Invité'} depuis le ${day(p.since)}.${p.me.account && !p.recovery ? ' Tu n’as pas encore de code de secours : crée-en un, c’est le seul recours si tu oublies ton mot de passe.' : ''}`),
       h('button', { class: 'btn', onclick: () => rename(host, again) }, p.me.account ? 'Changer d’identifiant' : 'Changer de pseudo'),

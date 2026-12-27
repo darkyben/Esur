@@ -86,10 +86,14 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
   if (path === '/push/key' && M === 'GET') return json({ key: await hub.pushKey() });
   if (path === '/push' && M === 'POST') return reply(await hub.subscribe(user.id, String(body.endpoint ?? '')));
   if (path === '/push' && M === 'DELETE') { await hub.unsubscribe(user.id, String(body.endpoint ?? '')); return json({}); }
-  if (path === '/games' && M === 'GET') return json({ games: await hub.gamesOf(user.id) });
+  if (path === '/games' && M === 'GET') return json({ games: await hub.gamesOf(user.id), invites: await hub.invitesOf(user.id), requests: await hub.requestsOf(user.id) });
+  if (path === '/friends' && M === 'GET') return json(await hub.friendsOf(user.id));
+  if (path === '/friends' && M === 'POST') return reply(await hub.addFriend(user, { name: body.name, id: body.id, link: body.link }, url.origin));
+  const friend = path.match(/^\/friends\/([a-f0-9]{16})$/);
+  if (friend && M === 'DELETE') { await hub.removeFriend(user.id, friend[1]); return json({}); }
   if (path === '/games' && M === 'POST') {
     const code = newCode(), slot = await hub.reserve(user.id, code);
-    return 'error' in slot ? reply(slot) : reply(await env.GAME.getByName(code).create(code, user, body as NewGame, url.origin));
+    return 'error' in slot ? reply(slot) : reply(await env.GAME.getByName(code).create(code, user, body as NewGame, url.origin, await hub.invitable(user.id, body.friends)));
   }
   const m = path.match(/^\/games\/([A-Z0-9]{6})(?:\/(\w+))?$/);
   if (!m) return json({ error: 'Introuvable' }, 404);
@@ -103,7 +107,11 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
       return game.fetch(new Request(req, { headers: h }));
     }
     case 'POST join': return reply(await game.join(user));
-    case 'POST faction': return reply(await game.faction(user.id, body.faction));
+    case 'POST invite': return reply(await game.invite(user, await hub.invitable(user.id, body.friends)));
+    case 'DELETE invite': return reply(await game.decline(user));
+    case 'POST leave': return reply(await game.leave(user.id));
+    case 'POST bot': return reply(await game.addBot(user.id));
+    case 'POST remove': return reply(await game.remove(user.id, Number(body.seat), String(body.name ?? '')));
     case 'POST start': return reply(await game.start(user.id));
     case 'PUT orders': return reply(await game.commit(user.id, Number(body.turn), body.orders));
     case 'DELETE orders': return reply(await game.uncommit(user.id));
