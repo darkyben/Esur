@@ -63,10 +63,10 @@ input[type='text'], input[type='password'] { width: 100%; min-height: 50px; padd
 /* Partie */
 .game { position: fixed; inset: 0; overflow: hidden; background: var(--sea); user-select: none; -webkit-user-select: none; }
 .stage, .map { position: absolute; inset: 0; width: 100%; height: 100%; } .map { touch-action: none; display: block; cursor: grab; } .map:active { cursor: grabbing; }
-.hud { position: absolute; inset: 0 0 auto; padding: max(8px, env(safe-area-inset-top)) 10px 8px; display: grid; gap: 7px; background: linear-gradient(var(--sea) 70%, transparent); pointer-events: none; } .hud > * { pointer-events: auto; }
-.hud-top { display: flex; align-items: center; gap: 10px; } .turn { flex: 1; min-width: 0; line-height: 1.1; } .turn strong { display: block; font: 600 21px/1.1 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-theme='spatial'] .turn strong { font-size: 17px; } .clock { color: var(--dim); font-size: .9em; font-variant-numeric: tabular-nums; }
+.hud { position: absolute; inset: 0 0 auto 176px; padding: max(8px, env(safe-area-inset-top)) 8px 8px 0; display: grid; gap: 7px; pointer-events: none; } .hud > * { pointer-events: auto; }
+.hud-top { display: flex; align-items: center; justify-content: flex-end; gap: 6px; } .turn { flex: 1; min-width: 0; line-height: 1.1; } .turn strong { display: block; font: 600 21px/1.1 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } [data-theme='spatial'] .turn strong { font-size: 17px; } .clock { color: var(--dim); font-size: .9em; font-variant-numeric: tabular-nums; }
 .hills { display: flex; gap: 4px; } .hillchip { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; color: var(--c); border: 2px solid var(--c); background: var(--panel); } .hillchip svg { fill: currentColor; } .hillchip.neutral { color: var(--dim); border-color: var(--line); } .hillchip.neutral svg { fill: none; }
-.seats { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; } .seat { display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; background: var(--panel); border-radius: 20px; font-size: .9em; white-space: nowrap; border: 1px solid transparent; } .seat i { width: 11px; height: 11px; border-radius: 50%; background: var(--c); } .seat.me { border-color: var(--c); } .seat.out { opacity: .5; } .seat .ic { color: var(--ok); }
+.seats { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; pointer-events: none !important; } .seat { display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; background: var(--panel); border-radius: 20px; font-size: .9em; white-space: nowrap; border: 1px solid transparent; } .seat i { width: 11px; height: 11px; border-radius: 50%; background: var(--c); } .seat.me { border-color: var(--c); } .seat.out { opacity: .5; } .seat .ic { color: var(--ok); }
 .zoom { position: absolute; right: 10px; bottom: calc(var(--dock, 160px) + 14px); display: grid; gap: 6px; } .zoom .ib { background: var(--panel); }
 .dock { grid-template-columns: minmax(0, 1fr); position: absolute; inset: auto 0 0; padding: 12px 12px max(8px, env(safe-area-inset-bottom)); display: grid; gap: 10px; background: var(--panel); border-top: 1px solid var(--line); }
 .line { min-height: 44px; } .line strong, .line p { display: block; } .line strong { font-size: 1.08em; } .line p { color: var(--dim); } strong.big { font: 600 25px/1.1 var(--display); }
@@ -90,6 +90,17 @@ input[type='range']::-moz-range-track { height: 8px; border-radius: 4px; backgro
 
 .seat .done, .wait { display: grid; } .wait .ic { color: var(--accent); animation: sablier 4s ease-in-out infinite; } @keyframes sablier { 0%, 70% { rotate: 0deg; } 85%, 100% { rotate: 180deg; } }
 
+/* Îlot de commande, toujours en haut à gauche */
+.ilot { position: absolute; left: 8px; top: max(8px, env(safe-area-inset-top)); width: 160px; padding: 6px; display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--r) + 3px); box-shadow: 0 4px 16px #0008; }
+.ilot .head { display: flex; align-items: center; gap: 2px; } .ilot .head .ib { width: 34px; height: 36px; } .ilot .clock { display: block; }
+.trio, .duo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; } .duo { grid-template-columns: 44px 1fr; }
+.trio button, .duo button, .skip { display: grid; place-items: center; min-height: 44px; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); font-weight: 700; color: var(--dim); } .duo button, .skip { min-height: 38px; color: var(--ink); } .trio button.on, .duo button.on { background: #55615a; color: #fff; border-color: #fff9; }
+.modes .renforts.on { background: #17803a; } .modes .ordres.on { background: #bd2a22; }
+.placed { min-height: 28px; color: var(--dim); text-align: center; } .placed b { font-size: 1.15em; font-variant-numeric: tabular-nums; color: var(--ok); } .placed.todo b { color: var(--accent); }
+.commit { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: var(--r); background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 1.12em; letter-spacing: .04em; text-transform: uppercase; } .commit:hover { filter: brightness(1.08); } .commit:active { transform: translateY(1px); } .commit[disabled] { opacity: .5; } .commit.undo { background: var(--panel2); color: var(--ink); border: 1px solid var(--line); }
+.state { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; font-weight: 700; }
+.dock:empty { display: none; }
+
 /* Bulle d'ordre, posée sur la carte */
 .bubble { position: absolute; left: 0; top: 0; width: min(330px, calc(100vw - 16px)); padding: 10px 12px; display: grid; gap: 6px; background: var(--panel); border: 1px solid var(--dim); border-radius: var(--r); box-shadow: 0 10px 30px #000a; will-change: transform; }
 .bubble.pop { animation: pop .16s ease-out; } @keyframes pop { from { opacity: 0; scale: .9; } }
@@ -107,12 +118,11 @@ input[type='range']::-moz-range-track { height: 8px; border-radius: 4px; backgro
 
 @media (min-width: 1000px) {
   .side { display: block; position: absolute; inset: 0 0 0 auto; width: 330px; padding: 18px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); } .side h2 { margin: 22px 0 8px; } .side h2:first-child { margin-top: 0; } .side .zrow { min-height: 38px; }
-  .hud { right: 330px; padding: 12px 16px; } .seats { overflow: visible; }
+  .hud { right: 330px; left: 200px; padding: 10px 14px; } .ilot { left: 12px; top: 12px; width: 176px; }
   .dock { left: calc((100% - 330px) / 2); right: auto; bottom: 16px; width: 600px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; }
   .zoom { right: 346px; bottom: 16px; } .caption { left: calc((100% - 330px) / 2); bottom: calc(var(--dock, 90px) + 30px); }
 }
 @media (max-height: 480px) and (max-width: 999px) { .dock { right: auto; width: min(400px, 52%); border-radius: 0 var(--r) 0 0; border-right: 1px solid var(--line); } .zoom { bottom: 10px; } }
 [data-calme] *, [data-calme] *::before { animation: none !important; transition: none !important; }
 
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; } .modes button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); font-weight: 700; color: var(--dim); } .modes button.on { color: #fff; border-color: transparent; background: #55615a; } .modes .renforts.on { background: #17803a; } .modes .ordres.on { background: #bd2a22; } .modes em { font-style: normal; min-width: 22px; padding: 0 6px; line-height: 22px; border-radius: 11px; background: var(--accent); color: var(--accent-ink); font-variant-numeric: tabular-nums; }
 .zsq, .zrow b { display: grid; place-items: center; color: #fff !important; text-shadow: 0 0 3px #000, 0 1px 2px #000; border-radius: 3px; font-weight: 700; box-shadow: inset 0 0 0 1px #fff5; } .zsq { width: 42px; height: 42px; font-size: 24px; flex: none; } .zrow b { width: 28px; height: 28px; min-width: 28px !important; }

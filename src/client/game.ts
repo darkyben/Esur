@@ -12,7 +12,7 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
   rempart: { name: 'Rempart', desc: 'Un de tes territoires défend à 1,0 au lieu de 0,7 pendant ce tour.', pick: ['Choisis le territoire à protéger'] },
 };
 type Mode = 'explorer' | 'renforts' | 'ordres';
-const MODES: [Mode, string, string][] = [['explorer', 'Explorer', 'eclaireur'], ['renforts', 'Renforts', 'renfort'], ['ordres', 'Ordres', 'next']];
+const MODES: [Mode, string, string][] = [['explorer', 'Explorer', 'eclaireur'], ['renforts', 'Renforts', 'renfort'], ['ordres', 'Ordres', 'ordre']];
 type Tab = 'ordres' | 'zones' | 'cartes' | 'journal';
 interface Draft extends Orders { hold: number[] }
 /** À partir de ce stock de renforts, toucher une région ouvre aussi la bulle avec le curseur. */
@@ -27,12 +27,12 @@ export class GameScreen {
   private dep: number | null = null; private undo: Draft | null = null; private bubble = h('div', { class: 'bubble', role: 'dialog', 'aria-label': 'Armées à envoyer', hidden: true }); private bubbleKey = ''; private bubbleUp = true;
   private picking: { card: Card; got: number[] } | null = null;
   private tab: Tab | null = null; private mode: 'plan' | 'replay' = 'plan'; private busy = false;
-  private hud = h('header', { class: 'hud' }); private dock = h('section', { class: 'dock', 'aria-label': 'Ordres' }); private side = h('aside', { class: 'side' }); private cap = h('div', { class: 'caption', role: 'status' });
-  private clock = 0; private turnKey = ''; private rp = { playing: true, speed: store.get('speed', 1), skip: false, step: false, abort: 0 };
+  private hud = h('header', { class: 'hud' }); private ilot = h('nav', { class: 'ilot', 'aria-label': 'Commandes du tour' }); private dock = h('section', { class: 'dock', 'aria-label': 'Ordres' }); private side = h('aside', { class: 'side' }); private cap = h('div', { class: 'caption', role: 'status' });
+  private clock = 0; private turnKey = ''; private rp = { playing: true, speed: store.get('speed', 1), skip: false, step: false, back: false, all: false, abort: 0 };
 
   constructor(private ses: Session, private exit: () => void) {
     const p = ses.packet, stage = h('div', { class: 'stage' });
-    this.root = h('main', { class: 'game' }, stage, this.hud, this.side, this.cap,
+    this.root = h('main', { class: 'game' }, stage, this.hud, this.ilot, this.side, this.cap,
       h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.dock, this.bubble);
     document.documentElement.dataset.theme = p.theme;
     document.body.replaceChildren(this.root);
@@ -42,7 +42,7 @@ export class GameScreen {
     this.view.onHold = (t) => this.hold(t); this.view.onFrame = () => this.placeBubble(false);
     ses.onChange = () => this.sync();
     document.addEventListener('keydown', this.key);
-    this.clock = window.setInterval(() => { const c = this.hud.querySelector('.clock'); if (c) c.textContent = this.timeLeft(); }, 20000);
+    this.clock = window.setInterval(() => { const c = this.ilot.querySelector('.clock'); if (c && this.mode === 'plan' && this.p.status !== 'over') c.textContent = this.timeLeft(); }, 20000);
     new ResizeObserver(() => { this.measure(); }).observe(this.dock);
     this.sync(true);
   }
@@ -84,8 +84,8 @@ export class GameScreen {
   /** Cadre mes territoires et leurs voisins. */
   private home(animate = true) { this.measure(); const m = this.mine(); this.view.fit(animate, m.length ? m : undefined, 17); }
   private measure() {
-    const d = this.dock.getBoundingClientRect(), H = this.hud.getBoundingClientRect();
-    this.view.pad = this.wide ? { top: H.height + 10, bottom: d.height + 34, left: 10, right: 340 } : { top: H.height + 6, bottom: d.height + 14, left: 0, right: 0 };
+    const d = this.dock.getBoundingClientRect(), H = this.hud.getBoundingClientRect(), I = this.ilot.getBoundingClientRect();
+    this.view.pad = this.wide ? { top: H.height + 10, bottom: d.height + 34, left: I.right + 10, right: 340 } : { top: Math.max(H.height, I.bottom) + 6, bottom: d.height + 14, left: 0, right: 0 };
     this.root.style.setProperty('--dock', d.height + 'px');
   }
   get locked() { return this.p.seats[this.p.me]?.committed || this.p.status === 'over' || !this.v.players[this.p.me]?.alive; }
@@ -201,7 +201,7 @@ export class GameScreen {
   }
   private key = (e: KeyboardEvent) => {
     if (document.querySelector('.veil') || (e.target as HTMLElement).matches?.('input[type=text],input[type=password],select')) return;
-    if (this.mode === 'replay') { if (e.key === ' ') { e.preventDefault(); this.toggle(); } if (e.key === 'Escape') this.skip(); return; }
+    if (this.mode === 'replay') { if (e.key === ' ') { e.preventDefault(); this.toggle(); } if (e.key === 'ArrowRight') this.jump(false); if (e.key === 'ArrowLeft') this.jump(true); if (e.key === 'Escape' && !this.waiting) this.skip(); return; }
     const k = e.key.toLowerCase();
     if (this.edit || this.dep !== null) { if (k === 'escape') return this.cancelBubble(); if (k === 'enter' && !(e.target as HTMLElement).closest('button')) return this.closeBubble(); }
     if (k === 'escape') { this.picking = null; this.sel = this.edit = this.region = null; this.tab = null; this.draw(); }
@@ -233,7 +233,7 @@ export class GameScreen {
     const m = Math.max(0, Math.round((d - Date.now()) / 60000)); if (!m) return 'Échéance atteinte';
     return m >= 2880 ? `${Math.floor(m / 1440)} j ${Math.floor((m % 1440) / 60)} h` : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
   }
-  private draw() { this.drawHud(); this.drawMap(); this.drawDock(); this.drawSide(); this.drawBubble(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); this.placeBubble(true); }
+  private draw() { this.drawHud(); this.drawIlot(); this.drawMap(); this.drawDock(); this.drawSide(); this.drawBubble(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); this.placeBubble(true); }
 
   private hillOwners: number[] | null = null;
   private drawHud() {
@@ -242,10 +242,28 @@ export class GameScreen {
       const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.dep = null; this.draw(); } } }, icon('hill', 17));
     })) : null;
     this.hud.replaceChildren(
-      h('div', { class: 'hud-top' }, this.ib('back', 'Quitter vers l’accueil', this.leave),
-        h('div', { class: 'turn' }, h('strong', {}, this.mode === 'replay' ? 'Résolution' : over ? 'Partie terminée' : `Tour ${v.turn}`), h('span', { class: 'clock' }, this.mode === 'replay' ? `Tour ${this.p.replay!.turn}` : over ? '' : this.timeLeft())), hills, this.ib('menu', 'Menu de la partie', this.menu)),
+      h('div', { class: 'hud-top' }, hills, this.ib('menu', 'Menu de la partie', this.menu)),
       h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
         h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13)))));
+  }
+  /** L'îlot : toujours en haut à gauche, il dit où on en est et porte les commandes du moment. */
+  private drawIlot() {
+    const v = this.v, over = this.p.status === 'over', replay = this.mode === 'replay', b = this.budget(), used = b - this.left(), kids: any[] = [];
+    const big = (label: string, ic: string, run: () => void, cls = 'go', off = false) => h('button', { class: 'commit ' + cls, disabled: off, onclick: run }, icon(ic, 19), label);
+    const small = (label: string, run: () => void, kid: Node | string, on = false) => h('button', { class: on ? 'on' : '', 'aria-label': label, title: label, onclick: run }, kid);
+    if (replay && this.waiting) kids.push(big('Voir', 'play', () => this.replay()), h('button', { class: 'skip', onclick: () => { this.waiting = false; this.finish(); } }, 'Passer'));
+    else if (replay) kids.push(
+      h('div', { class: 'trio' }, small('Action précédente', () => this.jump(true), icon('prev', 22)), small(this.rp.playing ? 'Pause' : 'Lecture', () => this.toggle(), icon(this.rp.playing ? 'pause' : 'play', 24), true), small('Action suivante', () => this.jump(false), icon('step', 22))),
+      h('div', { class: 'duo' }, small('Vitesse', () => { this.rp.speed = this.rp.speed === 1 ? 2 : this.rp.speed === 2 ? 4 : 1; store.set('speed', this.rp.speed); this.drawIlot(); }, '×' + this.rp.speed), small('Afficher tous les ordres à la fois', () => this.showAll(!this.rp.all), 'Tout voir', this.rp.all)),
+      h('button', { class: 'skip', onclick: () => this.skip() }, 'Passer'));
+    else if (over) kids.push(big('Accueil', 'back', this.leave));
+    else if (this.locked) kids.push(v.players[this.p.me].alive ? [h('p', { class: 'state' }, h('span', { class: 'wait' }, icon('hourglass', 18)), 'Validé'), big('Modifier', 'back', async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } }, 'undo', this.busy)] : h('p', { class: 'state' }, 'Éliminé'));
+    else kids.push(
+      h('div', { class: 'trio modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic], i) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), 'aria-label': label, title: `${label} (touche ${i + 1})`, onclick: () => this.setMode(m) }, icon(ic, 23)))),
+      h('button', { class: 'placed' + (used < b ? ' todo' : ''), title: 'Armées de renfort placées ce tour', onclick: () => this.setMode('renforts') }, h('b', {}, `${used} / ${b}`), b > 1 ? ' placées' : ' placée'),
+      big('Valider', 'check', this.confirm, 'go', this.busy || !!this.picking));
+    const time = replay || over ? '' : this.timeLeft();
+    this.ilot.replaceChildren(h('div', { class: 'head' }, this.ib('back', 'Quitter vers l’accueil', this.leave, 'sm'), h('div', { class: 'turn' }, h('strong', {}, `Tour ${replay ? this.p.replay!.turn : v.turn}`), h('span', { class: 'clock' }, replay ? 'Résolution' : over ? 'Terminée' : time))), ...kids.flat());
   }
   private menu = () => {
     const p = this.p, list = [
@@ -341,14 +359,12 @@ export class GameScreen {
       const w = v.winner!; kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, w === this.p.me ? 'Victoire !' : `${this.who(w)} l’emporte`), h('p', {}, v.winBy === 'collines' ? 'Les trois collines étaient tenues en fin de tour.' : 'Il ne reste plus personne en face.')), h('button', { class: 'btn primary', onclick: this.leave }, 'Accueil')));
     } else if (L) {
       const wait = this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).map((s) => s.name), alive = v.players[this.p.me].alive;
-      kids.push(h('div', { class: 'line' }, wait.length > 0 && h('span', { class: 'wait' }, icon('hourglass', 30)), h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…')), alive && h('button', { class: 'btn', disabled: this.busy, onclick: async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } } }, 'Modifier')));
+      kids.push(h('div', { class: 'line' }, wait.length > 0 && h('span', { class: 'wait' }, icon('hourglass', 30)), h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…'))));
     } else {
       if (this.region !== null) kids.push(this.regionLine(this.region));
       else if (this.phase === 'explorer') kids.push(this.exploreDock()); else if (this.phase === 'renforts') kids.push(...this.deployDock(sel)); else kids.push(...this.orderDock(sel));
-      const todo = this.todo().length, left = this.left();
-      kids.unshift(h('div', { class: 'modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic], i) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), title: 'Raccourci : ' + (i + 1), onclick: () => this.setMode(m) }, icon(ic, 18), label, m === 'renforts' && left > 0 && h('em', {}, left)))));
-      kids.push(h('div', { class: 'actions' }, todo ? h('button', { class: 'btn primary grow next', title: 'Raccourci : N', onclick: this.next }, icon('next', 18), 'Unité sans ordre', h('em', {}, todo)) : null,
-        h('button', { class: todo ? 'btn' : 'btn primary grow', disabled: this.busy, onclick: this.confirm }, icon('check', 18), todo ? 'Valider' : 'Valider le tour')));
+      const todo = this.todo().length, free = this.phase !== 'ordres' || this.sel === null || this.wide;
+      if (this.region === null && todo) (kids[0] as HTMLElement).append(h('button', { class: 'btn primary next', 'aria-label': 'Prochaine unité sans ordre', title: 'Prochaine unité sans ordre (touche N)', onclick: this.next }, icon('next', 18), free && 'Sans ordre', h('em', {}, todo)));
     }
     this.dock.replaceChildren(...kids.filter(Boolean), ...(tabs && this.mode === 'plan' && !this.picking ? [tabs] : []));
   }
@@ -363,14 +379,14 @@ export class GameScreen {
   private deployDock(sel: number | null) {
     const left = this.left(), touch = matchMedia('(pointer: coarse)').matches;
     if (sel !== null && this.v.owner[sel] !== this.p.me) return [this.info(sel)];
-    return [h('div', { class: 'line' }, h('b', { class: 'count' }, left), h('div', { class: 'grow' }, h('strong', {}, left > 1 ? 'armées à placer' : 'armée à placer'),
-      h('p', {}, left ? `${touch ? 'Un appui' : 'Un clic'} : +1. ${touch ? 'Appui long' : 'Clic droit'} : choisir combien.` : `Tout est placé. ${touch ? 'Appui long' : 'Clic droit'} pour corriger.`)))];
+    return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, left ? `${plural(left, 'armée')} à placer` : 'Tout est placé'),
+      h('p', {}, left ? touch ? 'Appui : +1. Long : choisir.' : 'Clic : +1. Clic droit : choisir.' : `${touch ? 'Appui long' : 'Clic droit'} pour corriger.`)))];
   }
   private orderDock(sel: number | null) {
-    if (sel === null) { const n = this.todo().length; return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, n ? `${plural(n, 'unité')} sans ordre` : 'Toutes tes unités ont un ordre'), h('p', {}, n ? 'Touche une de tes unités : ses flèches montrent où aller.' : 'Tu peux valider le tour.')))]; }
+    if (sel === null) { const n = this.todo().length; return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, n ? `${plural(n, 'unité')} sans ordre` : 'Toutes tes unités ont un ordre'), h('p', {}, n ? 'Touche une de tes unités.' : 'Tu peux valider le tour.')))]; }
     if (this.movable(sel) > 0) {
       const held = this.draft.hold.includes(sel), a = this.avail(sel);
-      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche une flèche pour changer.' : a > 0 ? `${plural(a, 'armée')}. Touche une flèche.` : 'Toutes ses armées ont un ordre.')), !held && !this.draft.moves.some((m) => m.from === sel && m.n > 0) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
+      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche une flèche pour changer.' : a > 0 ? `${plural(a, 'armée')} à envoyer` : 'Toutes ses armées ont un ordre.')), !held && !this.draft.moves.some((m) => m.from === sel && m.n > 0) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
     }
     return [this.info(sel)];
   }
@@ -425,40 +441,46 @@ export class GameScreen {
       case 'vue': return e.patch.map(([t, o]) => (o >= 0 ? `${this.tn(t)} passe à ${this.who(o)}` : '')).filter(Boolean).join(', ');
     }
   }
-  private renderReplay(owner: number[], armies: (number | null)[]) { this.view.render({ owner, armies, me: this.p.me }); this.hillOwners = null; }
-  private toggle() { this.rp.playing = !this.rp.playing; this.drawReplayDock(); }
+  private renderReplay(owner: number[], armies: (number | null)[]) {
+    const arrows = this.rp.all ? this.p.replay!.events.flatMap((e): Arrow[] => (e.k === 'move' && e.from !== null ? [{ from: e.from, to: e.to, n: e.n, kind: e.result === 'transfert' ? 'transfert' : 'attaque' }] : [])) : undefined;
+    this.view.render({ owner, armies, me: this.p.me, arrows }); this.hillOwners = null;
+  }
+  private redrawReplay() { const s = this.view.scene; if (s) this.renderReplay(s.owner, s.armies); this.drawIlot(); }
+  private toggle() { if (this.waiting) return void this.replay(); this.rp.playing = !this.rp.playing; this.rp.all = false; this.redrawReplay(); }
+  /** Avance ou recule d'une action, puis reste en pause. */
+  private jump(back: boolean) { if (this.waiting) return; this.rp.playing = this.rp.all = false; this.rp.step = !back; this.rp.back = back; this.redrawReplay(); }
+  /** Tous les ordres visibles du tour d'un coup d'œil, en pause. */
+  private showAll(on: boolean) { this.rp.all = on; if (on) { this.rp.playing = false; const ids = this.p.replay!.events.flatMap((e) => (e.k === 'move' && e.from !== null ? [e.from, e.to] : [])); this.view.fit(true, ids.length ? ids : undefined); } this.redrawReplay(); }
   private skip() { this.rp.skip = true; this.rp.playing = true; }
   private drawReplayDock() {
-    if (this.waiting) return this.dock.replaceChildren(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, `Le tour ${this.p.replay!.turn} est joué`), h('p', {}, 'Tous les ordres sont connus.'))), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { this.waiting = false; this.finish(); } }, 'Passer'), h('button', { class: 'btn primary grow', onclick: () => this.replay() }, icon('play', 18), 'Voir la résolution')));
-    this.dock.replaceChildren(h('div', { class: 'actions replay' }, h('button', { class: 'btn primary', 'aria-label': this.rp.playing ? 'Pause' : 'Lecture', onclick: () => this.toggle() }, icon(this.rp.playing ? 'pause' : 'play', 18)), h('button', { class: 'btn', 'aria-label': 'Action suivante', onclick: () => { this.rp.playing = false; this.rp.step = true; this.drawReplayDock(); } }, icon('step', 18)),
-      h('div', { class: 'seg grow' }, [1, 2, 4].map((s) => h('button', { class: this.rp.speed === s ? 'on' : '', 'aria-pressed': String(this.rp.speed === s), onclick: () => { this.rp.speed = s; store.set('speed', s); this.drawReplayDock(); } }, '×' + s))), h('button', { class: 'btn', onclick: () => this.skip() }, 'Passer')));
+    this.dock.replaceChildren(...(this.waiting ? [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, `Le tour ${this.p.replay!.turn} est joué`), h('p', {}, 'Tous les ordres sont connus.')), h('button', { class: 'btn primary', onclick: () => this.replay() }, icon('play', 18), 'Voir la résolution'))] : []));
   }
   private async replay() {
     const R = this.p.replay; if (!R) return;
-    const id = ++this.rp.abort; this.mode = 'replay'; this.waiting = false; this.rp = { ...this.rp, playing: true, skip: false, step: false, abort: id };
+    const id = ++this.rp.abort; this.mode = 'replay'; this.waiting = false; this.rp = { ...this.rp, playing: true, skip: false, step: false, back: false, all: false, abort: id };
     this.sel = this.edit = this.dep = this.region = null; this.tab = null;
     const owner = R.owner.slice(), armies = R.armies.slice();
     this.renderReplay(owner, armies); this.draw(); this.renderReplay(owner, armies);
     this.view.fit(true);
     const dead = () => this.rp.abort !== id, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const pause = async (ms: number) => { let t = ms / this.rp.speed; while (t > 0 && !this.rp.skip && !dead()) { await sleep(Math.min(40, t)); t -= 40; } while (!this.rp.playing && !this.rp.step && !this.rp.skip && !dead()) await sleep(40); this.rp.step = false; };
+    const cutShort = () => this.rp.skip || this.rp.step || this.rp.back || dead();
+    const pause = async (ms: number) => { for (let t = ms / this.rp.speed; t > 0 && !cutShort(); t -= 40) await sleep(Math.min(40, t)); };
     const caption = (t: string, p: number) => { this.cap.className = 'caption on ' + (p >= 0 ? 'p' + p : 'neutral'); this.cap.textContent = t; };
     const patch = (e: SeenEvent) => { for (const [t, o, a] of e.patch) { owner[t] = o; armies[t] = a; } };
     await pause(700);
-    const ev = R.events; const chests: SeenEvent[] = [];
+    const ev = R.events, silent = (e: SeenEvent) => e.k === 'vue' && !this.say(e);
     let last = '';
     /** Amène la caméra sur l'action et attend qu'elle soit posée. */
     const look = async (ids: number[]) => { const key = ids.join(); if (key === last) return; last = key; const ms = 480 / this.rp.speed; this.view.frameOn(ids, ms); await pause(500); };
-    for (let i = 0; i < ev.length && !this.rp.skip && !dead(); i++) {
-      const e = ev[i], k = this.rp.speed, show = () => { patch(e); this.renderReplay(owner, armies); this.drawHud(); };
-      if (e.k === 'vue') { const t = this.say(e); if (!t) { show(); continue; } const ids = e.patch.filter(([, o]) => o >= 0).map(([x]) => x); if (ids.length === 1) await look(ids); caption(t, -1); show(); ids.forEach((x) => this.view.pulse(x, e.patch.find((q) => q[0] === x)![1], 800 / k)); await pause(800); continue; }
-      if (e.k === 'coffre' && e.p === this.p.me) chests.push(e);
+    const play = async (e: SeenEvent) => {
+      const k = this.rp.speed, show = () => { patch(e); this.renderReplay(owner, armies); this.drawHud(); };
+      if (e.k === 'vue') { const t = this.say(e); if (!t) return show(); const ids = e.patch.filter(([, o]) => o >= 0).map(([x]) => x); if (ids.length === 1) await look(ids); caption(t, -1); show(); ids.forEach((x) => this.view.pulse(x, e.patch.find((q) => q[0] === x)![1], 800 / k)); return pause(800); }
       const at = e.k === 'deploy' ? [e.t] : e.k === 'move' ? (e.from === null ? [e.to] : [e.from, e.to]) : e.k === 'card' ? [e.t, e.t2].filter((x): x is number => x !== undefined) : e.k === 'coffre' ? [e.hill] : e.k === 'annule' ? [e.from, e.to] : [];
       if (e.k === 'victoire' || e.k === 'elimine') { this.view.fit(true); last = ''; }
       if (at.length) await look(at);
-      if (dead() || this.rp.skip) break;
+      if (dead() || this.rp.skip) return;
       caption(this.say(e), 'p' in e ? e.p : -1);
-      if (e.k === 'deploy') { show(); this.view.pulse(e.t, e.p, 650 / k); this.view.float(e.t, '+' + (e.n ?? '?'), e.p, 1100 / k); await pause(700); continue; }
+      if (e.k === 'deploy') { show(); this.view.pulse(e.t, e.p, 650 / k); this.view.float(e.t, '+' + (e.n ?? '?'), e.p, 1100 / k); return pause(700); }
       if (e.k === 'move') {
         await this.view.shoot(e.from, e.to, e.p, e.n, 720 / k);
         if (dead()) return;
@@ -467,6 +489,15 @@ export class GameScreen {
       } else if (e.k === 'card' && e.t !== undefined) { this.view.pulse(e.t, e.type === 'bombe' ? 'echec' : e.p, 900 / k); if (e.n) this.view.float(e.t, '−' + e.n, -1, 1100 / k); }
       show();
       await pause(e.k === 'move' ? (e.result === 'transfert' ? 350 : 750) : e.k === 'annule' || e.k === 'fragment' ? 600 : 1000);
+    };
+    for (let i = 0; i < ev.length && !this.rp.skip && !dead(); i++) {
+      this.rp.step = false; await play(ev[i]);
+      if (!silent(ev[i])) while (!this.rp.playing && !cutShort()) await sleep(40);
+      if (!this.rp.back || dead()) continue;
+      // Reculer : on repart de l'état du début du tour et on rejoue sans image jusqu'à l'action d'avant.
+      this.rp.back = false; let to = i - 1; while (to > 0 && silent(ev[to])) to--; to = Math.max(0, to);
+      owner.splice(0, owner.length, ...R.owner); armies.splice(0, armies.length, ...R.armies); ev.slice(0, to).forEach(patch);
+      this.renderReplay(owner, armies); this.drawHud(); last = ''; i = to - 1;
     }
     if (dead()) return;
     this.finish(ev.filter((e) => e.k === 'coffre' && e.p === this.p.me && e.type));

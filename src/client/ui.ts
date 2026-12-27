@@ -21,7 +21,7 @@ export function s(tag: string, attrs: Record<string, string | number> = {}, ...k
   return el;
 }
 const ICONS: Record<string, string> = {
-  hourglass: 'M6 3h12M6 21h12M7.500 3v3.500L12 12l4.500-5.500V3M7.500 21v-3.500L12 12l4.500 5.500V21M10 18.500h4', arrow: 'M2 10h13V6l7 6-7 6v-4H2z', next: 'M5 5l8 7-8 7zM16 5h3v14h-3z', check: 'M4 12.5l5 5L20 6.5', close: 'M6 6l12 12M18 6L6 18', list: 'M4 6h16M4 12h16M4 18h10',
+  ordre: 'M4 7c8 0 13 3 13 11M12.500 14l4.500 5 4-5.500', prev: 'M19 5l-9 7 9 7zM6 5v14', hourglass: 'M6 3h12M6 21h12M7.500 3v3.500L12 12l4.500-5.500V3M7.500 21v-3.500L12 12l4.500 5.500V21M10 18.500h4', arrow: 'M2 10h13V6l7 6-7 6v-4H2z', next: 'M5 5l8 7-8 7zM16 5h3v14h-3z', check: 'M4 12.5l5 5L20 6.5', close: 'M6 6l12 12M18 6L6 18', list: 'M4 6h16M4 12h16M4 18h10',
   zones: 'M4 6l6-2 5 2 5-2v14l-5 2-5-2-6 2zM10 4v14M15 6v14', cards: 'M8 4h11v15H8zM5 7v14h10', log: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
   menu: 'M4 7h16M4 12h16M4 17h16', fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', play: 'M7 4l13 8-13 8z', pause: 'M7 5v14M17 5v14', step: 'M5 5l9 7-9 7zM18 5v14',
   up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', trash: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', back: 'M15 5l-7 7 7 7', share: 'M12 15V4M8 8l4-4 4 4M5 13v7h14v-7',
