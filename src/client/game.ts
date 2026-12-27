@@ -1,0 +1,446 @@
+import { FACTIONS, MAPS, UNKNOWN, fight, type Card, type CardType, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import type { Packet } from '../engine/protocol';
+import { MapView, type Arrow } from './mapview';
+import type { Session } from './session';
+import { h, icon, modal, plural, store, toast } from './ui';
+
+export const CARDS: Record<CardType, { name: string; desc: string; pick: string[] }> = {
+  renfort: { name: 'Renfort', desc: '+5 armées à placer ce tour-ci.', pick: [] },
+  echange: { name: 'Échange', desc: 'Permute les armées de deux de tes territoires, même éloignés.', pick: ['Choisis le premier territoire', 'Choisis le second territoire'] },
+  bombe: { name: 'Bombe', desc: 'Détruit la moitié des armées d’un territoire voisin.', pick: ['Choisis un territoire voisin à bombarder'] },
+  eclaireur: { name: 'Éclaireur', desc: 'Révèle toute la carte au prochain tour.', pick: [] },
+  rempart: { name: 'Rempart', desc: 'Un de tes territoires défend à 1,0 au lieu de 0,7 pendant ce tour.', pick: ['Choisis le territoire à protéger'] },
+};
+type Tab = 'ordres' | 'zones' | 'cartes' | 'journal';
+interface Draft extends Orders { hold: number[] }
+
+export class GameScreen {
+  root: HTMLElement; view!: MapView;
+  private phase: 'renforts' | 'ordres' = 'renforts';
+  private draft: Draft = { cards: [], deploy: [], moves: [], hold: [] };
+  private sel: number | null = null; private edit: Move | null = null; private region: number | null = null;
+  private picking: { card: Card; got: number[] } | null = null;
+  private tab: Tab | null = null; private mode: 'plan' | 'replay' = 'plan'; private busy = false;
+  private hud = h('header', { class: 'hud' }); private dock = h('section', { class: 'dock', 'aria-label': 'Ordres' }); private side = h('aside', { class: 'side' }); private cap = h('div', { class: 'caption', role: 'status' });
+  private clock = 0; private turnKey = ''; private rp = { playing: true, speed: store.get('speed', 1), skip: false, step: false, abort: 0 };
+
+  constructor(private ses: Session, private exit: () => void) {
+    const p = ses.packet, stage = h('div', { class: 'stage' });
+    this.root = h('main', { class: 'game' }, stage, this.hud, this.side, this.cap,
+      h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.dock);
+    document.documentElement.dataset.theme = p.theme;
+    document.body.replaceChildren(this.root);
+    this.view = new MapView(stage, this.map, p.theme);
+    this.view.onTap = (t) => this.tap(t); this.view.onRegion = (r) => { if (this.mode === 'plan' && !this.picking) this.showRegion(r === this.region ? null : r); };
+    ses.onChange = () => this.sync();
+    document.addEventListener('keydown', this.key);
+    this.clock = window.setInterval(() => { const c = this.hud.querySelector('.clock'); if (c) c.textContent = this.timeLeft(); }, 20000);
+    new ResizeObserver(() => { this.measure(); }).observe(this.dock);
+    this.sync(true);
+  }
+  get p(): Packet { return this.ses.packet; }
+  get v() { return this.p.view!; }
+  get map() { return MAPS[this.p.settings.mapId]; }
+  private get wide() { return matchMedia('(min-width: 1000px)').matches; }
+  private ib(ic: string, label: string, run: () => void, cls = '') { return h('button', { class: 'ib ' + cls, 'aria-label': label, title: label, onclick: run }, icon(ic)); }
+  private tn(t: number) { const d = this.map.territories[t]; return this.p.theme === 'spatial' ? d.sci : d.name; }
+  private rn(r: number) { const d = this.map.regions[r]; return this.p.theme === 'spatial' ? d.sci : d.name; }
+  private who(p: number) { return p < 0 ? 'Neutre' : p === this.p.me ? 'Toi' : this.p.seats[p].name; }
+
+  destroy() { this.rp.abort++; clearInterval(this.clock); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  private leave = () => { this.destroy(); this.exit(); };
+
+  // ---------- Synchronisation avec la partie ----------
+  private sync(first = false) {
+    if (this.p.status === 'lobby' || !this.p.view) return;
+    const key = this.p.code + ':' + this.v.turn + ':' + this.p.status;
+    if (key !== this.turnKey) {
+      this.rp.abort++; this.turnKey = key; this.sel = this.edit = this.region = this.picking = null; this.phase = 'renforts';
+      const saved = store.get<{ key: string; d: Draft } | null>('draft:' + this.p.code, null);
+      this.draft = this.p.orders ? { ...structuredClone(this.p.orders), hold: [] } : saved?.key === key ? saved.d : { cards: [], deploy: [], moves: [], hold: [] };
+      if (this.draft.moves.length) this.phase = 'ordres';
+      const seen = store.get('seen:' + this.p.code, 0);
+      if (this.p.replay && this.p.replay.turn > seen) {
+        if (this.ses.local && !first) this.replay();
+        else { this.mode = 'replay'; this.waiting = true; this.renderReplay(this.p.replay.owner, this.p.replay.armies); this.view.fit(false); this.draw(); }
+        return;
+      }
+      this.mode = 'plan'; this.draw();
+      if (first) requestAnimationFrame(() => this.home(false));
+      return;
+    }
+    if (this.mode === 'plan') this.draw(); else this.drawHud();
+  }
+  private waiting = false;
+  private save() { store.set('draft:' + this.p.code, { key: this.turnKey, d: this.draft }); }
+  private mine() { return this.v.owner.flatMap((o, t) => (o === this.p.me ? [t] : [])); }
+  /** Cadre mes territoires et leurs voisins. */
+  private home(animate = true) { this.measure(); const m = this.mine(); this.view.fit(animate, m.length ? m : undefined, 0.62); }
+  private measure() {
+    const d = this.dock.getBoundingClientRect(), H = this.hud.getBoundingClientRect();
+    this.view.pad = this.wide ? { top: H.height + 10, bottom: d.height + 34, left: 10, right: 340 } : { top: H.height + 6, bottom: d.height + 14, left: 0, right: 0 };
+    this.root.style.setProperty('--dock', d.height + 'px');
+  }
+  get locked() { return this.p.seats[this.p.me]?.committed || this.p.status === 'over' || !this.v.players[this.p.me]?.alive; }
+
+  // ---------- Calculs de planification ----------
+  private budget() { return this.v.income + this.draft.cards.filter((c) => this.v.cards.find((k) => k.id === c.id)?.type === 'renfort').length * this.p.settings.reinforceValue; }
+  private left() { return this.budget() - this.draft.deploy.reduce((a, d) => a + d.n, 0); }
+  private added(t: number) { return this.draft.deploy.find((d) => d.t === t)?.n ?? 0; }
+  /** Armées attendues sur un de mes territoires après renforts, bombes et échanges prévus. */
+  private strength(t: number): number {
+    const sw = this.draft.cards.find((c) => c.target2 !== undefined && (c.target === t || c.target2 === t));
+    const src = sw ? (sw.target === t ? sw.target2! : sw.target!) : t;
+    return (this.v.armies[src] ?? 0) + this.added(src);
+  }
+  private enemy(t: number) { const a = this.v.armies[t]; if (a === null) return null; return this.draft.cards.some((c) => c.target === t && this.typeOf(c.id) === 'bombe') ? Math.floor(a / 2) : a; }
+  private typeOf(id: number) { return this.v.cards.find((k) => k.id === id)?.type; }
+  private defRate(t: number) { const o = this.v.owner[t]; return o >= 0 ? FACTIONS[this.v.players[o].faction].defense ?? this.p.settings.defense : this.p.settings.defense; }
+  private forecast(m: Move) { const d = this.enemy(m.to); return d === null ? null : { d, ...fight(m.n, d, this.p.settings.attack, this.defRate(m.to)) }; }
+  /** Armées pouvant recevoir un ordre depuis t (conquête prévue comprise pour la Horde). */
+  private movable(t: number): number {
+    if (this.v.owner[t] === this.p.me) return this.strength(t) - 1;
+    if (!FACTIONS[this.v.players[this.p.me].faction].twice) return 0;
+    const m = this.draft.moves.find((x) => x.to === t && this.v.owner[x.from] === this.p.me); if (!m) return 0;
+    const f = this.forecast(m); return f?.captured ? m.n - f.lostA - 1 : 0;
+  }
+  private avail(t: number) { return this.movable(t) - this.draft.moves.filter((m) => m.from === t).reduce((a, m) => a + m.n, 0); }
+  private todo(): number[] { return this.mine().filter((t) => this.movable(t) > 0 && !this.draft.hold.includes(t) && !this.draft.moves.some((m) => m.from === t)); }
+  /** Après un changement de renforts, aucun ordre ne doit dépasser les armées disponibles. */
+  private trim() {
+    for (const t of new Set(this.draft.moves.map((m) => m.from))) {
+      let over = -this.avail(t);
+      for (const m of this.draft.moves.filter((x) => x.from === t).reverse()) { const c = Math.min(over, m.n); if (c > 0) { m.n -= c; over -= c; } }
+    }
+    this.draft.moves = this.draft.moves.filter((m) => m.n > 0);
+    if (this.edit && !this.draft.moves.includes(this.edit)) this.edit = null;
+  }
+
+  // ---------- Interactions ----------
+  private changed() { this.save(); this.draw(); }
+  private tap(t: number | null) {
+    if (this.mode === 'replay') return;
+    if (this.tab && !this.wide) { this.tab = null; }
+    this.region = null;
+    if (this.picking) return this.pick(t);
+    if (this.locked || t === null) { this.sel = t; this.edit = null; return this.draw(); }
+    const mine = this.v.owner[t] === this.p.me;
+    if (this.phase === 'renforts') {
+      if (mine) { if (this.left() > 0) this.setDeploy(t, this.added(t) + 1); this.sel = t; } else this.sel = t;
+      return this.changed();
+    }
+    // Ordres : source → cible
+    if (this.sel !== null && this.sel !== t && this.movable(this.sel) > 0 && this.map.territories[this.sel].adj.includes(t)) {
+      const old = this.draft.moves.find((m) => m.from === this.sel && m.to === t);
+      if (old) { this.edit = old; return this.draw(); }
+      const n = this.avail(this.sel);
+      if (n > 0) return this.order({ from: this.sel, to: t, n });
+      const big = this.draft.moves.filter((m) => m.from === this.sel).sort((a, b) => b.n - a.n)[0];
+      if (big && big.n > 1) { const half = big.n >> 1; big.n -= half; toast('Armées partagées entre les deux ordres'); return this.order({ from: this.sel, to: t, n: half }); }
+    }
+    this.edit = null; this.sel = t;
+    if (this.movable(t) > 0) { const m = this.draft.moves.filter((x) => x.from === t); if (m.length === 1) this.edit = m[0]; }
+    this.draw();
+  }
+  private order(m: Move) { this.draft.moves.push(m); this.draft.hold = this.draft.hold.filter((t) => t !== m.from); this.edit = m; this.changed(); }
+  private setDeploy(t: number, n: number) {
+    const cur = this.added(t); n = Math.max(0, Math.min(n, cur + this.left()));
+    this.draft.deploy = this.draft.deploy.filter((d) => d.t !== t); if (n) this.draft.deploy.push({ t, n });
+    this.trim();
+  }
+  private next = () => {
+    const l = this.todo(); if (!l.length) return;
+    if (this.phase !== 'ordres') this.phase = 'ordres';
+    // La plus proche de la sélection actuelle, pour ne pas faire sauter la carte dans tous les sens.
+    const T = this.map.territories, o = this.sel !== null ? T[this.sel] : T[l[0]], rest = l.filter((t) => t !== this.sel);
+    const t = rest.sort((a, b) => Math.hypot(T[a].x - o.x, T[a].y - o.y) - Math.hypot(T[b].x - o.x, T[b].y - o.y))[0] ?? l[0];
+    this.sel = t; this.edit = null; this.region = null; this.tab = null; this.draw(); this.measure(); this.view.center(t);
+  };
+  private holdHere = () => { if (this.sel === null) return; this.draft.hold.push(this.sel); this.save(); if (this.todo().length) this.next(); else { this.sel = null; this.draw(); } };
+  private showRegion(r: number | null) { this.region = r; this.sel = null; this.edit = null; if (r !== null) { if (!this.wide) this.tab = null; this.draw(); this.measure(); this.view.fit(true, this.map.regions[r].members); } else this.draw(); }
+  private startCard(c: Card) {
+    if (!CARDS[c.type].pick.length) { this.draft.cards.push({ id: c.id }); toast(CARDS[c.type].name + ' jouée'); if (c.type === 'renfort') { this.phase = 'renforts'; } this.tab = null; return this.changed(); }
+    this.picking = { card: c, got: [] }; this.tab = null; this.sel = this.edit = null; this.draw(); this.view.fit();
+  }
+  private cancelCard(id: number) { this.draft.cards = this.draft.cards.filter((c) => c.id !== id); while (this.left() < 0) { const d = this.draft.deploy.at(-1)!; this.setDeploy(d.t, d.n + Math.max(this.left(), -d.n)); } this.trim(); this.changed(); }
+  private pickable(): Set<number> {
+    const { card, got } = this.picking!, own = new Set(this.mine());
+    if (card.type === 'bombe') return new Set([...own].flatMap((t) => this.map.territories[t].adj).filter((t) => !own.has(t)));
+    got.forEach((t) => own.delete(t)); return own;
+  }
+  private pick(t: number | null) {
+    const k = this.picking!; if (t === null || !this.pickable().has(t)) return toast('Ce territoire ne peut pas être choisi');
+    k.got.push(t);
+    if (k.got.length === CARDS[k.card.type].pick.length) { this.draft.cards.push({ id: k.card.id, target: k.got[0], ...(k.got[1] !== undefined ? { target2: k.got[1] } : {}) }); this.picking = null; this.trim(); toast(CARDS[k.card.type].name + ' prévue'); return this.changed(); }
+    this.draw();
+  }
+  private key = (e: KeyboardEvent) => {
+    if (document.querySelector('.veil') || (e.target as HTMLElement).matches?.('input[type=text],input[type=password],select')) return;
+    if (this.mode === 'replay') { if (e.key === ' ') { e.preventDefault(); this.toggle(); } if (e.key === 'Escape') this.skip(); return; }
+    const k = e.key.toLowerCase();
+    if (k === 'escape') { this.picking = null; this.sel = this.edit = this.region = null; this.tab = null; this.draw(); }
+    else if (this.locked) return;
+    else if (k === 'n' || (k === ' ' && !(e.target as HTMLElement).closest('button'))) { e.preventDefault(); this.next(); }
+    else if (k === 'r' && this.phase === 'ordres' && this.sel !== null) this.holdHere();
+    else if (k === 'delete' && this.edit) this.dropMove(this.edit);
+  };
+  private dropMove(m: Move) { this.draft.moves = this.draft.moves.filter((x) => x !== m); if (this.edit === m) this.edit = null; this.trimChains(); this.changed(); }
+  /** Un second ordre de la Horde disparaît avec la conquête dont il dépend. */
+  private trimChains() { this.draft.moves = this.draft.moves.filter((m) => this.movable(m.from) > 0); this.trim(); }
+
+  private confirm = () => {
+    const l = this.left(), t = this.todo();
+    const go = async () => {
+      if (this.busy) return; this.busy = true; this.draw();
+      try { this.sel = this.edit = null; await this.ses.commit({ cards: this.draft.cards, deploy: this.draft.deploy, moves: this.draft.moves }); }
+      catch (e) { toast((e as Error).message); }
+      this.busy = false; if (this.mode === 'plan') this.draw();
+    };
+    if (!l && !t.length) return go();
+    modal('Valider quand même ?', h('ul', { class: 'plain' }, l > 0 && h('li', {}, `${plural(l, 'armée')} de renfort à placer : non placées, elles sont perdues.`), t.length > 0 && h('li', {}, `${plural(t.length, 'unité')} sans ordre : ${t.slice(0, 4).map((x) => this.tn(x)).join(', ')}${t.length > 4 ? '…' : ''}.`)),
+      [{ label: 'Valider le tour', run: go }, { label: l > 0 ? 'Placer les armées' : 'Voir les unités', primary: true, run: () => { if (l > 0) { this.phase = 'renforts'; this.draw(); } else this.next(); } }]);
+  };
+
+  // ---------- Rendu ----------
+  private timeLeft() {
+    const d = this.p.deadline; if (d === null) return this.ses.local ? 'Solo' : 'Sans limite';
+    const m = Math.max(0, Math.round((d - Date.now()) / 60000)); if (!m) return 'Échéance atteinte';
+    return m >= 2880 ? `${Math.floor(m / 1440)} j ${Math.floor((m % 1440) / 60)} h` : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+  }
+  private draw() { this.drawHud(); this.drawMap(); this.drawDock(); this.drawSide(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); }
+
+  private hillOwners: number[] | null = null;
+  private drawHud() {
+    const v = this.v, over = this.p.status === 'over', owner = this.hillOwners ?? (this.mode === 'replay' ? this.view.scene?.owner ?? v.owner : v.owner);
+    const hills = this.p.settings.mode === 'collines' ? h('div', { class: 'hills', title: 'Tenir les trois collines en fin de tour donne la victoire' }, this.map.hills.map((t) => {
+      const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t, 1.1); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.draw(); } } }, icon('hill', 17));
+    })) : null;
+    this.hud.replaceChildren(
+      h('div', { class: 'hud-top' }, this.ib('back', 'Quitter vers l’accueil', this.leave),
+        h('div', { class: 'turn' }, h('strong', {}, this.mode === 'replay' ? 'Résolution' : over ? 'Partie terminée' : `Tour ${v.turn}`), h('span', { class: 'clock' }, this.mode === 'replay' ? `Tour ${this.p.replay!.turn}` : over ? '' : this.timeLeft())), hills, this.ib('menu', 'Menu de la partie', this.menu)),
+      h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
+        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.players[i].alive ? (s.committed && !over && !this.ses.local ? icon('check', 14) : null) : icon('close', 13)))));
+  }
+  private menu = () => {
+    const p = this.p, list = [
+      p.replay && this.mode === 'plan' && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.replay(); } }, icon('play'), `Revoir le tour ${p.replay.turn}`),
+      h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); rules(p); } }, icon('log'), 'Règles'),
+      !this.ses.local && h('button', { class: 'btn', onclick: () => shareGame(p.code) }, icon('share'), 'Copier le lien de la partie'),
+      p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn danger', onclick: () => { document.querySelector('.veil')?.remove(); modal('Abandonner la partie ?', this.ses.local ? 'Cette partie solo sera effacée.' : 'Une IA jouera à ta place jusqu’à la fin. Tu ne pourras pas revenir.', [{ label: 'Abandonner', run: async () => { try { await this.ses.resign(); this.leave(); } catch (e) { toast((e as Error).message); } } }, { label: 'Continuer à jouer', primary: true }]); } }, icon('close'), 'Abandonner')];
+    modal('Partie ' + (this.ses.local ? 'solo' : p.code), h('div', { class: 'stack' }, list));
+  };
+
+  private drawMap() {
+    if (this.mode === 'replay') return;
+    const v = this.v, d = this.draft, plan = !this.locked || this.p.seats[this.p.me]?.committed;
+    const armies = v.armies.slice(), added = new Map<number, number>();
+    if (plan) { for (const t of this.mine()) armies[t] = this.strength(t); for (const x of d.deploy) added.set(x.t, x.n); }
+    const arrows: Arrow[] = d.moves.map((m) => ({ ...m, kind: m === this.edit ? 'actif' : v.owner[m.to] === this.p.me ? 'transfert' : 'ordre' }));
+    let targets: Set<number> | undefined;
+    if (this.picking) targets = this.pickable();
+    else if (!this.locked && this.phase === 'ordres' && this.sel !== null && this.movable(this.sel) > 0) targets = new Set(this.map.territories[this.sel].adj);
+    this.view.render({ owner: v.owner, armies, me: this.p.me, added, todo: !this.locked && this.phase === 'ordres' ? new Set(this.todo()) : undefined, selected: this.sel, targets, arrows, region: this.region });
+  }
+
+  private slider(val: number, max: number, set: (n: number) => void, min = 1) {
+    const out = h('output', {}, val), put = (n: number) => { n = Math.max(min, Math.min(max, n)); set(n); };
+    const r = h('input', { type: 'range', min, max: Math.max(max, min), value: val, 'aria-label': 'Nombre d’armées', oninput: () => { out.textContent = r.value; this.live?.(+r.value); }, onchange: () => put(+r.value) }) as HTMLInputElement;
+    return h('div', { class: 'slider' }, h('button', { class: 'ib', 'aria-label': 'Moins', disabled: val <= min, onclick: () => put(val - 1) }, '−'), r, h('button', { class: 'ib', 'aria-label': 'Plus', disabled: val >= max, onclick: () => put(val + 1) }, '+'), out);
+  }
+  private live: ((n: number) => void) | null = null;
+  private foreText(m: Move): [string, string] {
+    const f = this.forecast(m), o = this.v.owner[m.to];
+    if (o === this.p.me) return ['ok', `Transfert de ${plural(m.n, 'armée')}`];
+    if (!f) return ['mid', 'Effectif ennemi inconnu : issue incertaine'];
+    const tail = o >= 0 ? ' s’il ne bouge pas' : '';
+    return f.captured ? ['ok', `Prise avec ${plural(m.n - f.lostA, 'survivant')}${tail}`] : ['ko', `Échec${tail} : ${plural(f.d - f.lostD, 'défenseur restant', 'défenseurs restants')}, ${plural(f.lostA, 'perte')}`];
+  }
+
+  private drawDock() {
+    const v = this.v, L = this.locked, kids: any[] = [], sel = this.sel; this.live = null;
+    const tabs = !this.wide && h('div', { class: 'tabs' }, this.tabBtn('zones', 'Zones'), this.tabBtn('cartes', 'Cartes', v.cards.length - this.draft.cards.length), this.tabBtn('ordres', 'Ordres', this.draft.moves.length), this.tabBtn('journal', 'Journal'));
+    if (this.mode === 'replay') return this.drawReplayDock();
+    if (this.picking) {
+      const c = CARDS[this.picking.card.type];
+      kids.push(h('div', { class: 'line' }, h('b', { class: 'cardic' }, icon(this.picking.card.type)), h('div', { class: 'grow' }, h('strong', {}, c.name), h('p', {}, c.pick[this.picking.got.length])), h('button', { class: 'btn', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler')));
+    } else if (this.tab && !this.wide) {
+      kids.push(h('div', { class: 'sheet' }, h('div', { class: 'line' }, h('h2', { class: 'grow' }, { ordres: 'Ordres, dans l’ordre d’exécution', zones: 'Zones et bonus', cartes: 'Cartes', journal: 'Journal du dernier tour' }[this.tab]), this.ib('close', 'Fermer', () => { this.tab = null; this.draw(); })), this.panel(this.tab)));
+    } else if (this.p.status === 'over') {
+      const w = v.winner!; kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, w === this.p.me ? 'Victoire !' : `${this.who(w)} l’emporte`), h('p', {}, v.winBy === 'collines' ? 'Les trois collines étaient tenues en fin de tour.' : 'Il ne reste plus personne en face.')), h('button', { class: 'btn primary', onclick: this.leave }, 'Accueil')));
+    } else if (L) {
+      const wait = this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).map((s) => s.name), alive = v.players[this.p.me].alive;
+      kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…')), alive && h('button', { class: 'btn', disabled: this.busy, onclick: async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } } }, 'Modifier')));
+    } else {
+      if (this.region !== null) kids.push(this.regionLine(this.region));
+      else if (this.phase === 'renforts') kids.push(...this.deployDock(sel)); else kids.push(...this.orderDock(sel));
+      const todo = this.todo().length, left = this.left();
+      kids.push(h('div', { class: 'actions' },
+        this.phase === 'renforts'
+          ? [h('button', { class: left ? 'btn' : 'btn primary', onclick: () => { this.phase = 'ordres'; this.sel = this.edit = null; this.draw(); } }, 'Donner les ordres', icon('next', 17))]
+          : [h('button', { class: 'btn', onclick: () => { this.phase = 'renforts'; this.sel = this.edit = null; this.draw(); }, 'aria-label': 'Revenir aux renforts' }, icon('renfort', 18), left ? h('b', {}, left) : null, h('span', { class: 'opt' }, 'Renforts')),
+            todo ? h('button', { class: 'btn primary grow next', title: 'Raccourci : N', onclick: this.next }, icon('next', 18), 'Unité sans ordre', h('em', {}, todo)) : null,
+            h('button', { class: todo ? 'btn' : 'btn primary grow', disabled: this.busy, onclick: this.confirm }, icon('check', 18), todo ? 'Valider' : 'Valider le tour')]));
+    }
+    this.dock.replaceChildren(...kids.filter(Boolean), ...(tabs && this.mode === 'plan' && !this.picking ? [tabs] : []));
+  }
+  private info(t: number) {
+    const o = this.v.owner[t], a = this.v.armies[t], r = this.map.territories[t].region;
+    return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')} · ${this.rn(r)} +${this.map.regions[r].value}`)));
+  }
+  private deployDock(sel: number | null) {
+    const left = this.left(), out: any[] = [];
+    if (sel !== null && this.v.owner[sel] === this.p.me) {
+      const n = this.added(sel);
+      out.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, left ? `${plural(left, 'armée')} encore à placer` : 'Toutes les armées sont placées')), left > 0 && h('button', { class: 'btn', onclick: () => { this.setDeploy(sel, n + left); this.changed(); } }, 'Tout ici')),
+        this.slider(n, n + left, (x) => { this.setDeploy(sel, x); this.changed(); }, 0));
+    } else {
+      out.push(h('div', { class: 'line' }, h('b', { class: 'count' }, left), h('div', { class: 'grow' }, h('strong', {}, left > 1 ? 'armées à placer' : 'armée à placer'), h('p', {}, left ? 'Touche un de tes territoires pour en ajouter une.' : 'Tout est placé. Passe aux ordres.'))));
+      if (sel !== null) out.push(this.info(sel));
+    }
+    return out;
+  }
+  private orderDock(sel: number | null) {
+    if (this.edit) {
+      const m = this.edit, max = m.n + this.avail(m.from), f0 = this.foreText(m), fore = h('p', { class: 'fore ' + f0[0] }, f0[1]);
+      this.live = (n) => { const f = this.foreText({ ...m, n }); fore.className = 'fore ' + f[0]; fore.textContent = f[1]; };
+      const set = (n: number) => { m.n = n; this.trimChains(); this.changed(); };
+      const d = this.enemy(m.to); let min = 0;
+      if (d !== null && this.v.owner[m.to] !== this.p.me) { min = 1; while (min <= max && !fight(min, d, this.p.settings.attack, this.defRate(m.to)).captured) min++; }
+      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, `${this.tn(m.from)} vers ${this.tn(m.to)}`), fore), min > 0 && min < max && m.n !== min && h('button', { class: 'btn small', onclick: () => set(min) }, `Juste assez (${min})`), m.n < max && !(min > 0 && min < max && m.n !== min) && h('button', { class: 'btn small', onclick: () => set(max) }, 'Tout'), this.ib('trash', 'Retirer cet ordre', () => this.dropMove(m))), this.slider(m.n, max, set)];
+    }
+    if (sel === null) { const n = this.todo().length; return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, n ? `${plural(n, 'unité')} sans ordre` : 'Toutes tes unités ont un ordre'), h('p', {}, n ? 'Touche une unité, puis un territoire voisin.' : 'Tu peux valider le tour.')))]; }
+    if (this.movable(sel) > 0) {
+      const held = this.draft.hold.includes(sel), a = this.avail(sel);
+      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche un voisin pour changer.' : `${plural(a, 'armée')} disponible${a > 1 ? 's' : ''}. Touche un territoire voisin.`)), !held && !this.draft.moves.some((m) => m.from === sel) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
+    }
+    return [this.info(sel)];
+  }
+  private regionLine(r: number) {
+    const R = this.map.regions[r], o = R.members.map((t) => this.v.owner[t]), mine = o.filter((x) => x === this.p.me).length;
+    return h('div', { class: 'line' }, h('b', { class: 'count' }, '+' + R.value), h('div', { class: 'grow' }, h('strong', {}, this.rn(r)), h('p', {}, mine === R.members.length ? `Zone complète : +${R.value} armées par tour.` : `${mine} territoire${mine > 1 ? 's' : ''} sur ${R.members.length}. Il manque ${R.members.filter((t) => this.v.owner[t] !== this.p.me).map((t) => this.tn(t)).join(', ')}.`)), this.ib('close', 'Fermer', () => this.showRegion(null)));
+  }
+  private tabBtn(t: Tab, label: string, n = 0) { return h('button', { class: this.tab === t ? 'tab on' : 'tab', 'aria-pressed': String(this.tab === t), onclick: () => { this.tab = this.tab === t ? null : t; this.region = null; this.draw(); } }, icon({ ordres: 'list', zones: 'zones', cartes: 'cards', journal: 'log' }[t]), h('span', {}, label), n > 0 && h('em', {}, n)); }
+  private drawSide() {
+    if (!this.wide) return this.side.replaceChildren();
+    const y = this.side.scrollTop;
+    this.side.replaceChildren(h('h2', {}, 'Cartes'), this.panel('cartes'), h('h2', {}, 'Zones et bonus'), this.panel('zones'), h('h2', {}, 'Ordres'), this.panel('ordres'), h('h2', {}, 'Dernier tour'), this.panel('journal'));
+    this.side.scrollTop = y;
+  }
+  private panel(t: Tab): HTMLElement {
+    const v = this.v, me = this.p.me;
+    if (t === 'zones') {
+      const rows = this.map.regions.map((R, r) => { const o = R.members.map((m) => v.owner[m]), n = o.filter((x) => x === me).length, full = o[0] >= 0 && o.every((x) => x === o[0]) ? o[0] : -1; return { R, r, o, n, full }; }).sort((a, b) => b.n / b.R.members.length - a.n / a.R.members.length || b.R.value - a.R.value);
+      return h('div', {}, h('p', { class: 'note' }, `Tenir tous les territoires d’une zone donne son bonus à chaque tour. Tu reçois ${plural(v.income, 'armée')} par tour.`),
+        h('div', { class: 'zlist' }, rows.map((z) => h('button', { class: 'zrow' + (z.full === me ? ' full' : ''), onclick: () => this.showRegion(z.r) }, h('b', {}, '+' + z.R.value), h('span', { class: 'grow' }, this.rn(z.r)), h('span', { class: 'pips' }, z.o.map((x) => h('i', { class: x === UNKNOWN ? 'fogged' : x < 0 ? 'neutral' : 'p' + x })))))));
+    }
+    if (t === 'cartes') {
+      const need = this.p.settings.piecesPerCard;
+      return h('div', { class: 'cards' }, v.cards.map((c) => {
+        const used = this.draft.cards.find((x) => x.id === c.id);
+        return h('div', { class: 'card' + (used ? ' used' : '') }, h('b', { class: 'cardic' }, icon(c.type)), h('div', { class: 'grow' }, h('strong', {}, CARDS[c.type].name), h('p', {}, used?.target !== undefined ? 'Cible : ' + [used.target, used.target2].filter((x) => x !== undefined).map((x) => this.tn(x!)).join(' et ') : CARDS[c.type].desc)),
+          !this.locked && h('button', { class: 'btn small', onclick: () => (used ? this.cancelCard(c.id) : this.startCard(c)) }, used ? 'Annuler' : 'Jouer'));
+      }), h('div', { class: 'pieces' }, h('span', { class: 'pips' }, Array.from({ length: need }, (_, i) => h('i', { class: i < v.pieces ? 'got' : 'neutral' }))), h('p', {}, `${v.pieces} fragment${v.pieces > 1 ? 's' : ''} sur ${need}. Prends au moins un territoire par tour pour en gagner un.`)));
+    }
+    if (t === 'ordres') {
+      if (!this.draft.moves.length) return h('p', { class: 'note' }, 'Aucun déplacement pour l’instant.');
+      const mv = (i: number, d: number) => { const a = this.draft.moves; [a[i], a[i + d]] = [a[i + d], a[i]]; this.changed(); };
+      return h('ol', { class: 'olist' }, this.draft.moves.map((m, i) => h('li', { class: m === this.edit ? 'on' : '' }, h('button', { class: 'grow link', onclick: () => { this.phase = 'ordres'; this.sel = m.from; this.edit = m; this.tab = null; this.draw(); if (!this.view.inView(m.to)) this.view.center(m.to); } }, h('b', {}, m.n), `${this.tn(m.from)} vers ${this.tn(m.to)}`),
+        !this.locked && [h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tôt', disabled: i === 0, onclick: () => mv(i, -1) }, icon('up', 16)), h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tard', disabled: i === this.draft.moves.length - 1, onclick: () => mv(i, 1) }, icon('down', 16)), h('button', { class: 'ib sm', 'aria-label': 'Retirer', onclick: () => this.dropMove(m) }, icon('trash', 16))])));
+    }
+    const ev = this.p.replay?.events.filter((e) => e.k !== 'vue' && e.k !== 'deploy') ?? [];
+    return ev.length ? h('ol', { class: 'jlist' }, ev.map((e) => h('li', {}, h('i', { class: 'dot ' + ('p' in e && e.p >= 0 ? 'p' + e.p : 'neutral') }), this.say(e)))) : h('p', { class: 'note' }, 'Rien à raconter pour l’instant.');
+  }
+
+  // ---------- Résolution ----------
+  private say(e: SeenEvent): string {
+    const me = 'p' in e && e.p === this.p.me, W = me && ['move', 'coffre'].includes(e.k) && !(e.k === 'move' && e.result === 'transfert') ? 'Tu' : 'p' in e ? this.who(e.p) : '', q = (n: number | null) => (n === null ? '?' : n);
+    switch (e.k) {
+      case 'deploy': return `${W} : +${q(e.n)} à ${this.tn(e.t)}`;
+      case 'card': return `${W} : ${CARDS[e.type].name}${e.t !== undefined ? ' sur ' + this.tn(e.t) : ''}${e.t2 !== undefined ? (e.t !== undefined ? ' et ' : ' sur ') + this.tn(e.t2) : ''}${e.n ? ` (${plural(e.n, 'armée détruite', 'armées détruites')})` : ''}`;
+      case 'move': return e.result === 'transfert' ? `${W} : ${q(e.n)} vers ${this.tn(e.to)}` : e.result === 'conquete' ? `${W} ${me ? 'prends' : 'prend'} ${this.tn(e.to)} avec ${q(e.n)} (pertes : ${q(e.lostA)})` : `${W} ${me ? 'échoues' : 'échoue'} devant ${this.tn(e.to)} (pertes : ${q(e.lostA)}, en face : ${q(e.lostD)})`;
+      case 'annule': return `Ordre annulé, ${this.tn(e.from)} vers ${this.tn(e.to)} : ${e.why === 'perdu' ? 'territoire perdu' : 'plus d’armée disponible'}`;
+      case 'elimine': return me ? 'Tu es éliminé' : `${W} est éliminé`;
+      case 'coffre': return `${W} ${me ? 'ouvres' : 'ouvre'} le coffre de ${this.tn(e.hill)}${e.type ? ' : ' + CARDS[e.type].name : ''}`;
+      case 'fragment': return e.complete ? 'Carte Renfort complétée' : 'Fragment de carte gagné';
+      case 'victoire': return me ? 'Tu gagnes la partie' : `${W} gagne la partie`;
+      case 'vue': return e.patch.map(([t, o]) => (o >= 0 ? `${this.tn(t)} passe à ${this.who(o)}` : '')).filter(Boolean).join(', ');
+    }
+  }
+  private renderReplay(owner: number[], armies: (number | null)[]) { this.view.render({ owner, armies, me: this.p.me }); this.hillOwners = null; }
+  private toggle() { this.rp.playing = !this.rp.playing; this.drawReplayDock(); }
+  private skip() { this.rp.skip = true; this.rp.playing = true; }
+  private drawReplayDock() {
+    if (this.waiting) return this.dock.replaceChildren(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, `Le tour ${this.p.replay!.turn} est joué`), h('p', {}, 'Tous les ordres sont connus.'))), h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { this.waiting = false; this.finish(); } }, 'Passer'), h('button', { class: 'btn primary grow', onclick: () => this.replay() }, icon('play', 18), 'Voir la résolution')));
+    this.dock.replaceChildren(h('div', { class: 'actions replay' }, h('button', { class: 'btn primary', 'aria-label': this.rp.playing ? 'Pause' : 'Lecture', onclick: () => this.toggle() }, icon(this.rp.playing ? 'pause' : 'play', 18)), h('button', { class: 'btn', 'aria-label': 'Action suivante', onclick: () => { this.rp.playing = false; this.rp.step = true; this.drawReplayDock(); } }, icon('step', 18)),
+      h('div', { class: 'seg grow' }, [1, 2, 4].map((s) => h('button', { class: this.rp.speed === s ? 'on' : '', 'aria-pressed': String(this.rp.speed === s), onclick: () => { this.rp.speed = s; store.set('speed', s); this.drawReplayDock(); } }, '×' + s))), h('button', { class: 'btn', onclick: () => this.skip() }, 'Passer')));
+  }
+  private async replay() {
+    const R = this.p.replay; if (!R) return;
+    const id = ++this.rp.abort; this.mode = 'replay'; this.waiting = false; this.rp = { ...this.rp, playing: true, skip: false, step: false, abort: id };
+    this.sel = this.edit = this.region = null; this.tab = null;
+    const owner = R.owner.slice(), armies = R.armies.slice();
+    this.renderReplay(owner, armies); this.draw(); this.renderReplay(owner, armies);
+    const focus = new Set<number>(); // cadre toute l'action
+    for (const e of R.events) if (e.k === 'move') { focus.add(e.to); if (e.from !== null) focus.add(e.from); } else if (e.k === 'deploy') focus.add(e.t); else if (e.k === 'card' && e.t !== undefined) focus.add(e.t);
+    this.view.fit(true, this.wide ? undefined : [...focus]);
+    const dead = () => this.rp.abort !== id, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const pause = async (ms: number) => { let t = ms / this.rp.speed; while (t > 0 && !this.rp.skip && !dead()) { await sleep(Math.min(40, t)); t -= 40; } while (!this.rp.playing && !this.rp.step && !this.rp.skip && !dead()) await sleep(40); this.rp.step = false; };
+    const caption = (t: string, p: number) => { this.cap.className = 'caption on ' + (p >= 0 ? 'p' + p : 'neutral'); this.cap.textContent = t; };
+    const patch = (e: SeenEvent) => { for (const [t, o, a] of e.patch) { owner[t] = o; armies[t] = a; } };
+    await pause(500);
+    const ev = R.events; const chests: SeenEvent[] = [];
+    for (let i = 0; i < ev.length && !this.rp.skip && !dead(); i++) {
+      const e = ev[i], ms = 620 / this.rp.speed;
+      if (e.k === 'deploy') { // tous les renforts ensemble
+        caption('Renforts', -1);
+        for (; i < ev.length && (ev[i].k === 'deploy' || ev[i].k === 'vue'); i++) { const d = ev[i]; patch(d); if (d.k === 'deploy') this.view.float(d.t, '+' + (d.n ?? '?'), 'p' + d.p, 1300 / this.rp.speed); }
+        i--; this.renderReplay(owner, armies); await pause(1100); continue;
+      }
+      if (e.k === 'vue') { patch(e); this.renderReplay(owner, armies); const t = this.say(e); if (t) { caption(t, -1); e.patch.forEach(([x, o]) => o >= 0 && this.view.pulse(x, 'p' + o, 700)); this.drawHud(); await pause(650); } continue; }
+      if (e.k === 'coffre' && e.p === this.p.me) chests.push(e);
+      caption(this.say(e), 'p' in e ? e.p : -1);
+      if (e.k === 'move') {
+        if (!this.view.inView(e.to)) { this.view.center(e.to, this.view.k); await pause(350); }
+        await this.view.shoot(e.from, e.to, e.p, e.n, ms);
+        if (dead()) return;
+        if (e.result !== 'transfert') { if (e.lostA) this.view.float(e.to, '−' + e.lostA, 'p' + e.p, 1000 / this.rp.speed, -16); if (e.lostD) this.view.float(e.to, '−' + e.lostD, e.def >= 0 ? 'p' + e.def : 'neutral', 1000 / this.rp.speed, 16); }
+        this.view.pulse(e.to, e.result === 'echec' ? 'fail' : 'p' + e.p, 700 / this.rp.speed);
+      } else if (e.k === 'card' && e.t !== undefined) { this.view.pulse(e.t, e.type === 'bombe' ? 'fail' : 'p' + e.p, 900 / this.rp.speed); if (e.n) this.view.float(e.t, '−' + e.n, 'neutral', 1000 / this.rp.speed); }
+      patch(e); this.renderReplay(owner, armies); this.drawHud();
+      await pause(e.k === 'move' ? 380 : e.k === 'annule' || e.k === 'fragment' ? 550 : 1000);
+    }
+    if (dead()) return;
+    this.finish(ev.filter((e) => e.k === 'coffre' && e.p === this.p.me && e.type));
+  }
+  private finish(chests = this.p.replay!.events.filter((e) => e.k === 'coffre' && e.p === this.p.me && e.type)) {
+    const again = store.get('seen:' + this.p.code, 0) >= this.p.replay!.turn;
+    store.set('seen:' + this.p.code, this.p.replay!.turn); this.rp.abort++;
+    this.cap.className = 'caption'; this.mode = 'plan'; this.draw();
+    if (this.p.status === 'over') { this.view.fit(); modal(this.v.winner === this.p.me ? 'Victoire !' : `${this.who(this.v.winner!)} l’emporte`, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : 'Il ne reste plus personne en face.', [{ label: 'Regarder la carte', primary: true }]); return; }
+    this.home(); if (!again) this.openChests(chests);
+  }
+  private openChests(list: SeenEvent[]) {
+    const e = list[0]; if (!e || e.k !== 'coffre' || !e.type) return;
+    const c = CARDS[e.type], loot = h('div', { class: 'loot', hidden: true }, h('b', { class: 'cardic' }, icon(e.type, 34)), h('strong', {}, c.name), h('p', {}, c.desc));
+    const chest = h('button', { class: 'chest', 'aria-label': 'Ouvrir le coffre', onclick: () => { chest.classList.add('open'); chest.setAttribute('disabled', ''); setTimeout(() => { loot.hidden = false; chest.hidden = true; btn.hidden = false; btn.focus(); }, 420); } }, icon('chest', 74), h('span', {}, 'Touche pour ouvrir'));
+    const btn = h('button', { class: 'btn primary', hidden: true, onclick: () => { box.remove(); if (list.length > 1) this.openChests(list.slice(1)); } }, list.length > 1 ? 'Coffre suivant' : 'Garder la carte');
+    const box = h('div', { class: 'veil' }, h('div', { class: 'modal center', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Coffre' }, h('h2', {}, `Coffre : ${this.tn(e.hill)}`), chest, loot, btn));
+    document.body.append(box); chest.focus();
+  }
+}
+
+export async function shareGame(code: string) {
+  const url = `${location.origin}/g/${code}`;
+  try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'ESUR', text: 'Rejoins ma partie ESUR', url }); else { await navigator.clipboard.writeText(url); toast('Lien copié'); } }
+  catch (e) { if ((e as Error).name !== 'AbortError') modal('Lien de la partie', h('p', { class: 'selectable' }, url)); }
+}
+export function rules(p?: Packet) {
+  const s = p?.settings, a = String(s?.attack ?? 0.6).replace('.', ','), d = String(s?.defense ?? 0.7).replace('.', ',');
+  modal('Règles', h('div', { class: 'rules' },
+    h('p', {}, h('b', {}, 'Le tour. '), 'Tout le monde planifie en secret, puis tous les ordres se jouent ensemble : renforts, cartes, puis déplacements, un ordre par joueur à tour de rôle. L’ordre de ta liste compte.'),
+    h('p', {}, h('b', {}, 'Le combat. '), `Sans hasard : chaque attaquant tue ${a} défenseur, chaque défenseur tue ${d} attaquant, arrondi au plus proche. Une armée reste toujours en garde, et une armée ne se déplace qu’une fois par tour.`),
+    h('p', {}, h('b', {}, 'Les zones. '), `Tu reçois ${s?.baseIncome ?? 5} armées par tour, plus le bonus de chaque zone que tu tiens en entier. C’est la clé de la partie.`),
+    h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
+    s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), 'Tout le monde voit toujours qui les possède. En tenir une à la fin du tour donne un coffre. Tenir les trois à la fin d’un tour donne la victoire.'),
+    s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), Object.entries(FACTIONS).filter(([k]) => k !== 'aucun').map(([, f]) => `${f.name} : ${f.desc}`).join(' '))));
+}

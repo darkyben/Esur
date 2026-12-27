@@ -9,7 +9,7 @@ export const CARD_TYPES: CardType[] = ['renfort', 'echange', 'bombe', 'eclaireur
 /** Règles par défaut de war.app : 0,6 / 0,7, sans hasard, arrondi au plus proche, une armée reste en garde. */
 export const DEFAULTS: Settings = {
   mode: 'collines', fog: 'normal', mapId: 'bretagne',
-  attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5,
+  attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5, order: 'aleatoire',
   piecesPerCard: 4, reinforceValue: 5,
   chest: { renfort: 1, echange: 1, bombe: 1, eclaireur: 1, rempart: 1 },
   factions: false,
@@ -136,8 +136,9 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   const s: GameState = structuredCloneFast(prev), map = mapOf(s), P = s.players.length, cfg = s.settings;
   const seen: SeenEvent[][] = s.players.map(() => []), all: GameEvent[] = [];
   const orders = ordersIn.map((o, p) => (o && s.players[p].alive ? o : { cards: [], deploy: [], moves: [] }));
-  const order = s.cycle.filter((p) => s.players[p].alive);
-  if (s.turn % 2 === 0) order.reverse();
+  const random = cfg.order === 'aleatoire';
+  const order = (random ? shuffle(s.players.map((_, p) => p), s) : s.cycle).filter((p) => s.players[p].alive);
+  if (!random && s.turn % 2 === 0) order.reverse();
   const captured = new Set<number>();
   const rampart = new Set<number>();
   // Réserves par territoire : [n'ont pas bougé, ont conquis une fois (Horde), ne bougent plus]
@@ -165,7 +166,8 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
         else if (ev.k === 'coffre') ev = { ...ev, type: null };
         else if (ev.k === 'card' && ev.type === 'echange') ev = { ...ev, t: see(ev.t!) ? ev.t : undefined, t2: see(ev.t2!) ? ev.t2 : undefined };
       } else if (show && ev.k === 'move' && ev.def >= 0 && masked(s, ev.def, p)) ev = { ...ev, lostD: null };
-      if (show || patch.length) seen[p].push({ ...ev, patch } as SeenEvent);
+      if (show) seen[p].push({ ...ev, patch } as SeenEvent);
+      else if (patch.length) seen[p].push({ k: 'vue', p: -1, patch });
       proj[p] = np;
     }
     vis = vis2;

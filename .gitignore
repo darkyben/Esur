@@ -4,3 +4,4 @@ dist/
 data/
 *.tsbuildinfo
 .dev.vars
+dist-demo/

@@ -127,6 +127,23 @@ const gc = { type: 'GeometryCollection', geometries: objs };
 const reg = (o) => seeds[objs.indexOf(o)].region;
 out.borders.region = pathOf(mesh(topo, gc, (a, b) => a !== b && reg(a) !== reg(b)).coordinates, false);
 out.borders.inner = pathOf(mesh(topo, gc, (a, b) => a !== b && reg(a) === reg(b)).coordinates, false);
+// Contour de chaque zone, et point le plus dégagé pour y poser son badge de bonus.
+out.regions = {};
+for (const rid of [...new Set(seeds.map((s) => s.region))]) {
+  const ps = feature(topo, { type: 'MultiPolygon', arcs: mergeArcs(topo, geoms.filter((_, i) => seeds[owner[i]].region === rid)).arcs }).geometry.coordinates.map((p) => [p[0]]);
+  ps.sort((a, b) => Math.abs(ringArea(b[0])) - Math.abs(ringArea(a[0])));
+  const big = ps[0][0], xs = big.map((p) => p[0]), ys = big.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  let best = [0, 0, -1];
+  for (let a = 1; a < 60; a++) for (let b = 1; b < 60; b++) {
+    const x = x0 + ((x1 - x0) * a) / 60, y = y0 + ((y1 - y0) * b) / 60;
+    let inside = false, d = Infinity;
+    for (let i = 0, j = big.length - 1; i < big.length; j = i++) { const [ax, ay] = big[j], [bx, by] = big[i]; if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside; d = Math.min(d, Math.hypot(x - bx, y - by) * 1.6); }
+    for (const t of out.territories) d = Math.min(d, Math.hypot((x - t.x) * 0.75, y - t.y - 6));
+    if (inside && d > best[2]) best = [x, y, d];
+  }
+  out.regions[rid] = { x: r1(best[0]), y: r1(best[1]), d: ps.filter((p, i) => !i || Math.abs(ringArea(p[0])) > 9).map((p) => pathOf(p, true)).join('') };
+}
 fs.mkdirSync(root + 'src/engine/maps', { recursive: true });
 fs.writeFileSync(root + 'src/engine/maps/bretagne.geo.json', JSON.stringify(out));
 for (const t of out.territories) console.log(t.id.padEnd(14), 'r=' + t.r, t.adj.join(' '));

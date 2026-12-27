@@ -1,0 +1,53 @@
+{
+ "genome": {
+  "territory": 0.6595,
+  "neutral": 0.0341,
+  "enemy": 4.4312,
+  "region": 16.1907,
+  "regionFocus": 1.8221,
+  "deny": 17.7364,
+  "hill": 7.8835,
+  "hillPull": 0.5547,
+  "hillFinish": 22.4492,
+  "hillBlock": 4.7669,
+  "firstCapture": 2.3546,
+  "cost": 0.1049,
+  "deployCost": 0.0692,
+  "expect": 0.3419,
+  "margin": 0.1741,
+  "threshold": 0.4597,
+  "guard": 1.2553,
+  "guardHill": 0.9582,
+  "threat": 0.1167,
+  "push": 0.6586,
+  "enemyFirst": 0.1592,
+  "defendShare": 0.2243,
+  "bomb": 4.0444,
+  "swap": 3.3347,
+  "guess": 0.7603,
+  "guessGrow": 0.1822,
+  "regroup": 1.4599,
+  "rampart": 1.1388
+ },
+ "trainedGames": 216000,
+ "generations": 30,
+ "curve": [
+  {
+   "gen": 0,
+   "vsInitial": 0.08325
+  },
+  {
+   "gen": 10,
+   "vsInitial": 0.33725
+  },
+  {
+   "gen": 20,
+   "vsInitial": 0.45
+  },
+  {
+   "gen": 30,
+   "vsInitial": 0.4675
+  }
+ ],
+ "vsPool": 0.509
+}

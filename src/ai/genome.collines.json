@@ -1,61 +1,51 @@
 {
  "genome": {
-  "territory": 1.2387,
-  "neutral": 0.4041,
-  "enemy": 3.7036,
-  "region": 11.6701,
-  "regionFocus": 1.5988,
-  "deny": 2.7299,
-  "hill": 1.2451,
-  "hillPull": 0.7608,
-  "hillFinish": 53.8936,
-  "hillBlock": 11.2271,
-  "firstCapture": 3.1392,
-  "cost": 0.137,
-  "deployCost": 0.0332,
-  "expect": 0.8129,
-  "margin": 0.2209,
-  "threshold": 5.0859,
-  "guard": 0.9463,
-  "guardHill": 1.7779,
-  "threat": 1.0912,
-  "push": 0.2152,
-  "enemyFirst": 0.5962,
-  "defendShare": 1.0531,
-  "bomb": 3.2836,
-  "swap": 16.6511
+  "territory": 1.1845,
+  "neutral": 0.1315,
+  "enemy": 8.2657,
+  "region": 30.8115,
+  "regionFocus": 1.8221,
+  "deny": 4.2841,
+  "hill": 1.4981,
+  "hillPull": 0.3121,
+  "hillFinish": 24.1745,
+  "hillBlock": 21.81,
+  "firstCapture": 3.1851,
+  "cost": 0.0953,
+  "deployCost": 0.2189,
+  "expect": 0.4378,
+  "margin": 0.4294,
+  "threshold": 0.4368,
+  "guard": 1.0789,
+  "guardHill": 3.3988,
+  "threat": 0.2108,
+  "push": 1.0289,
+  "enemyFirst": 2.0053,
+  "defendShare": 4.6924,
+  "bomb": 3.0374,
+  "swap": 8.3051,
+  "guess": 1.0565,
+  "guessGrow": 0.1015,
+  "regroup": 3.0847,
+  "rampart": 1.3213,
+  "hidden": 1.1758,
+  "chain": 1.1434
  },
- "trainedGames": 460800,
- "generations": 60,
+ "trainedGames": 187200,
+ "generations": 26,
  "curve": [
   {
    "gen": 0,
-   "vsInitial": 0.25625
+   "vsInitial": 0.5345
   },
   {
    "gen": 10,
-   "vsInitial": 0.6935
+   "vsInitial": 0.59875
   },
   {
    "gen": 20,
-   "vsInitial": 0.76
-  },
-  {
-   "gen": 30,
-   "vsInitial": 0.68375
-  },
-  {
-   "gen": 40,
-   "vsInitial": 0.67725
-  },
-  {
-   "gen": 50,
-   "vsInitial": 0.67775
-  },
-  {
-   "gen": 60,
-   "vsInitial": 0.6255
+   "vsInitial": 0.59025
   }
  ],
- "vsPool": 0.5145
+ "vsPool": 0.262
 }

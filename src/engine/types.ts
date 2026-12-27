@@ -4,7 +4,7 @@ export type GameMode = 'collines' | 'conquete';
 export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson';
 
 export interface TerritoryDef { id: string; name: string; sci: string; region: number; x: number; y: number; r: number; d: string; adj: number[]; neutral: number; hill: boolean }
-export interface RegionDef { id: string; name: string; sci: string; value: number; members: number[] }
+export interface RegionDef { id: string; name: string; sci: string; value: number; members: number[]; x: number; y: number; d: string }
 export interface MapDef {
   id: string; name: string; bbox: number[]; territories: TerritoryDef[]; regions: RegionDef[]; hills: number[];
   /** Départs, par nombre de joueurs : liste d'emplacements, chacun une liste de territoires. */
@@ -15,6 +15,8 @@ export interface MapDef {
 export interface Settings {
   mode: GameMode; fog: FogMode; mapId: string;
   attack: number; defense: number; baseIncome: number; startArmies: number;
+  /** Ordre de passage : tiré au sort à chaque tour, ou cycle ABCD puis DCBA. Les deux existent dans war.app. */
+  order: 'aleatoire' | 'cyclique';
   /** Fragments nécessaires pour une carte Renfort ; un fragment par tour avec au moins une conquête. */
   piecesPerCard: number; reinforceValue: number;
   /** Poids des contenus de coffre. */
@@ -47,6 +49,8 @@ export type GameEvent =
   | { k: 'move'; p: number; from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
   | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
   | { k: 'elimine'; p: number }
+  /** Un changement aperçu sans en connaître la cause (colline, brouillard léger). */
+  | { k: 'vue'; p: -1 }
   | { k: 'coffre'; p: number; hill: number; type: CardType | null }
   | { k: 'fragment'; p: number; complete: boolean }
   | { k: 'victoire'; p: number; by: 'collines' | 'elimination' };

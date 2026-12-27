@@ -1,0 +1,135 @@
+{
+ "parties": 43200,
+ "marge": 1.4,
+ "departs": {
+  "2": {
+   "win": [
+    46,
+    54
+   ],
+   "collines": 98.9,
+   "elimination": 1.1,
+   "sansVainqueur": 0,
+   "tours": {
+    "p10": 8,
+    "median": 12,
+    "p90": 16
+   },
+   "premierJoueur": 50,
+   "meneurTour5": 66.2,
+   "ordresParTour": 7.1,
+   "noms": [
+    "Iroise + Brest",
+    "Vitré + Rennes"
+   ]
+  },
+  "3": {
+   "win": [
+    36.9,
+    39.4,
+    23.7
+   ],
+   "collines": 99.8,
+   "elimination": 0.3,
+   "sansVainqueur": 0,
+   "tours": {
+    "p10": 7,
+    "median": 12,
+    "p90": 18
+   },
+   "premierJoueur": 32.3,
+   "meneurTour5": 57.7,
+   "ordresParTour": 5.7,
+   "noms": [
+    "Iroise + Côte des Légendes",
+    "Dinan + Combourg",
+    "Carnac + Vannes"
+   ]
+  },
+  "4": {
+   "win": [
+    23.9,
+    25.7,
+    23.9,
+    26.4
+   ],
+   "collines": 99.9,
+   "elimination": 0,
+   "sansVainqueur": 0.1,
+   "tours": {
+    "p10": 10,
+    "median": 15,
+    "p90": 27
+   },
+   "premierJoueur": 26,
+   "meneurTour5": 39,
+   "ordresParTour": 4.8,
+   "noms": [
+    "Iroise + Haut-Léon",
+    "Quimper + Cap Sizun",
+    "Saint-Malo + Combourg",
+    "Vitré + Bain"
+   ]
+  },
+  "5": {
+   "win": [
+    29.1,
+    21.2,
+    16.8,
+    12.1,
+    20.4
+   ],
+   "collines": 99.5,
+   "elimination": 0,
+   "sansVainqueur": 0.4,
+   "tours": {
+    "p10": 10,
+    "median": 18,
+    "p90": 34
+   },
+   "premierJoueur": 19.2,
+   "meneurTour5": 32.5,
+   "ordresParTour": 4.3,
+   "noms": [
+    "Iroise + Haut-Léon",
+    "Quimper + Cap Sizun",
+    "Saint-Malo + Combourg",
+    "Vitré + Rennes",
+    "Carnac + Lorient"
+   ]
+  }
+ },
+ "conquete": {
+  "win": [
+   9.8,
+   36.2,
+   20.1,
+   32.9
+  ],
+  "collines": 0,
+  "elimination": 98.9,
+  "sansVainqueur": 1.1,
+  "tours": {
+   "p10": 15,
+   "median": 23,
+   "p90": 38
+  },
+  "premierJoueur": 24.1,
+  "meneurTour5": 52.3,
+  "ordresParTour": 4.6
+ },
+ "butins": {
+  "renfort": 46.5,
+  "echange": 13.6,
+  "bombe": 36.3,
+  "eclaireur": 14.4,
+  "rempart": 14.2
+ },
+ "peuples": {
+  "aucun": 24.9,
+  "voile": 80.6,
+  "horde": 22.2,
+  "bastion": 38.7,
+  "moisson": 41.2
+ }
+}

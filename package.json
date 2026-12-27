@@ -7,7 +7,7 @@
     "map": "node tools/build-map.mjs",
     "dev": "vite build && wrangler dev",
     "build": "vite build",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/worker",
     "test": "vitest run",
     "train": "node tools/run.mjs tools/train.ts",
     "balance": "node tools/run.mjs tools/balance.ts",
@@ -15,6 +15,9 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
+    "@fontsource/alegreya-sans": "^6.0.1",
+    "@fontsource/chakra-petch": "^6.0.1",
+    "@fontsource/grenze-gotisch": "^6.0.1",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.1",

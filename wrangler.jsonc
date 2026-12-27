@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Tout tient dans l'offre gratuite de Cloudflare : un Worker, ses fichiers statiques, deux Durable Objects SQLite.
+  "name": "esur",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }, { "name": "GAME", "class_name": "Game" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub", "Game"] }],
+  "observability": { "enabled": true }
+}
