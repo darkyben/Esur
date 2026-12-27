@@ -72,14 +72,40 @@ describe('collines', () => {
   it('n’existent pas en mode conquête', () => expect(run(board({ arree: [0, 3], guerledan: [0, 3], broceliande: [0, 3], brest: [1, 5] }, { mode: 'conquete' }), {}).state.winner).toBeNull());
 });
 describe('creeps', () => {
-  const base = () => { const s = board({ rennes: [0, 12], brest: [1, 5] }, { creep: true, mode: 'conquete' }); s.creeps = [at('vitre')]; s.armies[at('vitre')] = CREEP_ARMIES; return s; };
+  const base = () => { const s = board({ rennes: [0, 12], brest: [1, 5] }, { creep: true, mode: 'conquete' }); s.creeps = [at('vitre')]; s.players.forEach((p) => { p.chests = s.creeps; }); s.armies[at('vitre')] = CREEP_ARMIES; return s; };
   it('la conquête donne un coffre, une seule fois', () => {
     const r = run(base(), { moves: [mv('rennes', 'vitre', 9)] });
     expect(r.state.owner[at('vitre')]).toBe(0); expect(r.state.players[0].cards.map((c) => c.from)).toEqual(['coffre']); expect(r.state.creeps).toEqual([]);
     expect(run(r.state, {}).state.players[0].cards.length).toBe(1);
   });
   it('une attaque ratée ne donne rien', () => { const r = run(base(), { moves: [mv('rennes', 'vitre', 5)] }); expect(r.state.players[0].cards).toEqual([]); expect(r.state.creeps).toEqual([at('vitre')]); });
-  it('le coffre ne se voit que si la région est visible', () => { const s = base(); expect(viewFor(s, 0).creeps).toEqual([at('vitre')]); expect(viewFor(s, 1).creeps).toEqual([]); });
+  it('chacun connaît la place des coffres, et n’apprend une prise qu’en voyant la région', () => {
+    const s = base(), both = [at('vitre')]; for (const p of [0, 1]) expect(viewFor(s, p).creeps).toEqual(both);
+    const r = run(s, { moves: [mv('rennes', 'vitre', 9)] }), quiet = run(s, {});
+    expect(viewFor(r.state, 0).creeps).toEqual([]); // celui qui le prend le sait
+    expect(viewFor(r.state, 1)).toEqual(viewFor(quiet.state, 1)); expect(r.seen[1]).toEqual(quiet.seen[1]); // l'autre ne reçoit rien, pas même un indice
+    const later = run(r.state, {}).state; expect(viewFor(later, 1).creeps).toEqual(both);
+    later.players[1].cards = [{ id: 1, type: 'eclaireur', from: 'coffre', turn: 1 }]; later.owner[at('brest')] = NEUTRAL; later.owner[at('fougeres')] = 1; later.armies[at('fougeres')] = 5;
+    expect(viewFor(later, 1).creeps).toEqual([]); // la région redevient visible
+    const light = run({ ...base(), settings: { ...base().settings, fog: 'leger' } }, { moves: [mv('rennes', 'vitre', 9)] }).state; expect(viewFor(light, 1).creeps).toEqual([]);
+  });
+  it('un coffre vu disparu ne revient pas quand la région retombe dans le brouillard', () => {
+    // Le joueur 1 prend Fougères, voit que le coffre de Vitré n'est plus là, puis reperd Fougères dans le même tour.
+    let s = run(base(), { moves: [mv('rennes', 'vitre', 9)] }).state; s.owner[at('saintmalo')] = 1; s.armies[at('saintmalo')] = 6; s.armies[at('vitre')] = 30; s.armies[at('rennes')] = 5;
+    expect(viewFor(s, 1).creeps).toEqual([at('vitre')]);
+    const r = run(s, { moves: [mv('rennes', 'vitre', 1), mv('vitre', 'fougeres', 29)] }, { moves: [mv('saintmalo', 'fougeres', 5)] }); s = r.state;
+    expect(r.seen[1].filter((e) => e.k === 'move' && e.result === 'conquete')).toHaveLength(2);
+    expect(viewFor(s, 1).owner[at('vitre')]).toBe(UNKNOWN); expect(viewFor(s, 1).creeps).toEqual([]);
+  });
+  it('sur des parties entières, chaque coffre connu est vrai ou caché, et le même avec ou sans journal', () => {
+    for (let seed = 1; seed < 9; seed++) {
+      let s = createGame(4, seed, { creep: true, mode: 'conquete' }), known = s.players.map(() => s.creeps!);
+      for (let k = 0; k < 14 && s.winner === null; k++) {
+        const o = s.players.map((_, p) => sanitize(s, p, botOrders(viewFor(s, p), GENES, Math.random))), next = resolveTurn(s, o).state; expect(resolveTurn(s, o, false).state).toEqual(next); s = next;
+        s.players.forEach((pl, p) => { const v = viewFor(s, p); if (!pl.alive) return; for (const t of v.creeps!) { expect(known[p]).toContain(t); if (v.owner[t] !== UNKNOWN) expect(s.creeps).toContain(t); } for (const t of s.creeps!) expect(v.creeps).toContain(t); known[p] = v.creeps!; });
+      }
+    }
+  });
   it('placés loin des départs et des collines, sur toutes les cartes', () => {
     for (const mapId of OFFERED) for (let seed = 1; seed < 6; seed++) {
       const s = createGame(4, seed, { mapId, creep: true }), T = MAPS[mapId].territories;

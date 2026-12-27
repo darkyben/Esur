@@ -553,7 +553,12 @@ export class GameScreen {
   }
   /** Pendant la résolution : les coffres pas encore ouverts à ce stade. */
   private replayChests: Set<number> | undefined;
-  private chestsAt(i: number) { this.replayChests = new Set([...(this.v.creeps ?? []), ...this.p.replay!.events.slice(i).flatMap((e) => (e.k === 'coffre' && !this.map.territories[e.hill].hill ? [e.hill] : []))]); }
+  private chestsAt(i: number) {
+    const ev = this.p.replay!.events, now = this.v.creeps ?? [], opened = ev.flatMap((e) => (e.k === 'coffre' && !this.map.territories[e.hill].hill ? [e.hill] : []));
+    // Un coffre disparaît quand on le voit s'ouvrir, sinon quand la région réapparaît sans lui.
+    const gone = (t: number) => { const o = ev.findIndex((e) => e.k === 'coffre' && e.hill === t); return o >= 0 ? o : ev.findIndex((e) => e.patch.some(([x]) => x === t)); };
+    this.replayChests = new Set((this.p.replay!.creeps ?? [...now, ...opened]).filter((t) => { if (now.includes(t)) return true; const at = gone(t); return at < 0 || at >= i; }));
+  }
   private redrawReplay() { const s = this.view.scene; if (s) this.renderReplay(s.owner, s.armies); this.drawIlot(); }
   private toggle() { if (this.waiting) return void this.replay(); this.rp.playing = !this.rp.playing; this.rp.all = false; this.redrawReplay(); }
   /** Avance ou recule d'une action, puis reste en pause. */
@@ -655,7 +660,7 @@ export function rules(p?: Packet) {
     h('p', {}, h('b', {}, 'Les zones. '), `Tu reçois ${s?.baseIncome ?? 5} armées par tour, plus le bonus de chaque zone que tu tiens en entier. C’est la clé de la partie.`),
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
     s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),
-    s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre, visible quand la région l’est. Celui qui prend la région gagne une carte au hasard, une seule fois.`),
+    s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre. Tout le monde connaît leur place dès le départ, même dans le brouillard. Si un coffre est pris hors de ta vue, il reste affiché jusqu’à ce que tu revoies la région. Celui qui prend la région gagne une carte au hasard, une seule fois.`),
     s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), 'Au premier tour, chacun choisit entre trois peuples tirés au hasard. Ils restent secrets jusqu’à la fin de ce tour.'),
     s?.factions && PLAYABLE.map((f) => h('p', { class: 'folk-rule' }, folkArt(f, 40), h('span', {}, h('b', {}, FACTIONS[f].name + '. '), FACTIONS[f].desc)))));
 }

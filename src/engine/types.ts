@@ -46,9 +46,9 @@ export interface Settings {
 }
 
 export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
-export interface PlayerState { alive: boolean; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number; /** tour d'élimination */ out?: number }
+export interface PlayerState { alive: boolean; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number; /** tour d'élimination */ out?: number }
 export interface GameState {
-  settings: Settings; turn: number; rng: number; nextCard: number;
+  settings: Settings; turn: number; rng: number;
   /** -1 = neutre */
   owner: number[]; armies: number[]; players: PlayerState[];
   /** Ordre de jeu cyclique : tiré au sort au tour 1, inversé un tour sur deux. */
@@ -89,7 +89,7 @@ export interface View {
   /** Peuples proposés, tant que je n'ai pas choisi. */
   offer?: FactionId[];
   cards: Card[]; pieces: number; income: number;
-  /** Coffres encore à prendre, parmi les territoires visibles. */
+  /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */
   creeps?: number[];
   winner: number | null; winBy?: 'collines' | 'elimination';
 }

@@ -54,8 +54,8 @@ export function imagine(v: View, m: Memory, rand: () => number): GameState {
   for (let t = 0; t < n; t++) if (armies[t] < 0) armies[t] = 1;
   const per = v.settings.piecesPerCard;
   return {
-    settings: v.settings, turn: v.turn, rng: Math.floor(rand() * 2 ** 31), nextCard: 100000, owner, armies, cycle: v.players.map((_, i) => i), scouting: [],
-    creeps: v.creeps?.slice(), winner: null,
+    settings: v.settings, turn: v.turn, rng: Math.floor(rand() * 2 ** 31), owner, armies, cycle: v.players.map((_, i) => i), scouting: [],
+    creeps: v.creeps?.filter((t) => { if (owner[t] !== NEUTRAL) return false; armies[t] = CREEP_ARMIES; return true; }), winner: null,
     players: v.players.map((p, i) => {
       const f = FACTIONS[p.faction], gains = f.perGain ? (i === me ? Math.max(0, Math.round((v.income - v.settings.baseIncome) / f.perGain)) : Math.round(3 + rand() * 6)) : undefined;
       return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains }
@@ -72,13 +72,11 @@ function opening(v: View, m: Memory, rand: () => number): GameState {
   for (let k = 0; k < each; k++) v.players.forEach((_, p) => {
     if (p === v.me) return;
     let pick = -1, far = -1;
-    for (let i = 0; i < 9; i++) { const t = Math.floor(rand() * n); if (v.owner[t] !== UNKNOWN || map.territories[t].hill || s.owner[t] !== NEUTRAL) continue; const d = Math.min(5, ...taken.map((u) => D[t][u])); if (d > far) { far = d; pick = t; } }
+    for (let i = 0; i < 9; i++) { const t = Math.floor(rand() * n); if (v.owner[t] !== UNKNOWN || v.creeps?.includes(t) || map.territories[t].hill || s.owner[t] !== NEUTRAL) continue; const d = Math.min(5, ...taken.map((u) => D[t][u])); if (d > far) { far = d; pick = t; } }
     if (pick >= 0) { s.owner[pick] = p; s.armies[pick] = v.settings.startArmies; taken.push(pick); }
   });
-  if (v.settings.creep) {
-    s.creeps = v.creeps?.slice() ?? [];
-    for (let i = 0; i < n * 3 && s.creeps.length < n * CREEP_SHARE; i++) { const t = Math.floor(rand() * n); if (v.owner[t] === UNKNOWN && s.owner[t] === NEUTRAL && !s.creeps.includes(t) && !map.territories[t].hill && Math.min(...taken.map((u) => D[t][u])) >= 2) { s.creeps.push(t); s.armies[t] = CREEP_ARMIES; } }
-  }
+  // La place de tous les coffres est connue dès le départ.
+  if (v.creeps) { s.creeps = v.creeps.slice(); for (const t of s.creeps) if (v.owner[t] === UNKNOWN) s.armies[t] = CREEP_ARMIES; }
   return s;
 }
 
@@ -96,7 +94,8 @@ function correct(s: GameState, v: View, rand: () => number): number {
     } else if (s.owner[t] >= 0 && !v.players[s.owner[t]].alive) s.owner[t] = NEUTRAL;
   });
   s.turn = v.turn; s.winner = null; s.scouting = [];
-  if (s.creeps && v.creeps) s.creeps = s.creeps.filter((t) => v.owner[t] === UNKNOWN || v.creeps!.includes(t)).concat(v.creeps.filter((t) => !s.creeps!.includes(t)));
+  // Ce qu'on voit fait foi ; dans le brouillard, un coffre connu a pu être pris, selon les mondes.
+  if (v.creeps) { const had = s.creeps ?? []; s.creeps = v.creeps.filter((t) => v.owner[t] !== UNKNOWN || had.includes(t)); for (const p of s.players) p.chests = undefined; }
   s.players.forEach((p, i) => {
     p.alive = v.players[i].alive; p.faction = v.players[i].faction; // les peuples ne sont révélés qu'après le premier tour
     if (p.alive && !s.owner.includes(i)) { const hid = v.owner.flatMap((o, t) => (o === UNKNOWN ? [t] : [])); if (hid.length) { const t = hid[Math.floor(rand() * hid.length)]; s.owner[t] = i; s.armies[t] = 2; } }
