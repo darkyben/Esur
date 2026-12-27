@@ -26,7 +26,7 @@ export class LocalSession implements Session {
     const seed = crypto.getRandomValues(new Int32Array(1))[0], count = n.players;
     const pool: FactionId[] = ['voile', 'horde', 'bastion', 'moisson'];
     const fac: FactionId[] = Array.from({ length: count }, (_, i) => (i === 0 ? n.faction ?? 'aucun' : pool[(Math.abs(seed) + i) % 4]));
-    const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions }, fac);
+    const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: !!n.creep }, fac);
     return new LocalSession({ state, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now(), frames: [frameOf(state)], tally: newTally(count) });
   }
   static open(id: string) { const g = localGames().find((x) => x.id === id); return g ? new LocalSession(g) : null; }

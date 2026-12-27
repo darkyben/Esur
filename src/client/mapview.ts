@@ -5,7 +5,7 @@ import { NS, motion, s as svg } from './ui';
 export interface Arrow { from: number; to: number; /** null : ordre possible, pas encore donné. */ n: number | null; kind: 'transfert' | 'attaque'; active?: boolean }
 export interface Scene {
   owner: number[]; armies: (number | null)[]; me: number;
-  added?: Map<number, number>; todo?: Set<number>; selected?: Set<number>; targets?: Set<number>; arrows?: Arrow[]; region?: number | null;
+  added?: Map<number, number>; todo?: Set<number>; /** Territoires avec un coffre à prendre. */ creeps?: Set<number>; selected?: Set<number>; targets?: Set<number>; arrows?: Arrow[]; region?: number | null;
   /** Mode exploration : liens à montrer depuis ces territoires. */
   links?: Set<number>;
 }
@@ -316,6 +316,7 @@ export class MapView {
     for (let t = 0; t < T.length; t++) {
       const [x, y] = this.at(t); if (!this.on(x, y)) continue; const o = sc.owner[t], a = sc.armies[t];
       if (o === UNKNOWN || (o === NEUTRAL && a === null)) continue;
+      const loot = sc.creeps?.has(t); if (loot) this.chest(c, x, y - (far ? 0 : s * 1.55), clamp(s * 0.95, 7, 13));
       if (o === NEUTRAL && far && !sc.targets?.has(t)) continue;
       const txt = a === null ? '?' : String(a), spr = this.sprite(o === NEUTRAL ? 'n' : (o === sc.me ? 'm' : 'e') + o, txt, s), dim = (sc.targets && !sc.targets.has(t) && !sc.selected?.has(t)) || (sc.region != null && T[t].region !== sc.region);
       if (sc.todo?.has(t)) { c.beginPath(); c.arc(x, y, s * 1.42, 0, 7); c.setLineDash([s * 0.42, s * 0.32]); c.lineDashOffset = calm() ? 0 : -now / 60; c.lineWidth = 2.2; c.strokeStyle = '#fff'; c.stroke(); c.setLineDash([]); if (!calm()) live = true; }
@@ -362,6 +363,13 @@ export class MapView {
       for (let i = 0; i < P.length; i += 2) i ? c.lineTo(x + P[i] * u, y + P[i + 1] * u) : c.moveTo(x + P[0] * u, y + P[1] * u);
       c.closePath(); c.fillStyle = css(o >= 0 ? mix(this.pc[o], this.col.panel, 0.45) : this.col.panel); c.fill(); c.lineWidth = 3.6; c.strokeStyle = '#000'; c.stroke(); c.lineWidth = 1.8; c.strokeStyle = css(this.col.accent); c.stroke();
     }
+  }
+  /** Petit coffre doré, au-dessus de l'effectif. */
+  private chest(c: CanvasRenderingContext2D, x: number, y: number, u: number) {
+    const w = u, h = u * 0.72; c.lineWidth = 1.4; c.strokeStyle = '#1a1206';
+    c.beginPath(); c.moveTo(x - w, y - h * 0.1); c.quadraticCurveTo(x - w, y - h, x - w * 0.6, y - h); c.lineTo(x + w * 0.6, y - h); c.quadraticCurveTo(x + w, y - h, x + w, y - h * 0.1); c.closePath(); c.fillStyle = '#ffd34d'; c.fill(); c.stroke();
+    c.beginPath(); c.rect(x - w, y - h * 0.1, w * 2, h); c.fillStyle = '#c98a1b'; c.fill(); c.stroke();
+    c.beginPath(); c.rect(x - w * 0.2, y - h * 0.32, w * 0.4, h * 0.55); c.fillStyle = '#fff3c4'; c.fill(); c.stroke();
   }
   showHills = true;
   /** Dézoomé, deux carrés peuvent se toucher : le plus gros bonus reste, l'autre revient en zoomant. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAPS, NEUTRAL, OFFERED, UNKNOWN, createGame, distances, fight, incomeOf, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
+import { CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, createGame, distances, fight, incomeOf, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
 import { botOrders, GENES } from '../src/ai/bot';
 import { playGame } from '../src/ai/play';
 
@@ -60,11 +60,32 @@ describe('résolution', () => {
   });
 });
 describe('collines', () => {
-  it('un coffre par colline tenue, victoire avec les trois', () => {
-    let r = run(board({ arree: [0, 3], guerledan: [0, 3], broceliande: [1, 3] }), {}); expect(r.state.players.map((p) => p.cards.length)).toEqual([2, 1]); expect(r.state.winner).toBeNull();
+  it('chaque colline tenue coûte un renfort et ne donne aucun coffre ; les trois donnent la victoire', () => {
+    const s = board({ arree: [0, 3], guerledan: [0, 3], broceliande: [1, 3] });
+    expect([viewFor(s, 0).income, viewFor(s, 1).income]).toEqual([3, 4]);
+    let r = run(s, { deploy: [{ t: at('arree'), n: 5 }] }); expect(r.state.armies[at('arree')]).toBe(3); // 5 dépasse les 3 renforts restants
+    expect(r.state.players.map((p) => p.cards.length)).toEqual([0, 0]); expect(r.state.winner).toBeNull();
     r = run(board({ arree: [0, 3], guerledan: [0, 3], broceliande: [0, 3], brest: [1, 5] }), {}); expect([r.state.winner, r.state.winBy]).toEqual([0, 'collines']);
   });
+  it('ne coûtent rien en mode conquête', () => expect(viewFor(board({ arree: [0, 3], brest: [1, 5] }, { mode: 'conquete' }), 0).income).toBe(5));
   it('n’existent pas en mode conquête', () => expect(run(board({ arree: [0, 3], guerledan: [0, 3], broceliande: [0, 3], brest: [1, 5] }, { mode: 'conquete' }), {}).state.winner).toBeNull());
+});
+describe('creeps', () => {
+  const base = () => { const s = board({ rennes: [0, 12], brest: [1, 5] }, { creep: true, mode: 'conquete' }); s.creeps = [at('vitre')]; s.armies[at('vitre')] = CREEP_ARMIES; return s; };
+  it('la conquête donne un coffre, une seule fois', () => {
+    const r = run(base(), { moves: [mv('rennes', 'vitre', 9)] });
+    expect(r.state.owner[at('vitre')]).toBe(0); expect(r.state.players[0].cards.map((c) => c.from)).toEqual(['coffre']); expect(r.state.creeps).toEqual([]);
+    expect(run(r.state, {}).state.players[0].cards.length).toBe(1);
+  });
+  it('une attaque ratée ne donne rien', () => { const r = run(base(), { moves: [mv('rennes', 'vitre', 5)] }); expect(r.state.players[0].cards).toEqual([]); expect(r.state.creeps).toEqual([at('vitre')]); });
+  it('le coffre ne se voit que si la région est visible', () => { const s = base(); expect(viewFor(s, 0).creeps).toEqual([at('vitre')]); expect(viewFor(s, 1).creeps).toEqual([]); });
+  it('placés loin des départs et des collines, sur toutes les cartes', () => {
+    for (const mapId of OFFERED) for (let seed = 1; seed < 6; seed++) {
+      const s = createGame(4, seed, { mapId, creep: true }), T = MAPS[mapId].territories;
+      expect(s.creeps!.length).toBe(Math.round(T.length * 0.08));
+      for (const t of s.creeps!) { expect([s.owner[t], s.armies[t], T[t].hill]).toEqual([NEUTRAL, CREEP_ARMIES, false]); expect(T[t].adj.some((a) => s.owner[a] >= 0)).toBe(false); }
+    }
+  });
 });
 describe('brouillard', () => {
   const pos = { quimper: [0, 5], rennes: [1, 9], broceliande: [1, 7] } as Record<string, [number, number]>;
@@ -78,8 +99,7 @@ describe('brouillard', () => {
   });
   it('le journal ne trahit rien de ce qui est caché', () => {
     const s = board(pos); const r = resolveTurn(s, [none, sanitize(s, 1, { ...none, deploy: [{ t: at('rennes'), n: 5 }], moves: [mv('rennes', 'vitre', 8)] })]);
-    expect(r.seen[0].filter((e) => 'p' in e && e.p === 1 && e.k !== 'coffre')).toEqual([]);
-    expect(r.seen[0].find((e) => e.k === 'coffre')).toMatchObject({ type: null });
+    expect(r.seen[0].filter((e) => 'p' in e && e.p === 1)).toEqual([]);
   });
   it('en brouillard léger, une conquête lointaine ne montre que la couleur', () => {
     const s = board(pos, { fog: 'leger' }); const r = resolveTurn(s, [none, sanitize(s, 1, { ...none, moves: [mv('rennes', 'vitre', 8)] })]);

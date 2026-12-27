@@ -2,7 +2,7 @@ import { bretagne } from './maps/bretagne';
 import { bretagne2 } from './maps/bretagne2';
 import { japon } from './maps/japon';
 import { taiwan } from './maps/taiwan';
-import type { Card, CardType, FactionId, GameEvent, GameState, MapDef, Orders, Patch, SeenEvent, Settings, View } from './types';
+import type { CardType, FactionId, GameEvent, GameState, MapDef, Orders, Patch, SeenEvent, Settings, View } from './types';
 export * from './types';
 
 export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan };
@@ -18,8 +18,11 @@ export const DEFAULTS: Settings = {
   attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5, order: 'aleatoire', guard: false,
   piecesPerCard: 4, reinforceValue: 5,
   chest: { renfort: 1, echange: 1, bombe: 1, eclaireur: 1, rempart: 1 },
-  factions: false,
+  factions: false, hillIncome: -1, creep: false,
 };
+export const CREEP_ARMIES = 5;
+/** Un creep pour douze territoires environ. */
+export const CREEP_SHARE = 0.08;
 
 /** Peuples expérimentaux. Les valeurs sont calibrées par playtests IA (tools/balance.ts). */
 export const FACTIONS: Record<FactionId, { name: string; desc: string; hidden?: boolean; twice?: boolean; defense?: number; income?: number }> = {
@@ -103,13 +106,32 @@ export function createGame(count: number, seed: number, opts: Partial<Settings> 
   const order = slots ?? shuffle(starts.map((_, i) => i), s);
   order.forEach((slot, p) => starts[slot].forEach((t) => { s.owner[t] = p; s.armies[t] = settings.startArmies; }));
   s.cycle = shuffle(s.players.map((_, i) => i), s);
+  if (settings.creep) { s.creeps = placeCreeps(map, starts, s); for (const t of s.creeps) s.armies[t] = CREEP_ARMIES; }
   return s;
+}
+/** Place les creeps : jamais sur une colline ni au contact d'un départ, espacés, et répartis pour que chaque joueur en ait autant à portée. */
+function placeCreeps(map: MapDef, starts: number[][], s: { rng: number }): number[] {
+  const D = distances(map), n = map.territories.length, want = Math.max(starts.length, Math.round(n * CREEP_SHARE)), near = starts.map(() => 0), out: number[] = [];
+  const from = (t: number) => starts.map((h) => Math.min(...h.map((u) => D[t][u])));
+  const pool = shuffle(map.territories.map((_, t) => t).filter((t) => !map.territories[t].hill && Math.min(...from(t)) >= 2), s);
+  while (out.length < want && pool.length) {
+    let best = -1, bs = -Infinity;
+    for (const t of pool.slice(0, 40)) {
+      const d = from(t), m = Math.min(...d), gap = Math.min(4, ...out.map((u) => D[t][u]));
+      const share = near.map((v, p) => v + (d[p] === m ? 1 / (m * d.filter((x) => x === m).length) : 0)), score = gap - 2 * (Math.max(...share) - Math.min(...share));
+      if (score > bs) { bs = score; best = t; }
+    }
+    const d = from(best), m = Math.min(...d), k = d.filter((x) => x === m).length; d.forEach((x, p) => { if (x === m) near[p] += 1 / (m * k); });
+    out.push(best); pool.splice(pool.indexOf(best), 1); pool.push(...pool.splice(0, 40));
+  }
+  return out.sort((a, b) => a - b);
 }
 
 export function incomeOf(s: Pick<GameState, 'settings' | 'owner'>, p: number, faction: FactionId = 'aucun'): number {
   let v = s.settings.baseIncome + (FACTIONS[faction].income ?? 0);
   for (const r of mapOf(s).regions) if (r.members.every((t) => s.owner[t] === p)) v += r.value;
-  return v;
+  if (s.settings.mode === 'collines') for (const t of mapOf(s).hills) if (s.owner[t] === p) v += s.settings.hillIncome ?? DEFAULTS.hillIncome;
+  return Math.max(0, v);
 }
 
 /** Armées qui doivent rester sur place. */
@@ -140,12 +162,13 @@ function project(s: GameState, p: number, vis: boolean[]): [number[], (number | 
 const masked = (s: GameState, who: number, p: number) => who >= 0 && who !== p && s.winner === null && s.players[p]?.alive && !!FACTIONS[s.players[who].faction].hidden;
 
 export function viewFor(s: GameState, p: number): View {
-  const [owner, armies] = project(s, p, visibleSet(s, p));
+  const vis = visibleSet(s, p), [owner, armies] = project(s, p, vis);
   const me = s.players[p];
   return {
     settings: s.settings, turn: s.turn, me: p, owner, armies,
     players: s.players.map(({ alive, faction, out }) => ({ alive, faction, out })),
     cards: me?.cards ?? [], pieces: me?.pieces ?? 0, income: me?.alive ? incomeOf(s, p, me.faction) : 0,
+    creeps: (s.creeps ?? []).filter((t) => vis[t] || s.settings.fog === 'leger'),
     winner: s.winner, winBy: s.winBy,
   };
 }
@@ -280,6 +303,11 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
         fresh[m.to] = Math.min(fresh[m.to], left); again[m.to] = Math.min(again[m.to], left - fresh[m.to]);
       }
       emit({ k: 'move', p, from: m.from, to: m.to, n, result: r.captured ? 'conquete' : 'echec', def, lostA: r.lostA, lostD: r.lostD }, [m.from, m.to]);
+      if (r.captured && s.creeps?.includes(m.to)) {
+        s.creeps = s.creeps.filter((t) => t !== m.to); const type = drawChest(s, p);
+        s.players[p].cards.push({ id: s.nextCard++, type, from: 'coffre', turn: s.turn + 1, hill: m.to });
+        emit({ k: 'coffre', p, hill: m.to, type }, [m.to]);
+      }
     }
   }
 
@@ -297,12 +325,6 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       const complete = pl.pieces >= cfg.piecesPerCard;
       if (complete) { pl.pieces = 0; pl.cards.push({ id: s.nextCard++, type: 'renfort', from: 'fragments', turn: s.turn + 1 }); }
       emit({ k: 'fragment', p, complete }, [], 'acteur');
-    }
-    if (cfg.mode === 'collines') for (const t of h) {
-      const p = s.owner[t]; if (p < 0) continue;
-      const type = drawChest(s, p);
-      s.players[p].cards.push({ id: s.nextCard++, type, from: 'coffre', turn: s.turn + 1, hill: t } as Card);
-      emit({ k: 'coffre', p, hill: t, type }, [t], 'tous');
     }
     s.scouting = scoutNext.filter((p) => s.players[p].alive);
     s.turn++;

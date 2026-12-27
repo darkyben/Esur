@@ -34,7 +34,7 @@ export class Game extends DurableObject<Env> {
     if (this.meta) return err('Réessaie.', 409);
     const players = Number(n.players), bots = Number(n.bots);
     if (!Number.isInteger(players) || players < 2 || players > 5 || !Number.isInteger(bots) || bots < 0 || bots > players - 1) return err('Nombre de joueurs invalide.');
-    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'conquete' ? 'conquete' : 'collines', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions } as const;
+    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'conquete' ? 'conquete' : 'collines', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: !!n.creep } as const;
     const seats: SeatRow[] = Array.from({ length: players }, (_, i) => i === 0 ? { uid: user.id, name: user.name, bot: false, faction: settings.factions ? (isFaction(n.faction) ? n.faction : 'voile') : 'aucun' }
       : i >= players - bots ? { uid: null, name: BOT_NAMES[i - 1], bot: true, faction: 'aucun' } : { uid: null, name: '', bot: false, faction: 'aucun' });
     this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats, deadline: null, nudged: 0 };
