@@ -6,7 +6,7 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 
 - **Trois collines** (par défaut) : tenir les trois collines en fin de tour donne la victoire. Chaque colline tenue en fin de tour donne un coffre. Leur propriétaire est toujours visible.
 - **Conquête** : le dernier en jeu gagne.
-- Les règles de base sont celles de war.app : attaque 0,6, défense 0,7, sans hasard, une armée reste en garde, 5 armées par tour plus le bonus de chaque zone tenue en entier.
+- Les règles de base sont celles de war.app : attaque 0,6, défense 0,7, sans hasard, toutes les armées d’un territoire peuvent partir (option « garde » pour en laisser une), 5 armées par tour plus le bonus de chaque zone tenue en entier.
 
 ## Lancer
 
