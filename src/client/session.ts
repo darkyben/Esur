@@ -1,7 +1,7 @@
-import { createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
+import { chooseFaction, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
 import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type Invite, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
-import { botOrders } from '../ai/bot';
+import { botOrders, chooseMissing } from '../ai/bot';
 import { genomeFor } from '../ai/genomes';
 import { store } from './ui';
 
@@ -11,6 +11,8 @@ export interface Session {
   onChange: () => void;
   commit(o: Orders): Promise<void>;
   uncommit(): Promise<void>;
+  /** Choisit mon peuple, au premier tour. */
+  choose(f: FactionId): Promise<void>;
   start?(): Promise<void>;
   resign(): Promise<void>;
   close(): void;
@@ -24,9 +26,7 @@ export class LocalSession implements Session {
   constructor(private g: Saved) { this.refresh(); }
   static create(n: NewGame, name: string) {
     const seed = crypto.getRandomValues(new Int32Array(1))[0], count = Math.min(5, Math.max(2, n.players ?? 4));
-    const pool: FactionId[] = ['voile', 'horde', 'bastion', 'moisson'];
-    const fac: FactionId[] = Array.from({ length: count }, (_, i) => (i === 0 && n.faction ? n.faction : pool[(Math.abs(seed) + i) % 4]));
-    const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: n.creep !== false }, fac);
+    const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: n.creep !== false });
     return new LocalSession({ state, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now(), frames: [frameOf(state)], tally: newTally(count) });
   }
   static open(id: string) { const g = localGames().find((x) => x.id === id); return g ? new LocalSession(g) : null; }
@@ -34,14 +34,14 @@ export class LocalSession implements Session {
     const { state: s } = this.g;
     this.packet = {
       code: this.g.id, status: s.winner !== null ? 'over' : 'playing', theme: this.g.theme, me: 0, host: true, settings: s.settings,
-      seats: this.g.names.map((name, i) => ({ name, bot: i > 0, faction: s.players[i].faction, committed: i > 0 })),
+      seats: this.g.names.map((name, i) => ({ name, bot: i > 0, committed: i > 0 })),
       view: viewFor(s, 0), orders: null, replay: this.g.replay, deadline: null, turnHours: null,
     };
     this.g.at = Date.now();
     store.set('solo', [this.g, ...localGames().filter((x) => x.id !== this.g.id)].slice(0, 5));
   }
   private step(mine: Orders | null) {
-    const s = this.g.state, r = { rng: s.rng ^ 0x2545f491 }, rand = () => nextRandom(r), before = viewFor(s, 0);
+    const s = this.g.state, r = { rng: s.rng ^ 0x2545f491 }, rand = () => nextRandom(r); chooseMissing(s, rand); const before = viewFor(s, 0);
     const orders = s.players.map((p, i) => (!p.alive ? null : i === 0 ? sanitize(s, 0, mine) : sanitize(s, i, botOrders(viewFor(s, i), genomeFor(s.settings.mode), rand))));
     const res = resolveTurn(s, orders);
     this.g.state = res.state;
@@ -62,6 +62,7 @@ export class LocalSession implements Session {
     this.g.replay = last; if (this.g.state.winner !== null || !this.g.state.players[0].alive) this.report(false);
     this.refresh(); this.onChange(); }
   async uncommit() {}
+  async choose(f: FactionId) { if (chooseFaction(this.g.state, 0, f)) this.refresh(); this.onChange(); }
   async resign() { if (this.g.state.turn > 1 && this.g.state.winner === null) this.report(true); store.set('solo', localGames().filter((x) => x.id !== this.g.id)); }
   close() {}
 }
@@ -120,6 +121,7 @@ export class OnlineSession implements Session {
   private act = async (path: string, method: string, body?: unknown) => this.set(await api<Packet>(`/games/${this.packet.code}${path}`, method, body));
   commit(o: Orders) { return this.act('/orders', 'PUT', { turn: this.packet.view!.turn, orders: o }); }
   uncommit() { return this.act('/orders', 'DELETE'); }
+  choose(faction: FactionId) { return this.act('/faction', 'POST', { faction }); }
   start() { return this.act('/start', 'POST'); }
   resign() { return this.act('/resign', 'POST'); }
   close() { this.dead = true; clearTimeout(this.timer); this.ws?.close(); document.removeEventListener('visibilitychange', this.wake); }

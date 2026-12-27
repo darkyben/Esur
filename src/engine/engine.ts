@@ -33,6 +33,9 @@ export const FACTIONS: Record<FactionId, { name: string; desc: string; hidden?: 
   bastion: { name: 'Le Bastion', desc: 'Tes défenseurs tuent 0,8 attaquant au lieu de 0,7.', defense: 0.8 },
   moisson: { name: 'La Moisson', desc: '+1 armée par tour.', income: 1 },
 };
+/** Peuples proposés aux joueurs. Les autres peuples de FACTIONS ne servent qu'aux simulations. */
+export const PLAYABLE: FactionId[] = ['voile', 'horde', 'bastion', 'moisson'];
+export const OFFER_SIZE = 3;
 export const RAMPART_DEFENSE = 1;
 
 export function nextRandom(s: { rng: number }): number {
@@ -93,14 +96,15 @@ export function deal(map: MapDef, count: number, s: { rng: number }, hillsMatter
   return best;
 }
 
-export function createGame(count: number, seed: number, opts: Partial<Settings> = {}, factions: FactionId[] = [], slots?: number[]): GameState {
+/** Avec l'option « peuples » : `factions` impose ceux de chacun (simulations), sinon chaque joueur en reçoit trois au choix. */
+export function createGame(count: number, seed: number, opts: Partial<Settings> = {}, factions?: FactionId[], slots?: number[]): GameState {
   const settings: Settings = { ...DEFAULTS, ...opts, chest: { ...DEFAULTS.chest, ...opts.chest } };
   const map = MAPS[settings.mapId];
   if (count < 2 || count > 5) throw new Error('Nombre de joueurs non pris en charge');
   const s: GameState = {
     settings, turn: 1, rng: seed | 0, nextCard: 1,
     owner: map.territories.map(() => NEUTRAL), armies: map.territories.map((t) => t.neutral),
-    players: Array.from({ length: count }, (_, i) => ({ alive: true, faction: settings.factions ? factions[i] ?? 'aucun' : 'aucun', cards: [], pieces: 0 })),
+    players: Array.from({ length: count }, (_, i) => ({ alive: true, faction: settings.factions ? factions?.[i] ?? 'aucun' : 'aucun', cards: [], pieces: 0 })),
     cycle: [], scouting: [], winner: null,
   };
   const starts = map.starts?.[count] ?? deal(map, count, s, settings.mode === 'collines');
@@ -108,8 +112,19 @@ export function createGame(count: number, seed: number, opts: Partial<Settings> 
   order.forEach((slot, p) => starts[slot].forEach((t) => { s.owner[t] = p; s.armies[t] = settings.startArmies; }));
   s.cycle = shuffle(s.players.map((_, i) => i), s);
   if (settings.creep) { s.creeps = placeCreeps(map, starts, s); for (const t of s.creeps) s.armies[t] = CREEP_ARMIES; }
+  // Tirages indépendants : deux joueurs peuvent recevoir les mêmes peuples.
+  if (settings.factions && !factions) for (const p of s.players) p.offer = shuffle([...PLAYABLE], s).slice(0, OFFER_SIZE);
   return s;
 }
+/** Ce joueur doit-il encore choisir son peuple ? */
+export const mustChoose = (s: GameState, p: number) => s.turn === 1 && s.winner === null && !!s.players[p]?.alive && !!s.players[p].offer && s.players[p].faction === 'aucun';
+/** Choix du peuple, définitif, au premier tour et parmi ceux proposés. Faux si le choix est refusé. */
+export function chooseFaction(s: GameState, p: number, f: unknown): boolean {
+  if (!mustChoose(s, p) || !s.players[p].offer!.includes(f as FactionId)) return false;
+  s.players[p].faction = f as FactionId; return true;
+}
+/** Pendant le premier tour, personne ne connaît le peuple des autres. */
+const hushed = (s: GameState) => s.turn === 1 && s.winner === null && s.players.some((p) => p.offer);
 /** Place les creeps : jamais sur une colline ni au contact d'un départ, espacés, et répartis pour que chaque joueur en ait autant à portée. */
 function placeCreeps(map: MapDef, starts: number[][], s: { rng: number }): number[] {
   const D = distances(map), n = map.territories.length, want = Math.max(starts.length, Math.round(n * CREEP_SHARE)), near = starts.map(() => 0), out: number[] = [];
@@ -153,21 +168,22 @@ export function visibleSet(s: GameState, p: number): boolean[] {
   return v;
 }
 /** Projection d'un état pour un joueur : [propriétaires, armées]. */
-function project(s: GameState, p: number, vis: boolean[]): [number[], (number | null)[]] {
+function project(s: GameState, p: number, vis: boolean[], hush = false): [number[], (number | null)[]] {
   const map = mapOf(s), light = s.settings.fog === 'leger';
   const owner = s.owner.map((o, t) => (vis[t] || light || (s.settings.mode === 'collines' && map.territories[t].hill) ? o : UNKNOWN));
-  const armies = s.armies.map((a, t) => (vis[t] && !masked(s, s.owner[t], p) ? a : null));
+  const armies = s.armies.map((a, t) => (vis[t] && (hush || !masked(s, s.owner[t], p)) ? a : null));
   return [owner, armies];
 }
 /** Les effectifs de `who` sont-ils cachés à `p` ? */
 const masked = (s: GameState, who: number, p: number) => who >= 0 && who !== p && s.winner === null && s.players[p]?.alive && !!FACTIONS[s.players[who].faction].hidden;
 
 export function viewFor(s: GameState, p: number): View {
-  const vis = visibleSet(s, p), [owner, armies] = project(s, p, vis);
+  const vis = visibleSet(s, p), hush = hushed(s), [owner, armies] = project(s, p, vis, hush);
   const me = s.players[p];
   return {
     settings: s.settings, turn: s.turn, me: p, owner, armies,
-    players: s.players.map(({ alive, faction, out }) => ({ alive, faction, out })),
+    players: s.players.map(({ alive, faction, out }, i) => (hush && i !== p ? { alive, faction: 'aucun', out, hush } : { alive, faction, out })),
+    ...(mustChoose(s, p) ? { offer: me.offer } : {}),
     cards: me?.cards ?? [], pieces: me?.pieces ?? 0, income: me?.alive ? incomeOf(s, p, me.faction) : 0,
     creeps: (s.creeps ?? []).filter((t) => vis[t] || s.settings.fog === 'leger'),
     winner: s.winner, winBy: s.winBy,
@@ -223,7 +239,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   let fresh: number[] = [], again = map.territories.map(() => 0);
 
   let vis = s.players.map((_, p) => visibleSet(s, p));
-  let proj = watch ? s.players.map((_, p) => project(s, p, vis[p])) : [];
+  let proj = watch ? s.players.map((_, p) => project(s, p, vis[p], hushed(s))) : [];
   /** Enregistre un événement pour chaque joueur autorisé à le voir. */
   const emit = (e: GameEvent, where: number[], who: 'tous' | 'acteur' | 'vue' = 'vue') => {
     all.push(e);

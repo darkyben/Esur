@@ -1,4 +1,4 @@
-import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, UNKNOWN, fight, guardOf, type Card, type CardType, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, PLAYABLE, UNKNOWN, fight, guardOf, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
 import { MapView, type Arrow } from './mapview';
 import type { Session } from './session';
@@ -11,6 +11,8 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
   eclaireur: { name: 'Éclaireur', desc: 'Révèle toute la carte au prochain tour.', pick: [] },
   rempart: { name: 'Rempart', desc: 'Un de tes territoires défend à 1,0 au lieu de 0,7 pendant ce tour.', pick: ['Choisis le territoire à protéger'] },
 };
+/** Un peuple sans icône ici reçoit l'étoile. */
+const FOLK_ICONS: Partial<Record<FactionId, string>> = { voile: 'eclaireur', horde: 'ordre', bastion: 'rempart', moisson: 'renfort' };
 type Mode = 'explorer' | 'renforts' | 'ordres';
 const MODES: [Mode, string, string, string][] = [['explorer', 'Explorer', 'eclaireur', 'oeil'], ['renforts', 'Renforts', 'renfort', 'tour'], ['ordres', 'Ordres', 'ordre', 'fleche']];
 type Tab = 'ordres' | 'zones' | 'cartes' | 'journal' | 'joueurs';
@@ -60,7 +62,7 @@ export class GameScreen {
   private rn(r: number) { const d = this.map.regions[r]; return this.p.theme === 'spatial' ? d.sci : d.name; }
   private who(p: number) { return p < 0 ? 'Neutre' : p === this.p.me ? 'Toi' : this.p.seats[p].name; }
 
-  destroy() { this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  destroy() { this.fold(); this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
   private leave = () => { this.destroy(); this.exit(); };
 
   // ---------- Synchronisation avec la partie ----------
@@ -80,9 +82,11 @@ export class GameScreen {
       }
       this.mode = 'plan'; this.draw();
       if (first) requestAnimationFrame(() => this.home(false));
+      if (this.v.offer) this.askFaction(); else this.fold();
       return;
     }
     if (this.mode === 'plan') this.draw(); else this.drawHud();
+    if (!this.v.offer) this.fold();
   }
   private waiting = false;
   private save() { store.set('draft:' + this.p.code, { key: this.turnKey, d: this.draft }); }
@@ -94,7 +98,7 @@ export class GameScreen {
     this.view.pad = this.wide ? { top: H.height + 10, bottom: d.height + 34, left: I.right + 10, right: 340 } : innerWidth > innerHeight ? { top: H.height + 4, bottom: d.height + 6, left: I.right + 4, right: 30 } : { top: Math.max(H.height, I.bottom) + 6, bottom: d.height + 6, left: 0, right: 0 };
     this.root.style.setProperty('--dock', d.height + 'px');
   }
-  get locked() { return this.p.seats[this.p.me]?.committed || this.p.status === 'over' || !this.v.players[this.p.me]?.alive; }
+  get locked() { return !!this.v.offer || this.p.seats[this.p.me]?.committed || this.p.status === 'over' || !this.v.players[this.p.me]?.alive; }
 
   // ---------- Calculs de planification ----------
   private budget() { return this.v.income + this.draft.cards.filter((c) => this.v.cards.find((k) => k.id === c.id)?.type === 'renfort').length * this.p.settings.reinforceValue; }
@@ -277,6 +281,7 @@ export class GameScreen {
       h('div', { class: 'pair rp' }, h('div', { class: 'duo' }, small('Vitesse', () => { this.rp.speed = this.rp.speed === 1 ? 2 : this.rp.speed === 2 ? 4 : 1; store.set('speed', this.rp.speed); this.drawIlot(); }, '×' + this.rp.speed), small('Afficher tous les ordres à la fois', () => this.showAll(!this.rp.all), two('Tout voir', 'eclaireur'), this.rp.all)),
         h('button', { class: 'skip', 'aria-label': 'Passer la résolution', onclick: () => this.skip() }, two('Passer', 'skip'))));
     else if (over) kids.push(big('Accueil', 'back', this.leave));
+    else if (v.offer) kids.push(big('Ton peuple', 'hill', this.askFaction));
     else if (this.locked) kids.push(v.players[this.p.me].alive ? [h('p', { class: 'state' }, h('span', { class: 'wait' }, icon('hourglass', 18)), 'Validé'), big('Modifier', 'back', async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } }, 'undo', this.busy)] : h('p', { class: 'state' }, 'Éliminé'));
     else kids.push(
       h('div', { class: 'trio modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic, gl], i) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), 'aria-label': label, title: `${label} (touche ${i + 1})`, onclick: () => this.setMode(m) }, glyph(gl, ic, 23)))),
@@ -285,6 +290,23 @@ export class GameScreen {
     const time = replay || over ? '' : this.timeLeft();
     this.ilot.replaceChildren(h('div', { class: 'head' }, this.ib('back', 'Quitter vers l’accueil', this.leave, 'sm'), h('div', { class: 'turn' }, h('strong', {}, `Tour ${replay ? this.p.replay!.turn : v.turn}`), h('span', { class: 'clock' }, replay ? (this.wide ? 'Résolution' : '') : over ? 'Terminée' : time))), ...kids.flat());
   }
+  // ---------- Premier tour : choix du peuple ----------
+  private folk: HTMLElement | null = null;
+  private fold() { this.folk?.remove(); this.folk = null; }
+  private askFaction = () => {
+    const offer = this.v.offer; if (!offer || this.folk) return; let got: FactionId | null = null;
+    const ok = h('button', { class: 'btn primary big', disabled: true, onclick: async () => {
+      if (!got || this.busy) return; this.busy = true; ok.disabled = true;
+      try { await this.ses.choose(got); } catch (e) { toast((e as Error).message); ok.disabled = false; }
+      this.busy = false; if (!this.v.offer) { this.fold(); this.draw(); this.hint(); }
+    } }, 'Choisir ce peuple');
+    const cards = offer.map((f) => h('button', { class: 'folk', 'aria-pressed': 'false', onclick: () => {
+      got = f; ok.disabled = false; cards.forEach((c, i) => { const on = offer[i] === f; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+    } }, h('b', { class: 'cardic' }, icon(FOLK_ICONS[f] ?? 'hill', 30)), h('strong', {}, FACTIONS[f].name), h('small', {}, FACTIONS[f].desc)));
+    this.folk = h('div', { class: 'veil' }, h('div', { class: 'modal folks', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Choisis ton peuple' }, h('h2', {}, 'Choisis ton peuple'),
+      h('p', {}, 'Pour toute la partie. Tes adversaires le découvriront à la fin du premier tour.'), h('div', { class: 'folk-list' }, cards), ok, h('button', { class: 'btn', onclick: () => this.fold() }, 'Voir la carte d’abord')));
+    document.body.append(this.folk); cards[0].focus({ preventScroll: true });
+  };
   private menu = () => {
     const p = this.p, list = [
       !this.wide && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.view.fit(); } }, icon('fit'), 'Voir toute la carte'),
@@ -381,7 +403,7 @@ export class GameScreen {
     const wait = this.ses.local || over ? 0 : this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).length;
     fill(this.flapJ, 'joueurs', small, wait ? 'Joueurs, en attente de' : 'Joueurs', glyph('ecu', 'user', 21), wait, () => [h('ul', { class: 'jl' }, this.p.seats.map((s, i) => {
       const f = v.players[i].faction, st = !v.players[i].alive ? ['close', 'Éliminé'] : over ? (v.winner === i ? ['hill', 'Gagnant'] : ['', '']) : this.ses.local ? ['', s.bot ? 'IA' : ''] : s.committed ? ['check', 'Validé'] : ['hourglass', 'Réfléchit'];
-      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, h('i', { class: 'dot' }), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, f !== 'aucun' && h('small', {}, FACTIONS[f].name)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
+      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, h('i', { class: 'dot' }), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
     }))]);
   }
   /** Ce qui se joue avant les déplacements, pour lire tout le tour au même endroit. */
@@ -435,6 +457,8 @@ export class GameScreen {
       kids.push(h('div', { class: 'line' }, h('b', { class: 'cardic' }, icon(this.picking.card.type)), h('div', { class: 'grow' }, h('strong', {}, c.name), h('p', {}, c.pick[this.picking.got.length])), h('button', { class: 'btn', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler')));
     } else if (this.p.status === 'over') {
       const w = v.winner!; kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, w === this.p.me ? 'Victoire !' : `${this.who(w)} l’emporte`), h('p', {}, v.winBy === 'collines' ? 'Les trois collines étaient tenues en fin de tour.' : 'Il ne reste plus personne en face.')), h('button', { class: 'btn primary', onclick: this.leave }, 'Accueil')));
+    } else if (v.offer) {
+      kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, 'Choisis ton peuple'), h('p', {}, 'Tu pourras ensuite donner tes ordres.'))));
     } else if (L) {
       const wait = this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).map((s) => s.name), alive = v.players[this.p.me].alive;
       kids.push(h('div', { class: 'line' }, wait.length > 0 && h('span', { class: 'wait' }, icon('hourglass', 30)), h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…'))));
@@ -617,5 +641,5 @@ export function rules(p?: Packet) {
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
     s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),
     s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre, visible quand la région l’est. Celui qui prend la région gagne une carte au hasard, une seule fois.`),
-    s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), Object.entries(FACTIONS).filter(([k]) => k !== 'aucun').map(([, f]) => `${f.name} : ${f.desc}`).join(' '))));
+    s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), 'Au premier tour, chacun choisit entre trois peuples tirés au hasard. Ils restent secrets jusqu’à la fin de ce tour. ', PLAYABLE.map((f) => `${FACTIONS[f].name} : ${FACTIONS[f].desc}`).join(' '))));
 }
