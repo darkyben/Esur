@@ -13,23 +13,24 @@
 
   /* Boutons */
   .btn, .ib, .skip, .duo button, .gamerow {
-    color: #f1e6cd; background: none; border: 1px solid transparent; border-image: url(./fantasy/bouton-fer.webp) 30 fill / 10px stretch; border-radius: 8px;
+    color: #f1e6cd; border: 1px solid transparent; border-image: url(./fantasy/bouton-fer.webp) 30 fill / 10px stretch; border-radius: 8px;
+    background: linear-gradient(#303136, #303136) center / calc(100% - 10px) calc(100% - 10px) no-repeat; /* sous les raccords de l'image, aux tailles non entières */
   }
   .btn:hover, .ib:hover, .skip:hover, .duo button:hover, .gamerow:hover { filter: brightness(1.18); }
   .btn:active, .ib:active, .skip:active, .duo button:active, .commit:active { filter: brightness(.88); transform: translateY(1px); }
   .btn .ic, .ib .ic, .skip .ic { color: #dcb67c; }
   .ib { color: #dcb67c; }
   .btn.primary, .commit {
-    color: #2a1a06; border: 1px solid transparent; border-image: url(./fantasy/bouton-or.webp) 54 fill / 18px stretch; background: none; text-shadow: 0 1px #ffe9ab73; border-radius: 10px;
+    color: #2a1a06; border: 1px solid transparent; border-image: url(./fantasy/bouton-or.webp) 54 fill / 18px stretch; background: linear-gradient(#c0902f, #c0902f) center / calc(100% - 14px) calc(100% - 14px) no-repeat; text-shadow: 0 1px #ffe9ab73; border-radius: 10px;
   }
   .btn.primary { padding: 0 20px; min-height: 50px; } .btn.primary.small { border-image-width: 14px; min-height: 44px; padding: 0 16px; } .btn.big { min-height: 58px; }
   .btn.primary .ic, .commit .ic { color: #2a1a06; }
   .btn[disabled], .commit[disabled] { opacity: 1; filter: grayscale(.75) brightness(.6); }
   .btn.danger, .bubble .cancel { color: #ff9f86; } .btn.danger .ic { color: #ff9f86; }
   .btn.strong { color: #f3cd80; }
-  .btn.link { border-image-source: none; color: var(--ink); }
+  .btn.link { border-image-source: none; background: none; color: var(--ink); }
   .btn.next em { background: #2a1a06; color: #f3cd80; text-shadow: none; }
-  .ib.sm { border-image-source: none; }
+  .ib.sm { border-image-source: none; background: none; }
 
   /* Plaques de fer rivetées */
   .form, .bubble { border: 1px solid transparent; background: url(./fantasy/fer.webp) 0 0 / 128px content-box, #25272b padding-box; border-image: url(./fantasy/cadre.webp) 66 fill / 22px stretch; border-radius: 4px; box-shadow: none; }
@@ -80,7 +81,7 @@
   .trio button.on .ic { color: #fff0c8; }
   .placed, .state { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 8px; color: #c9a474; border: 1px solid transparent; border-image: url(./fantasy/badge.webp) 36 fill / 12px stretch; white-space: nowrap; } .placed::before { content: ''; width: 24px; height: 24px; margin-left: -4px; background: url(./fantasy/glyphe-armes.webp) center / contain no-repeat; flex: none; }
   .placed.todo { box-shadow: 0 0 12px #e3a94366; } .placed b { color: #a8d98a; } .placed.todo b { color: #fff0cf; }
-  .commit { min-height: 52px; } .commit.undo { border: 1px solid transparent; border-image: url(./fantasy/bouton-fer.webp) 30 fill / 10px stretch; color: #f1e6cd; text-shadow: none; background: none; } .commit.undo .ic { color: #dcb67c; }
+  .commit { min-height: 52px; } .commit.undo { border: 1px solid transparent; border-image: url(./fantasy/bouton-fer.webp) 30 fill / 10px stretch; color: #f1e6cd; text-shadow: none; background: #303136 content-box; } .commit.undo .ic { color: #dcb67c; }
   .duo button.on { border-image-source: url(./fantasy/bouton-or.webp); border-image-slice: 54 fill; border-image-width: 14px; color: #2a1a06; } .duo button, .skip { min-height: 42px; }
 
   /* Autour de la carte */

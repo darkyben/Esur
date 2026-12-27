@@ -16,6 +16,10 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 - Les résultats sont dans l'annuaire (`Hub`), le film d'une partie en ligne dans son objet `Game`. Les parties solo sont envoyées par l'appareil une fois finies.
 - Schéma : `Hub` ajoute ses tables et colonnes au démarrage (`addColumn`), sans rien effacer. Les parties finies avant l'historique y entrent à la première visite du profil.
 
+## Habillage fantastique
+
+`src/client/fantasy.css` habille le thème fantastique (le thème spatial n'est pas touché). Ses images, environ 85 Ko en tout, sont calculées par `python3 tools/habillage.py` (numpy et Pillow) : changer une couleur ou un cadre se fait là, puis on relance le script.
+
 ## Lancer
 
 ```sh
