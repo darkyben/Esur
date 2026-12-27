@@ -7,7 +7,7 @@ export const GENES = {
   hill: 5, hillPull: 2, hillFinish: 12, hillBlock: 12, firstCapture: 3,
   cost: 0.45, deployCost: 0.25, expect: 0.35, margin: 0.5, threshold: 0.5,
   guard: 0.5, guardHill: 1.5, threat: 0.5, push: 0.7, enemyFirst: 0.5, defendShare: 0.3, bomb: 6, swap: 6,
-  guess: 3, guessGrow: 0.4, regroup: 2, rampart: 2, hidden: 2.5, chain: 1,
+  guess: 3, guessGrow: 0.4, regroup: 2, rampart: 2, hidden: 2.5, chain: 1, creep: 2,
 };
 export type Genome = Record<keyof typeof GENES, number>;
 export const GENE_KEYS = Object.keys(GENES) as (keyof typeof GENES)[];
@@ -51,6 +51,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08):
     let x = g.territory + (v.owner[t] === NEUTRAL ? g.neutral : g.enemy);
     x += (g.region * rv) / Math.pow(Math.max(1, regionLeft[r]), g.regionFocus);
     if (regionHeld[r]) x += g.deny * rv;
+    if (v.creeps?.includes(t)) x += g.creep;
     let pull = 0;
     for (const h of hills) {
       if (v.owner[h] === me) continue;

@@ -25,6 +25,10 @@ export interface Settings {
   /** Poids des contenus de coffre. */
   chest: Record<CardType, number>;
   factions: boolean;
+  /** Effet d'une colline tenue sur les renforts du tour suivant. Négatif : la garder coûte. */
+  hillIncome: number;
+  /** Mode Creep, cumulable : des neutres mieux défendus gardent un coffre. */
+  creep: boolean;
 }
 
 export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
@@ -37,6 +41,8 @@ export interface GameState {
   cycle: number[];
   /** Joueurs dont l'éclaireur est actif pendant le tour en cours de planification. */
   scouting: number[];
+  /** Territoires dont le coffre n'a pas encore été pris. Absent : partie d'avant le mode Creep. */
+  creeps?: number[];
   winner: number | null; winBy?: 'collines' | 'elimination';
 }
 
@@ -54,6 +60,7 @@ export type GameEvent =
   | { k: 'elimine'; p: number }
   /** Un changement aperçu sans en connaître la cause (colline, brouillard léger). */
   | { k: 'vue'; p: -1 }
+  /** `hill` : territoire du coffre (une colline dans les anciennes parties, un creep sinon). */
   | { k: 'coffre'; p: number; hill: number; type: CardType | null }
   | { k: 'fragment'; p: number; complete: boolean }
   | { k: 'victoire'; p: number; by: 'collines' | 'elimination' };
@@ -65,5 +72,7 @@ export interface View {
   owner: number[]; armies: (number | null)[];
   players: { alive: boolean; faction: FactionId; out?: number }[];
   cards: Card[]; pieces: number; income: number;
+  /** Coffres encore à prendre, parmi les territoires visibles. */
+  creeps?: number[];
   winner: number | null; winBy?: 'collines' | 'elimination';
 }

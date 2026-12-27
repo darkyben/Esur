@@ -64,7 +64,7 @@ function identify(then: () => void) {
 }
 
 function create(solo: boolean) {
-  const n: NewGame = { mapId: store.get('map', DEFAULTS.mapId), mode: 'collines', fog: 'normal', theme: theme(), players: 4, bots: 0, turnHours: 72, factions: false, faction: 'voile' };
+  const n: NewGame = { mapId: store.get('map', DEFAULTS.mapId), mode: 'collines', fog: 'normal', theme: theme(), players: 4, bots: 0, turnHours: 72, factions: false, faction: 'voile', creep: store.get('creep', false) };
   if (!isMap(n.mapId)) n.mapId = DEFAULTS.mapId;
   const maps = h('div', { class: 'field' }), drawMaps = () => maps.replaceChildren(h('span', { class: 'label' }, 'Carte'), h('div', { class: 'maps', role: 'group', 'aria-label': 'Carte' }, OFFERED.map((id) => {
     const m = MAPS[id], [x0, y0, x1, y1] = m.bbox;
@@ -82,7 +82,8 @@ function create(solo: boolean) {
     identify(async () => { try { const p = await api<Packet>('/games', 'POST', n); openGame(p.code); } catch (e) { fail(e); } });
   };
   shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: home }, icon('back')), h('h1', { class: 'sub' }, solo ? 'Partie solo' : 'Nouvelle partie')),
-    h('div', { class: 'form' }, maps, seg<NewGame['mode']>('Mode', [['collines', 'Trois collines'], ['conquete', 'Conquête']], n.mode, (v) => { n.mode = v; }), seg<number>('Joueurs', [2, 3, 4, 5].map((x) => [x, String(x)]), n.players, (v) => { n.players = v; drawBots(); }), bots,
+    h('div', { class: 'form' }, maps, seg<NewGame['mode']>('Mode', [['collines', 'Trois collines'], ['conquete', 'Conquête']], n.mode, (v) => { n.mode = v; }),
+      seg<string>('Creeps (neutres à 5 défenseurs, avec un coffre)', [['non', 'Non'], ['oui', 'Oui']], n.creep ? 'oui' : 'non', (v) => { n.creep = v === 'oui'; store.set('creep', n.creep); }), seg<number>('Joueurs', [2, 3, 4, 5].map((x) => [x, String(x)]), n.players, (v) => { n.players = v; drawBots(); }), bots,
       seg<NewGame['fog']>('Brouillard de guerre', [['normal', 'Normal'], ['leger', 'Léger'], ['aucun', 'Aucun']], n.fog, (v) => { n.fog = v; }),
       !solo && seg<number>('Temps par tour', [...TURN_HOURS.map((x) => [x, x / 24 + ' j'] as [number, string]), [0, 'Sans limite']], 72, (v) => { n.turnHours = v || null; }),
       seg<Theme>('Univers', [['fantastique', 'Fantastique'], ['spatial', 'Spatial']], n.theme, (v) => { n.theme = v; setTheme(v); }),
@@ -108,6 +109,7 @@ function showLobby(ses: OnlineSession) {
     setTheme(p.theme); const missing = p.seats.filter((x) => x.empty).length, facs = Object.entries(FACTIONS).filter(([k]) => k !== 'aucun');
     shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: () => { go('/'); home(); } }, icon('back')), h('h1', { class: 'sub' }, 'Partie ' + p.code)),
       h('div', { class: 'form' }, h('ol', { class: 'lobby' }, p.seats.map((x, i) => h('li', { class: 'p' + i }, h('i', {}), h('span', { class: 'grow' }, x.empty ? 'Place libre' : x.name), x.faction !== 'aucun' && h('small', {}, FACTIONS[x.faction].name), x.bot && icon('bot', 18)))),
+        h('p', { class: 'note' }, [MAPS[p.settings.mapId].name, p.settings.mode === 'conquete' ? 'Conquête' : 'Trois collines', p.settings.creep && 'Creeps'].filter(Boolean).join(', ')),
         p.settings.factions && h('div', { class: 'field' }, h('span', { class: 'label' }, 'Ton peuple'), facs.map(([k, f]) => h('button', { class: 'pick' + (p.seats[p.me].faction === k ? ' on' : ''), onclick: async () => { try { ses.packet = await api('/games/' + p.code + '/faction', 'POST', { faction: k }); draw(); } catch (e) { fail(e); } } }, h('strong', {}, f.name), h('small', {}, f.desc)))),
         h('button', { class: 'btn big' + (missing ? ' primary' : ''), onclick: () => shareGame(p.code) }, icon('share'), 'Inviter tes amis'),
         p.host ? h('button', { class: 'btn big' + (missing ? '' : ' primary'), onclick: () => ses.start().catch(fail) }, missing ? `Commencer avec ${missing} IA à la place` : 'Commencer') : h('p', { class: 'note' }, 'La partie démarre quand son créateur la lance.')));
