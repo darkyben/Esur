@@ -104,6 +104,7 @@
     border: 14px solid transparent; padding: 16px 18px 18px; background: url(./fantasy/parchemin.webp) 0 0 / 120px padding-box; border-image: url(./fantasy/feuille.webp) 75 / 25px stretch; border-radius: 0; filter: drop-shadow(0 14px 26px #000b);
   }
   .modal h2 { font-size: 23px; } .modal input[type='text'], .modal input[type='password'] { background: #e2cb9f; border-color: #8c6b3f; box-shadow: inset 0 2px 4px #5b3e1a66; } .modal ::placeholder { color: #75593a; }
+  .power { display: grid; }   .cardic.art { background: none; border-radius: 14%; width: var(--art); height: var(--art); box-shadow: 0 2px 5px #0007; } .art img { display: block; width: 100%; height: 100%; } .art svg { display: none; }
   .loot .cardic { width: 88px; height: 88px; } .modal .chest { color: #7b3f0c; }
   .toast { background: url(./fantasy/fer.webp) 0 0 / 128px #22262b; color: #f1e6cd; box-shadow: 0 0 0 1px #0c0c0d, 0 0 0 2.5px #a5784d, 0 0 0 3.5px #0c0c0d, 0 8px 20px #000a; border-radius: 3px; }
 

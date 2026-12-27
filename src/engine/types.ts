@@ -1,3 +1,4 @@
+/** `eclaireur` est la Longue-vue : l'ancien nom reste pour les parties déjà commencées. */
 export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart';
 export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete';
@@ -52,7 +53,7 @@ export interface GameState {
   owner: number[]; armies: number[]; players: PlayerState[];
   /** Ordre de jeu cyclique : tiré au sort au tour 1, inversé un tour sur deux. */
   cycle: number[];
-  /** Joueurs dont l'éclaireur est actif pendant le tour en cours de planification. */
+  /** Joueurs dont la longue-vue est active pendant le tour en cours de planification. */
   scouting: number[];
   /** Territoires dont le coffre n'a pas encore été pris. Absent : partie d'avant le mode Creep. */
   creeps?: number[];

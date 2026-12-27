@@ -1,6 +1,8 @@
 import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, PLAYABLE, UNKNOWN, fight, guardOf, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
+import { art, cardArt, folkArt, powerArt } from './art';
 import { MapView, type Arrow } from './mapview';
+import { RematchBox, rematchLine } from './rematch';
 import type { Session } from './session';
 import { glyph, h, icon, modal, motion, plural, store, toast } from './ui';
 
@@ -8,11 +10,9 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
   renfort: { name: 'Renfort', desc: '+5 armées à placer ce tour-ci.', pick: [] },
   echange: { name: 'Échange', desc: 'Permute les armées de deux de tes territoires, même éloignés.', pick: ['Choisis le premier territoire', 'Choisis le second territoire'] },
   bombe: { name: 'Bombe', desc: 'Détruit la moitié des armées d’un territoire voisin.', pick: ['Choisis un territoire voisin à bombarder'] },
-  eclaireur: { name: 'Éclaireur', desc: 'Révèle toute la carte au prochain tour.', pick: [] },
+  eclaireur: { name: 'Longue-vue', desc: 'Au prochain tour, tu vois un territoire plus loin : les voisins de tes voisins.', pick: [] },
   rempart: { name: 'Rempart', desc: 'Un de tes territoires défend à 1,0 au lieu de 0,7 pendant ce tour.', pick: ['Choisis le territoire à protéger'] },
 };
-/** Un peuple sans icône ici reçoit l'étoile. */
-const FOLK_ICONS: Partial<Record<FactionId, string>> = { voile: 'eclaireur', horde: 'ordre', bastion: 'rempart', moisson: 'renfort' };
 type Mode = 'explorer' | 'renforts' | 'ordres';
 const MODES: [Mode, string, string, string][] = [['explorer', 'Explorer', 'eclaireur', 'oeil'], ['renforts', 'Renforts', 'renfort', 'tour'], ['ordres', 'Ordres', 'ordre', 'fleche']];
 type Tab = 'ordres' | 'zones' | 'cartes' | 'journal' | 'joueurs';
@@ -35,7 +35,7 @@ export class GameScreen {
   private cap = h('div', { class: 'caption', role: 'status' });
   private clock = 0; private turnKey = ''; private rp = { playing: true, speed: store.get('speed', 1), skip: false, step: false, back: false, all: false, abort: 0 };
 
-  constructor(private ses: Session, private exit: () => void) {
+  constructor(private ses: Session, private exit: () => void, private enter: (to: string | Session) => void) {
     const p = ses.packet, stage = h('div', { class: 'stage' });
     this.root = h('main', { class: 'game' }, stage, this.hud, this.ilot, this.side, this.cap,
       h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.flapO, this.flapJ, this.dock, this.bubble);
@@ -62,11 +62,13 @@ export class GameScreen {
   private rn(r: number) { const d = this.map.regions[r]; return this.p.theme === 'spatial' ? d.sci : d.name; }
   private who(p: number) { return p < 0 ? 'Neutre' : p === this.p.me ? 'Toi' : this.p.seats[p].name; }
 
-  destroy() { this.fold(); this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  destroy() { this.fold(); this.closeEnd(); this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  private follow = (to: string | Session) => { this.closeEnd(); this.destroy(); this.enter(to); };
   private leave = () => { this.destroy(); this.exit(); };
 
   // ---------- Synchronisation avec la partie ----------
   private sync(first = false) {
+    this.end?.box.draw();
     if (this.p.status === 'lobby' || !this.p.view) return;
     const key = this.p.code + ':' + this.v.turn + ':' + this.p.status;
     if (key !== this.turnKey) {
@@ -81,7 +83,7 @@ export class GameScreen {
         return;
       }
       this.mode = 'plan'; this.draw();
-      if (first) requestAnimationFrame(() => this.home(false));
+      if (first) requestAnimationFrame(() => { this.home(false); if (this.p.status === 'over' && !this.p.rematch?.out.includes(this.p.me)) { this.view.fit(false); this.openEnd(); } });
       if (this.v.offer) this.askFaction(); else this.fold();
       return;
     }
@@ -302,7 +304,7 @@ export class GameScreen {
     } }, 'Choisir ce peuple');
     const cards = offer.map((f) => h('button', { class: 'folk', 'aria-pressed': 'false', onclick: () => {
       got = f; ok.disabled = false; cards.forEach((c, i) => { const on = offer[i] === f; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
-    } }, h('b', { class: 'cardic' }, icon(FOLK_ICONS[f] ?? 'hill', 30)), h('strong', {}, FACTIONS[f].name), h('small', {}, FACTIONS[f].desc)));
+    } }, folkArt(f, 72), h('strong', {}, FACTIONS[f].name), h('small', {}, powerArt(f), h('span', {}, FACTIONS[f].desc))));
     this.folk = h('div', { class: 'veil' }, h('div', { class: 'modal folks', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Choisis ton peuple' }, h('h2', {}, 'Choisis ton peuple'),
       h('p', {}, 'Pour toute la partie. Tes adversaires le découvriront à la fin du premier tour.'), h('div', { class: 'folk-list' }, cards), ok, h('button', { class: 'btn', onclick: () => this.fold() }, 'Voir la carte d’abord')));
     document.body.append(this.folk); cards[0].focus({ preventScroll: true });
@@ -314,7 +316,7 @@ export class GameScreen {
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); rules(p); } }, icon('log'), 'Règles'),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); motion.set(!motion.calm); toast(motion.calm ? 'Animations réduites' : 'Animations activées'); this.draw(); } }, icon('step'), motion.calm ? 'Activer les animations' : 'Réduire les animations'),
       !this.ses.local && h('button', { class: 'btn', onclick: () => shareGame(p.code) }, icon('share'), 'Copier le lien de la partie'),
-      p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn danger', onclick: () => { document.querySelector('.veil')?.remove(); modal('Abandonner la partie ?', this.ses.local ? 'Cette partie solo sera effacée.' : 'Une IA jouera à ta place jusqu’à la fin. Tu ne pourras pas revenir.', [{ label: 'Abandonner', run: async () => { try { await this.ses.resign(); this.leave(); } catch (e) { toast((e as Error).message); } } }, { label: 'Continuer à jouer', primary: true }]); } }, icon('close'), 'Abandonner')];
+      p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn danger', onclick: () => { document.querySelector('.veil')?.remove(); modal('Abandonner la partie ?', this.ses.local ? 'Cette partie solo sera effacée.' : 'Une IA jouera à ta place jusqu’à la fin. Tu ne pourras pas revenir.', [{ label: 'Abandonner', run: async () => { const k = 'seen:' + p.code, seen = store.get(k, 0); try { if (!this.ses.local) store.set(k, 1e9); await this.ses.resign(); if (this.p.status === 'over' && !this.ses.local) this.openEnd(); else this.leave(); } catch (e) { store.set(k, seen); toast((e as Error).message); } } }, { label: 'Continuer à jouer', primary: true }]); } }, icon('close'), 'Abandonner')];
     modal('Partie ' + (this.ses.local ? 'solo' : p.code), h('div', { class: 'stack' }, list));
   };
 
@@ -403,7 +405,7 @@ export class GameScreen {
     const wait = this.ses.local || over ? 0 : this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).length;
     fill(this.flapJ, 'joueurs', small, wait ? 'Joueurs, en attente de' : 'Joueurs', glyph('ecu', 'user', 21), wait, () => [h('ul', { class: 'jl' }, this.p.seats.map((s, i) => {
       const f = v.players[i].faction, st = !v.players[i].alive ? ['close', 'Éliminé'] : over ? (v.winner === i ? ['hill', 'Gagnant'] : ['', '']) : this.ses.local ? ['', s.bot ? 'IA' : ''] : s.committed ? ['check', 'Validé'] : ['hourglass', 'Réfléchit'];
-      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, h('i', { class: 'dot' }), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
+      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, h('i', { class: 'dot' }), f !== 'aucun' && !v.players[i].hush && folkArt(f, 28), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
     }))]);
   }
   /** Ce qui se joue avant les déplacements, pour lire tout le tour au même endroit. */
@@ -436,7 +438,7 @@ export class GameScreen {
   private drawSmallDock() {
     const v = this.v, sel = this.sel, free = !this.locked && !this.picking, low = this.tab && this.tab !== 'ordres' && this.tab !== 'joueurs' ? this.tab : null; let line: any = null;
     if (this.picking) line = h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, CARDS[this.picking.card.type].name), h('p', {}, CARDS[this.picking.card.type].pick[this.picking.got.length])), h('button', { class: 'btn small', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler'));
-    else if (this.p.status === 'over') line = h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, v.winner === this.p.me ? 'Victoire !' : `${this.who(v.winner!)} l’emporte`)));
+    else if (this.p.status === 'over') line = h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.verdict()), h('p', {}, rematchLine(this.p, this.ses.local).text)), this.rematchBtn('small'));
     else if (free && !this.tab) {
       if (this.region !== null) line = this.regionLine(this.region);
       else if (this.phase === 'explorer') line = sel !== null && this.exploreDock();
@@ -454,9 +456,9 @@ export class GameScreen {
     if (this.mode === 'replay') return this.drawReplayDock();
     if (this.picking) {
       const c = CARDS[this.picking.card.type];
-      kids.push(h('div', { class: 'line' }, h('b', { class: 'cardic' }, icon(this.picking.card.type)), h('div', { class: 'grow' }, h('strong', {}, c.name), h('p', {}, c.pick[this.picking.got.length])), h('button', { class: 'btn', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler')));
+      kids.push(h('div', { class: 'line' }, cardArt(this.picking.card.type), h('div', { class: 'grow' }, h('strong', {}, c.name), h('p', {}, c.pick[this.picking.got.length])), h('button', { class: 'btn', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler')));
     } else if (this.p.status === 'over') {
-      const w = v.winner!; kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, w === this.p.me ? 'Victoire !' : `${this.who(w)} l’emporte`), h('p', {}, v.winBy === 'collines' ? 'Les trois collines étaient tenues en fin de tour.' : 'Il ne reste plus personne en face.')), h('button', { class: 'btn primary', onclick: this.leave }, 'Accueil')));
+      kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, this.verdict()), h('p', {}, rematchLine(this.p, this.ses.local).text)), h('button', { class: 'btn', onclick: this.leave }, 'Accueil'), this.rematchBtn()));
     } else if (v.offer) {
       kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, 'Choisis ton peuple'), h('p', {}, 'Tu pourras ensuite donner tes ordres.'))));
     } else if (L) {
@@ -515,7 +517,7 @@ export class GameScreen {
       const need = this.p.settings.piecesPerCard;
       return h('div', { class: 'cards' }, v.cards.map((c) => {
         const used = this.draft.cards.find((x) => x.id === c.id);
-        return h('div', { class: 'card' + (used ? ' used' : '') }, h('b', { class: 'cardic' }, icon(c.type)), h('div', { class: 'grow' }, h('strong', {}, CARDS[c.type].name), h('p', {}, used?.target !== undefined ? 'Cible : ' + [used.target, used.target2].filter((x) => x !== undefined).map((x) => this.tn(x!)).join(' et ') : CARDS[c.type].desc)),
+        return h('div', { class: 'card' + (used ? ' used' : '') }, cardArt(c.type), h('div', { class: 'grow' }, h('strong', {}, CARDS[c.type].name), h('p', {}, used?.target !== undefined ? 'Cible : ' + [used.target, used.target2].filter((x) => x !== undefined).map((x) => this.tn(x!)).join(' et ') : CARDS[c.type].desc)),
           !this.locked && h('button', { class: 'btn small', onclick: () => (used ? this.cancelCard(c.id) : this.startCard(c)) }, used ? 'Annuler' : 'Jouer'));
       }), h('div', { class: 'pieces' }, h('span', { class: 'pips' }, Array.from({ length: need }, (_, i) => h('i', { class: i < v.pieces ? 'got' : 'neutral' }))), h('p', {}, `${v.pieces} fragment${v.pieces > 1 ? 's' : ''} sur ${need}. Prends au moins un territoire par tour pour en gagner un.`)));
     }
@@ -614,13 +616,26 @@ export class GameScreen {
     const again = store.get('seen:' + this.p.code, 0) >= this.p.replay!.turn;
     store.set('seen:' + this.p.code, this.p.replay!.turn); this.rp.abort++;
     this.cap.className = 'caption'; this.mode = 'plan'; this.draw();
-    if (this.p.status === 'over') { this.view.fit(); modal(this.v.winner === this.p.me ? 'Victoire !' : `${this.who(this.v.winner!)} l’emporte`, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : 'Il ne reste plus personne en face.', [{ label: 'Regarder la carte', primary: true }]); return; }
+    if (this.p.status === 'over') { this.view.fit(); this.openEnd(); return; }
     this.home(); if (!again) this.openChests(chests);
+  }
+  /** Place gagnante, sauf si le joueur l'avait laissée à l'IA. */
+  private verdict() { const w = this.v.winner!, s = this.p.seats[w]; return w === this.p.me && (this.ses.local || !s.bot) ? 'Victoire !' : `${w === this.p.me ? s.name : this.who(w)} l’emporte`; }
+  /** Fenêtre de fin : le résultat, puis la revanche. Elle suit la partie en direct. */
+  private end: { box: RematchBox; close: () => void } | null = null;
+  private closeEnd() { this.end?.close(); this.end = null; }
+  private openEnd = () => {
+    this.closeEnd(); const box = new RematchBox(this.ses, this.follow);
+    this.end = { box, close: modal(this.verdict(), h('div', { class: 'stack' }, h('p', {}, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : 'Il ne reste plus personne en face.'), box.el), [{ label: 'Regarder la carte' }]) };
+  };
+  private rematchBtn(cls = '') {
+    const r = this.p.rematch, { button } = rematchLine(this.p, this.ses.local); if (!button) return null;
+    return h('button', { class: 'btn primary ' + cls, onclick: () => (r?.code ? this.follow(r.code) : this.openEnd()) }, button);
   }
   private openChests(list: SeenEvent[]) {
     const e = list[0]; if (!e || e.k !== 'coffre' || !e.type) return;
-    const c = CARDS[e.type], loot = h('div', { class: 'loot', hidden: true }, h('b', { class: 'cardic' }, icon(e.type, 34)), h('strong', {}, c.name), h('p', {}, c.desc));
-    const chest = h('button', { class: 'chest', 'aria-label': 'Ouvrir le coffre', onclick: () => { chest.classList.add('open'); chest.setAttribute('disabled', ''); setTimeout(() => { loot.hidden = false; chest.hidden = true; btn.hidden = false; btn.focus(); }, 420); } }, icon('chest', 74), h('span', {}, 'Touche pour ouvrir'));
+    const c = CARDS[e.type], loot = h('div', { class: 'loot', hidden: true }, cardArt(e.type, 88), h('strong', {}, c.name), h('p', {}, c.desc));
+    const chest = h('button', { class: 'chest', 'aria-label': 'Ouvrir le coffre', onclick: () => { chest.classList.add('open'); chest.setAttribute('disabled', ''); setTimeout(() => { loot.hidden = false; chest.hidden = true; btn.hidden = false; btn.focus(); }, 420); } }, art('coffre', 'chest', 96), h('span', {}, 'Touche pour ouvrir'));
     const btn = h('button', { class: 'btn primary', hidden: true, onclick: () => { box.remove(); if (list.length > 1) this.openChests(list.slice(1)); } }, list.length > 1 ? 'Coffre suivant' : 'Garder la carte');
     const box = h('div', { class: 'veil' }, h('div', { class: 'modal center', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Coffre' }, h('h2', {}, `Coffre : ${this.tn(e.hill)}`), chest, loot, btn));
     document.body.append(box); chest.focus();
@@ -641,5 +656,6 @@ export function rules(p?: Packet) {
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
     s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),
     s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre, visible quand la région l’est. Celui qui prend la région gagne une carte au hasard, une seule fois.`),
-    s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), 'Au premier tour, chacun choisit entre trois peuples tirés au hasard. Ils restent secrets jusqu’à la fin de ce tour. ', PLAYABLE.map((f) => `${FACTIONS[f].name} : ${FACTIONS[f].desc}`).join(' '))));
+    s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), 'Au premier tour, chacun choisit entre trois peuples tirés au hasard. Ils restent secrets jusqu’à la fin de ce tour.'),
+    s?.factions && PLAYABLE.map((f) => h('p', { class: 'folk-rule' }, folkArt(f, 40), h('span', {}, h('b', {}, FACTIONS[f].name + '. '), FACTIONS[f].desc)))));
 }

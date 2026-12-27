@@ -39,7 +39,7 @@ export const glyph = (name: string, line: string, size = 20) => h('span', { clas
 let toastTimer = 0;
 export function toast(text: string) {
   let el = document.querySelector<HTMLElement>('.toast');
-  if (!el) { el = h('div', { class: 'toast', role: 'status' }); document.body.append(el); }
+  if (!el) { el = h('div', { class: 'toast', role: 'status' }); document.documentElement.append(el); /* hors du body : le message survit à un changement de page */ }
   el.textContent = text; el.classList.add('on');
   clearTimeout(toastTimer); toastTimer = window.setTimeout(() => el!.classList.remove('on'), 2600);
 }

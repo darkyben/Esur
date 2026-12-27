@@ -1,0 +1,27 @@
+# Banque d'icônes
+
+Planches fournies par ben, découpées par `tools/icones.py`. Chaque icône est un fichier `public/icones/<nom>.webp` (108 à 160 px), chargé seulement quand il s'affiche.
+
+Dans le code : `art('longue-vue', 'eclaireur', 44)` (src/client/art.ts, où se trouvent aussi les images des modes, peuples et cartes). Le deuxième argument est l'icône au trait montrée dans le thème spatial, ou si l'image manque. Le nom est vérifié à la compilation. `-v2`, `-v3` : variantes du même dessin.
+
+![Toutes les icônes](icones.jpg)
+
+## Modes de jeu et peuples
+
+`assaut-chateau`, `banniere-rouge`, `chateau-epees`, `chateau-couronne`, `trone`, `colline-couronne`, `canon`, `catapulte`, `porte-en-ruine`, `lames-en-feu`, `crane-en-feu`, `duel-gantelets`, `crane-en-feu-v2`, `campagne-en-feu`, `gantelet-en-feu`, `carte-campagne`, `chaine-brisee-torche`, `banniere-flamme`, `ecu-epees`, `ecu-epees-v2`, `bouclier-fleches`, `fort-bouclier`, `drapeau-conquis`, `alliance`, `orc`, `haches-croisees`, `casque-cornu`, `arc`, `lune-etoile`, `feuillage`, `arbre`, `enclume-marteau`, `marteaux-croises`, `nain`, `montagne-runes`, `embleme-aigle`, `oiseau-etoile`, `fleches-croisees`, `tete-aigle`, `epis`, `besace`, `porte-ronde`, `fer-a-cheval`, `lanterne-arc`, `blason-lion`, `tour-couronne`, `lion`, `casque-etendards`, `main-squelette`, `sablier-aile`, `feu-et-eau`, `oeil-esprit`, `tridents-vagues`, `pieuvre`, `engrenage-cle`, `gobelin`, `ours`, `patte`, `cristal-arcane`, `grimoire-sceptre`
+
+## Pouvoirs
+
+`renfort-plus-1`, `attaque-multiple`, `mobilisation`, `logistique`, `embuscade`, `avant-garde`, `retraite`, `sacrifice`, `dissimulation`, `brouillard`, `espionnage`, `contre-espionnage`, `infiltration`, `sabotage`, `illusion`, `revelation`, `ferveur`, `provocation`, `inspiration`, `intimidation`, `malediction`, `benediction`, `mutation`, `sangsue`
+
+## Tactique
+
+`couronne`, `etoile`, `epees-croisees`, `fleche`, `chateau`, `aile`, `bouclier-or`, `marteau`, `corne`, `marteau-v2`, `casque`, `ecu-vert`, `ecu-rouge`, `ecu-bleu`, `sceau-soleil`, `rune`, `engrenage`, `oeil-argent`
+
+## Objets, magie et chiffres
+
+`plus-1`, `plus-2`, `plus-3`, `plus-4`, `plus-5`, `moins-1`, `moins-2`, `fois-2`, `fois-3`, `niveau-1`, `niveau-2`, `niveau-3`, `niveau-4`, `niveau-5`, `chevrons-haut`, `chevrons-haut-triple`, `chevrons-bas-triple`, `cycle`, `cycle-v2`, `drapeaux-croises`, `epees-croisees-v2`, `dague`, `couteau`, `pointe-de-lance`, `lance`, `masse-a-pointes`, `hache-de-guerre`, `elephant`, `epee-de-feu`, `dague-sanglante`, `gantelet`, `poing-de-fer`, `poing-eclat`, `lame-cercle-de-feu`, `cible-crane`, `arme-lourde`, `hache`, `hache-v2`, `bouclier-brise`, `casque-perce`, `troupe`, `bottes-de-fer`, `bottes`, `fer-a-cheval-v2`, `drapeau`, `ailes`, `fleche-ailee`, `etendards`, `etendards-v2`, `forteresse-or`, `chateau-drapeau`, `gardes`, `armee`, `tour`, `tour-en-ruine`, `tour-en-ruine-v2`, `charrette`, `chariot`, `navire`, `pont`, `bouclier`, `bouclier-or-v2`, `bouclier-v2`, `bouclier-rond`, `bouclier-a-pointes`, `mur`, `palissade`, `palissade-v2`, `barricade`, `panneau-fleche`, `herse`, `porte`, `cadenas-de-fer`, `cadenas-or`, `chaine`, `chaine-v2`, `verrou`, `enclume`, `chateau-v2`, `tour-v2`, `capuche`, `oeil-cache`, `fumee`, `serrure`, `cadenas-or-v2`, `cadenas-or-v3`, `cle`, `cle-de-fer`, `main-ombre`, `main-ombre-v2`, `dague-ombre`, `pas-ombre`, `traces-de-pas`, `levres`, `murmure`, `masque`, `brume`, `nuages`, `toile-araignee`, `corde`, `oeil`, `oeil-rayonnant`, `oeil-or`, `longue-vue`, `rose-des-vents`, `carte-ancienne`, `torche`, `phare`, `phare-v2`, `feu-de-camp`, `flamme-or`, `rose-des-vents-v2`, `arbalete`, `epee-courte`, `hibou`, `aigle`, `aigle-v2`, `etoile-filante`, `orage`, `rune-v2`, `couronne-v2`, `couronne-v3`, `sceptre`, `lion-v2`, `lion-v3`, `corne-de-guerre`, `trompette`, `drapeau-v2`, `torche-v2`, `aureole`, `soleil`, `soleil-v2`, `soleil-plein`, `etoile-eclat`, `bouclier-etoile`, `poing-leve`, `poing-leve-v2`, `etoile-v2`, `embleme-aile`, `embleme-aile-v2`, `rune-v3`, `rune-v4`, `rune-v5`, `spirale`, `sceau-violet`, `orbe-violette`, `sceau-rouge`, `griffes`, `entrelacs-violet`, `esprit-bleu`, `etoile-de-glace`, `sceau-cristal`, `sceau-serrure`, `eclats-or`, `sceau-argent`, `foudre-bleue`, `soleil-argent`, `sceau-or`, `sceau-or-v2`, `ailes-lune`, `rune-v6`, `rune-v7`, `tourbillon`, `tourbillon-v2`, `oeil-violet`, `boule-de-cristal`, `cristal`, `flamme`, `goutte`, `eclair`, `tornade`, `rocher`, `eclipse`, `lune`, `etoile-eclat-v2`, `potion`, `parchemin`, `parchemin-scelle`, `baguette`, `main-ouverte`, `chaine-brisee`, `cercle-epines`, `ronces`, `racines`, `crane`, `os-croises`, `poison`, `serpent`, `main-sanglante`, `chair`, `main-sanglante-v2`, `main-sanglante-v3`, `sablier`, `horloge`, `horloge-retour`, `coeur-brise`, `coeur-brise-v2`, `bombe`, `bombe-v2`, `piege`, `piece`, `coffre`, `cle-v2`, `ble`, `marteaux-croises-v2`, `balance`, `boussole`, `bourse`, `corne-abondance`, `corne-abondance-v2`, `bourse-v2`, `provisions`, `pain`, `pain-v2`, `feu-de-camp-v2`, `lanterne`, `banniere`, `banniere-v2`, `poignee-de-main`, `balance-v2`
+
+## Signes sans cadre, fond transparent
+
+`signe-rune`, `signe-rune-v2`, `signe-plus-1`, `signe-plus-2`, `signe-moins-1`, `signe-fois-2`, `signe-sablier`, `signe-cadenas`, `signe-cle`, `signe-botte-ailee`, `signe-bouclier-eclate`, `signe-bouclier-fendu`, `signe-flamme`, `signe-oeil`, `signe-chevrons`, `signe-ecu`

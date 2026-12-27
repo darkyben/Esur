@@ -4,22 +4,32 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 
 ## Jouer
 
-- **Trois collines** (par défaut) : tenir les trois collines en fin de tour donne la victoire. Chaque colline tenue coûte 2 renforts par tour. Leur propriétaire est toujours visible.
-- **Creeps** (option, cumulable avec les deux modes) : environ 8 % des territoires sont des neutres à 4 défenseurs qui gardent un coffre ; celui qui prend le territoire gagne une carte au hasard.
-- **Conquête** : le dernier en jeu gagne.
+- **Trois collines** : tenir les trois collines en fin de tour donne la victoire. Chaque colline tenue coûte 2 renforts par tour. Leur propriétaire est toujours visible.
+- **Creeps** (option, cumulable avec les deux modes) : environ 8 % des territoires sont des neutres à 4 défenseurs qui gardent un coffre ; celui qui prend le territoire gagne une carte au hasard : Renfort, Échange, Bombe, Rempart ou Longue-vue (voir un territoire plus loin pendant un tour ; absente des parties sans brouillard).
+- **Conquête** (par défaut) : le dernier en jeu gagne.
 - Les règles de base sont celles de war.app : attaque 0,6, défense 0,7, sans hasard, toutes les armées d’un territoire peuvent partir (option « garde » pour en laisser une), 5 armées par tour plus le bonus de chaque zone tenue en entier.
 - **Peuples** (option, à l’essai) : au tout début du premier tour, chacun choisit entre trois peuples tirés au hasard. Le tirage est fait une seule fois, par le serveur, et deux joueurs peuvent avoir le même. Le choix reste secret jusqu’à la résolution. Les IA et les absents choisissent dans leur tirage (`botFaction` dans `src/ai/bot.ts`). Pour ajouter un peuple : une ligne dans `FACTIONS`, puis son nom dans `PLAYABLE` quand il est prêt pour les joueurs.
 
 ## Comptes et historique
 
 - L'accueil propose « Se connecter » et « Créer un compte » (identifiant et mot de passe). On peut aussi jouer avec un simple pseudo. Le compte (pseudo et mot de passe) est facultatif et garde tout ce qui a été joué en invité. Pas d'e-mail : un code de secours, montré une fois, permet de changer un mot de passe oublié.
+- `/amis` : demandes par identifiant ou par lien d'ami, joueurs déjà croisés. À la création, on coche les amis à inviter ; ils reçoivent une notification et une invitation sur leur accueil.
+- Une partie en ligne n'a pas de nombre de joueurs à choisir : elle commence avec les présents et les IA ajoutées dans le salon, 5 au maximum.
 - `/profil` : statistiques (toutes, entre amis, contre l'IA), bilan face à chaque ami, historique, réglages du compte. `/profil/partie/N` : classement, courbe et carte rejouée tour par tour.
 - Les résultats sont dans l'annuaire (`Hub`), le film d'une partie en ligne dans son objet `Game`. Les parties solo sont envoyées par l'appareil une fois finies.
 - Schéma : `Hub` ajoute ses tables et colonnes au démarrage (`addColumn`), sans rien effacer. Les parties finies avant l'historique y entrent à la première visite du profil.
 
+## Revanche
+
+À la fin d'une partie, le perdant choisit la carte et la revanche démarre aussitôt : mêmes réglages, mêmes joueurs, mêmes IA. Le perdant est le premier joueur éliminé ou parti (`losersFirst` dans `src/engine/results.ts`), sinon le plus petit score. Un joueur qui a abandonné retrouve l'accès à la partie une fois qu'elle est finie. Sans choix au bout de 12 h (`REMATCH_HOURS`), tout le monde peut choisir ; « Je ne rejoue pas » passe la main au perdant suivant et retire la place. Tout est dans `meta.rematch` de l'objet `Game` ; la nouvelle partie est ouverte par `relaunch`.
+
 ## Habillage fantastique
 
 `src/client/fantasy.css` habille le thème fantastique (le thème spatial n'est pas touché). Ses images, environ 85 Ko en tout, sont calculées par `python3 tools/habillage.py` (numpy et Pillow) : changer une couleur ou un cadre se fait là, puis on relance le script.
+
+## Banque d'icônes
+
+338 icônes nommées dans `public/icones`, index illustré dans [docs/icones.md](docs/icones.md). `art('longue-vue', 'eclaireur')` en affiche une ; les images des modes, peuples, pouvoirs et cartes se règlent dans `src/client/art.ts`. Pour redécouper les planches : `tools/icones.py`.
 
 ## Interface sur petit écran
 

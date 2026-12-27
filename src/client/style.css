@@ -66,6 +66,15 @@ input[type='text'], input[type='password'] { width: 100%; min-height: 50px; padd
 .curve { width: 100%; display: block; touch-action: pan-y; cursor: crosshair; } .curve .series { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .curve .grid { stroke: var(--line); stroke-width: 1; } .curve .cursor { stroke: var(--dim); stroke-width: 1; } .curve .cdot { fill: var(--c); stroke: var(--panel); stroke-width: 2; } .curve .tick { fill: var(--dim); font-size: 12px; text-anchor: end; }
 @media (min-width: 1000px) { .column:has(.wide) { width: min(640px, 100%); } .tiles { grid-template-columns: repeat(4, 1fr); } }
 
+/* Amis, invitations, création */
+.navbox { position: relative; display: flex; } .dotnum { position: absolute; top: 2px; left: 26px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 12px; line-height: 18px; text-align: center; pointer-events: none; }
+.people { display: grid; gap: 4px; } .people li { display: flex; align-items: center; gap: 10px; min-height: 48px; } .people li > .grow { overflow: hidden; text-overflow: ellipsis; } .people small { display: block; color: var(--dim); }
+.pickers { max-height: 290px; overflow-y: auto; } .check strong, .check small { display: block; } .check small { color: var(--dim); }
+.invite { gap: 12px; } .invite strong, .invite small { display: block; } .invite small { color: var(--dim); } .invite .btn, .adds .btn { flex: 1 1 auto; } .adds .btn { padding: 0 12px; }
+.lobby .asked { opacity: .7; } .lobby .asked i { background: none; border: 1.5px dashed var(--dim); }
+select { width: 100%; min-height: 50px; padding: 0 40px 0 14px; font: inherit; font-size: 18px; color: var(--ink); border: 1px solid var(--line); border-radius: var(--r); appearance: none; -webkit-appearance: none; cursor: pointer; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9b991' stroke-width='2.500' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 12px center / 20px no-repeat; } option { background: #1b1e22; color: #f3ecda; }
+.advanced summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; cursor: pointer; list-style: none; } .advanced summary::-webkit-details-marker { display: none; } .advanced summary .ic { transition: transform .15s; } .advanced[open] summary .ic { transform: rotate(90deg); } .advanced .stack { padding-top: 6px; gap: 16px; }
+
 /* Partie */
 .game { position: fixed; inset: 0; overflow: hidden; background: var(--sea); user-select: none; -webkit-user-select: none; }
 .stage, .map { position: absolute; inset: 0; width: 100%; height: 100%; } .map { touch-action: none; display: block; cursor: grab; } .map:active { cursor: grabbing; }
@@ -122,7 +131,7 @@ input[type='range']::-moz-range-track { height: 8px; border-radius: 4px; backgro
 .folks { width: min(760px, 100%); text-align: center; } .folk-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .folk { display: grid; align-content: start; justify-items: center; gap: 8px; padding: 18px 12px; color: var(--ink); background: var(--bg); border: 2px solid var(--line); border-radius: var(--r); } .folk strong { font: 600 21px var(--display); } .folk small { color: var(--dim); font-size: 14px; line-height: 1.35; } .folk .cardic { width: 60px; height: 60px; }
 .folk.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-@media (max-width: 640px) { .folks { gap: 12px; } .folk-list { grid-template-columns: 1fr; gap: 9px; } .folk { grid-template-columns: 52px 1fr; text-align: left; justify-items: start; gap: 2px 12px; padding: 10px 12px; } .folk .cardic { width: 48px; height: 48px; grid-row: span 2; align-self: center; } }
+@media (max-width: 640px) { .folks { gap: 12px; } .folk-list { grid-template-columns: 1fr; gap: 9px; } .folk { grid-template-columns: 72px 1fr; text-align: left; justify-items: start; gap: 2px 12px; padding: 10px 12px; } .folk .cardic { width: 48px; height: 48px; grid-row: span 2; align-self: center; } }
 .center { justify-items: center; text-align: center; } .chest { display: grid; justify-items: center; gap: 8px; color: var(--accent); padding: 18px 30px; animation: nudge 1.6s ease-in-out infinite; } .chest span { color: var(--ink); } .chest.open { animation: burst .42s ease-in forwards; } .loot { display: grid; justify-items: center; gap: 8px; } .loot .cardic { width: 76px; height: 76px; } .loot strong { font: 600 28px var(--display); }
 @keyframes nudge { 0%, 70%, 100% { transform: none; } 78% { transform: rotate(-4deg); } 88% { transform: rotate(4deg); } } @keyframes burst { 60% { transform: scale(1.25); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }
 .toast { position: fixed; z-index: 20; left: 50%; top: max(110px, 14vh); transform: translate(-50%, -8px); padding: 11px 18px; background: var(--ink); color: var(--bg); border-radius: var(--r); font-weight: 700; opacity: 0; pointer-events: none; transition: .18s; width: max-content; max-width: calc(100% - 30px); } .toast.on { opacity: 1; transform: translate(-50%, 0); }
@@ -172,3 +181,8 @@ input[type='range']::-moz-range-track { height: 8px; border-radius: 4px; backgro
 [data-calme] *, [data-calme] *::before { animation: none !important; transition: none !important; }
 
 .zsq, .zrow b { display: grid; place-items: center; color: #fff !important; text-shadow: 0 0 3px #000, 0 1px 2px #000; border-radius: 3px; font-weight: 700; box-shadow: inset 0 0 0 1px #fff5; } .zsq { width: 42px; height: 42px; font-size: 24px; flex: none; } .zrow b { width: 28px; height: 28px; min-width: 28px !important; }
+/* Banque d'icônes : au trait par défaut, en image dans le thème fantastique (fantasy.css). */
+.art img { display: none; } .cardic.art { width: var(--art); height: var(--art); }
+.pic { display: flex; align-items: center; gap: 12px; } .pic > :last-child { flex: 1; min-width: 0; } .pic select { width: 100%; } .pic small { display: block; margin-top: 6px; }
+.folk small { display: flex; align-items: center; gap: 9px; text-align: left; } .folk-rule { display: flex; align-items: center; gap: 10px; } .chest .art { background: none; color: inherit; } .chest .art svg { width: 74px; height: 74px; }
+.power { display: none; }

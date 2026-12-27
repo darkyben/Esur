@@ -1,15 +1,17 @@
 import { DurableObject } from 'cloudflare:workers';
-import { DEFAULTS, chooseFaction, createGame, mustChoose, isMap, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
-import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
-import { type Archive, BOT_NAMES, TURN_HOURS, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
+import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
+import { addTally, frameOf, newTally, losersFirst, countIn, ranks, type Tally } from '../engine/results';
+import { type Archive, BOT_NAMES, MAX_SEATS, REMATCH_HOURS, TURN_HOURS, type NewGame, type Packet, type Rematch, type Replay, type Theme } from '../engine/protocol';
 import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
-import type { Env, Res } from './index';
+import { newCode, type Env, type Res } from './index';
 import type { User } from './hub';
 
-interface SeatRow { uid: string | null; name: string; bot: boolean; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string } }
+interface SeatRow { uid: string | null; name: string; bot: boolean; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string; /** tour du départ ; la décimale garde l'ordre des départs d'un même tour */ turn?: number } }
+/** La revanche : places qui ne rejouent pas, fin du choix réservé au perdant, puis la partie lancée. */
+interface Next { out: number[]; until: number | null; code?: string; map?: string }
 interface Film { from: number; frames: string[]; tally: Tally[] | null }
-interface Meta { code: string; site: string; host: string; theme: Theme; settings: Pick<Settings, 'mode' | 'fog' | 'factions'> & Partial<Pick<Settings, 'mapId'>>; turnHours: number | null; status: Packet['status']; seats: SeatRow[]; deadline: number | null; nudged: number; ended?: number; /** le résultat est dans l'annuaire */ recorded?: boolean }
+interface Meta { code: string; site: string; host: string; theme: Theme; settings: Pick<Settings, 'mode' | 'fog' | 'factions'> & Partial<Pick<Settings, 'mapId'>>; turnHours: number | null; status: Packet['status']; seats: SeatRow[]; deadline: number | null; nudged: number; ended?: number; /** le résultat est dans l'annuaire */ recorded?: boolean; /** invités qui n'ont pas encore répondu */ invited?: { uid: string; name: string; by: string }[]; rematch?: Next }
 const err = (error: string, status = 400) => ({ error, status });
 const rand32 = () => crypto.getRandomValues(new Int32Array(1))[0];
 
@@ -21,44 +23,95 @@ export class Game extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
     const get = <T>(k: string): T | null => { const r = ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]; return r ? JSON.parse(r.v) : null; };
     this.meta = get('meta'); this.state = get('state'); this.orders = get('orders') ?? {}; this.replays = get('replays'); this.film = get('film');
+    // Salons d'avant l'adaptation aux présents : les places vides n'existent plus.
+    if (this.meta?.status === 'lobby') this.meta.seats = this.meta.seats.filter((s) => s.uid || s.bot);
   }
   private put(k: string, v: unknown) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO kv VALUES (?, ?)', k, JSON.stringify(v)); }
-  private seatOf(uid: string) { return this.meta?.seats.findIndex((s) => s.uid === uid && !s.bot) ?? -1; }
+  /** La place d'un joueur. Une fois la partie finie, celui qui avait abandonné la retrouve, pour la revanche. */
+  private seatOf(uid: string) {
+    const m = this.meta; if (!m) return -1;
+    const i = m.seats.findIndex((s) => s.uid === uid && !s.bot); return i < 0 && m.status === 'over' ? m.seats.findIndex((s) => s.quit?.uid === uid) : i;
+  }
   /** Humains encore en jeu qui n'ont pas validé. */
   private waiting() { return this.meta!.seats.flatMap((s, i) => (!s.bot && this.state?.players[i].alive && !this.orders[i] ? [i] : [])); }
 
   // ---------- Avant la partie ----------
-  async create(code: string, user: User, n: NewGame, site: string): Promise<Res<Packet>> {
+  async create(code: string, user: User, n: NewGame, site: string, friends: { uid: string; name: string }[] = []): Promise<Res<Packet>> {
     if (this.meta) return err('Réessaie.', 409);
-    const players = Number(n.players), bots = Number(n.bots);
-    if (!Number.isInteger(players) || players < 2 || players > 5 || !Number.isInteger(bots) || bots < 0 || bots > players - 1) return err('Nombre de joueurs invalide.');
-    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'conquete' ? 'conquete' : 'collines', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: !!n.creep } as const;
-    const seats: SeatRow[] = Array.from({ length: players }, (_, i) => i === 0 ? { uid: user.id, name: user.name, bot: false }
-      : i >= players - bots ? { uid: null, name: BOT_NAMES[i - 1], bot: true } : { uid: null, name: '', bot: false });
-    this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats, deadline: null, nudged: 0 };
+    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'collines' ? 'collines' : 'conquete', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: n.creep !== false } as const;
+    this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats: [{ uid: user.id, name: user.name, bot: false }], deadline: null, nudged: 0 };
+    for (let k = Math.min(MAX_SEATS - 1, Number(n.bots) || 0); k > 0; k--) this.pushBot();
+    this.ask(user, friends);
     this.put('meta', this.meta); await this.publish(); return this.packet(user.id);
+  }
+  private pushBot() { const s = this.meta!.seats; s.push({ uid: null, name: BOT_NAMES.find((b) => !s.some((x) => x.name === b)) ?? 'IA', bot: true }); }
+  /** Ajoute des invités et les prévient. Une invitation ne réserve pas de place : les premiers arrivés jouent. */
+  private ask(by: User, list: { uid: string; name: string }[]) {
+    const m = this.meta!, inv = (m.invited ??= []), fresh = list.filter((x) => !inv.some((i) => i.uid === x.uid) && !m.seats.some((s) => s.uid === x.uid));
+    inv.push(...fresh.map((x) => ({ ...x, by: by.name })));
+    this.tell(fresh.map((x) => x.uid), `${by.name} t’invite à jouer`, `${MAPS[m.settings.mapId ?? DEFAULTS.mapId].name}, ${m.settings.mode === 'collines' ? 'Trois collines' : 'Conquête'}. Touche pour rejoindre.`);
+  }
+  /** Le salon, si ce joueur y est (et s'il en est l'hôte, quand il le faut). */
+  private lobby(uid: string, host = false): Res<Meta> {
+    const m = this.meta; if (!m || this.seatOf(uid) < 0) return err('Tu n’es pas dans cette partie.', 403);
+    if (m.status !== 'lobby') return err('La partie a déjà commencé.', 409);
+    return host && m.host !== uid ? err('Seul le créateur peut faire ça.', 403) : { ok: m };
+  }
+  async invite(user: User, friends: { uid: string; name: string }[]): Promise<Res<Packet>> {
+    const l = this.lobby(user.id); if ('error' in l) return l;
+    this.ask(user, friends); this.put('meta', l.ok); await this.publish(); return this.packet(user.id);
+  }
+  async decline(user: User): Promise<Res<true>> {
+    const m = this.meta, i = m?.invited?.findIndex((x) => x.uid === user.id) ?? -1; if (i < 0) return { ok: true };
+    m!.invited!.splice(i, 1); this.put('meta', m); await this.publish(); this.tell([m!.host], `${user.name} ne vient pas`, 'Lance la partie sans attendre, ou invite quelqu’un d’autre.');
+    return { ok: true };
+  }
+  async addBot(uid: string): Promise<Res<Packet>> {
+    const l = this.lobby(uid, true); if ('error' in l) return l;
+    if (l.ok.seats.length >= MAX_SEATS) return err('La partie est complète.', 409);
+    this.pushBot(); this.put('meta', l.ok); await this.publish(); return this.packet(uid);
+  }
+  /** Retire une IA ou un joueur du salon. Le nom confirme la place, qui a pu changer entre-temps. */
+  async remove(uid: string, seat: number, name: string): Promise<Res<Packet>> {
+    const l = this.lobby(uid, true); if ('error' in l) return l;
+    const s = l.ok.seats[seat]; if (s && s.name === name && s.uid !== uid) { l.ok.seats.splice(seat, 1); this.put('meta', l.ok); await this.publish(); }
+    return this.packet(uid);
+  }
+  /** Quitte le salon. Si l'hôte part, un autre joueur prend sa place ; sans personne, la partie est annulée. */
+  async leave(uid: string): Promise<Res<true>> {
+    const l = this.lobby(uid); if ('error' in l) return l;
+    const m = l.ok; m.seats.splice(this.seatOf(uid), 1); const next = m.seats.find((s) => s.uid);
+    if (!next) { this.ctx.storage.sql.exec('DELETE FROM kv'); this.meta = null; this.broadcast(); await this.env.HUB.getByName('hub').drop(m.code); return { ok: true }; }
+    if (m.host === uid) { m.host = next.uid!; this.tell([m.host], 'La partie est à toi', 'Son créateur est parti : c’est à toi de la lancer.'); }
+    this.put('meta', m); await this.publish(); return { ok: true };
   }
   async join(user: User): Promise<Res<true>> {
     const m = this.meta; if (!m) return err('Aucune partie avec ce code.', 404);
     if (this.seatOf(user.id) >= 0) return { ok: true };
     if (m.status !== 'lobby') return err('Cette partie a déjà commencé.', 409);
-    const seat = m.seats.find((s) => !s.uid && !s.bot); if (!seat) return err('Cette partie est complète.', 409);
-    seat.uid = user.id; seat.name = user.name;
+    // Un joueur passe avant une IA quand la partie est pleine.
+    if (m.seats.length >= MAX_SEATS) { const b = m.seats.map((s) => s.bot).lastIndexOf(true); if (b < 0) return err('Cette partie est complète.', 409); m.seats.splice(b, 1); }
+    const at = m.seats.findIndex((s) => s.bot); m.seats.splice(at < 0 ? m.seats.length : at, 0, { uid: user.id, name: user.name, bot: false });
+    m.invited = m.invited?.filter((x) => x.uid !== user.id);
     this.put('meta', m); await this.publish();
-    if (m.host !== user.id) this.tell([m.host], `${user.name} a rejoint ta partie`, 'Lance-la quand tout le monde est là.');
+    if (m.host !== user.id) this.tell([m.host], `${user.name} a rejoint ta partie`, m.invited?.length ? `En attente : ${m.invited.map((x) => x.name).join(', ')}.` : 'Tout le monde est là, tu peux la lancer.');
     return { ok: true };
   }
   async start(uid: string): Promise<Res<Packet>> {
     const m = this.meta; if (!m || m.host !== uid) return err('Seul le créateur peut lancer la partie.', 403);
     if (m.status !== 'lobby') return this.packet(uid);
-    const used = new Set(m.seats.map((s) => s.name));
-    for (const s of m.seats) { if (!s.uid && !s.bot) { s.bot = true; s.name = BOT_NAMES.find((b) => !used.has(b)) ?? 'IA'; used.add(s.name); } }
+    if (m.seats.length < 2) return err('Invite un ami ou ajoute une IA pour commencer.');
+    await this.begin();
+    this.tell(m.seats.flatMap((s) => (s.uid && s.uid !== uid ? [s.uid] : [])), 'La partie commence', 'Donne tes premiers ordres.');
+    return this.packet(uid);
+  }
+  /** Distribue la carte et ouvre le premier tour. */
+  private async begin() {
+    const m = this.meta!; m.invited = [];
     this.state = createGame(m.seats.length, rand32(), m.settings);
     this.film = { from: 1, frames: [frameOf(this.state)], tally: newTally(m.seats.length) }; this.put('film', this.film);
     m.status = 'playing'; await this.arm();
     this.put('state', this.state); this.put('meta', m); await this.publish();
-    this.tell(m.seats.flatMap((s) => (s.uid && s.uid !== uid ? [s.uid] : [])), 'La partie commence', 'Donne tes premiers ordres.');
-    return this.packet(uid);
   }
 
   // ---------- Tours ----------
@@ -91,17 +144,18 @@ export class Game extends DurableObject<Env> {
   async resign(uid: string): Promise<Res<Packet>> {
     const i = this.seatOf(uid), m = this.meta; if (i < 0 || m!.status !== 'playing') return err('Tu ne joues pas dans cette partie.', 403);
     const p = await this.packet(uid);
-    m!.seats[i] = { ...m!.seats[i], bot: true, uid: null, name: m!.seats[i].name + ' (IA)', quit: { uid, name: m!.seats[i].name } }; delete this.orders[i];
+    m!.seats[i] = { ...m!.seats[i], bot: true, uid: null, name: m!.seats[i].name + ' (IA)', quit: { uid, name: m!.seats[i].name, turn: this.state!.turn + (1 + m!.seats.filter((x) => x.quit).length) / 10 } }; delete this.orders[i];
     this.put('meta', m); this.put('orders', this.orders);
     if (!this.waiting().length) await this.resolve(); else await this.publish();
-    return p;
+    return this.over() ? this.packet(uid) : p; // dernier humain parti : la partie est finie, on peut enchaîner
   }
   private async arm() {
     const m = this.meta!; m.deadline = m.turnHours && m.status === 'playing' ? Date.now() + m.turnHours * 3600e3 : null;
-    if (m.deadline) await this.ctx.storage.setAlarm(m.deadline); else await this.ctx.storage.deleteAlarm();
+    const at = m.deadline ?? (m.rematch && !m.rematch.code ? m.rematch.until : null);
+    if (at) await this.ctx.storage.setAlarm(at); else await this.ctx.storage.deleteAlarm();
   }
   /** Échéance : l'IA joue le tour des absents, qui gardent leur place. */
-  async alarm() { const m = this.meta; if (m?.status !== 'playing' || !m.deadline) return; if (Date.now() < m.deadline - 1000) return void (await this.ctx.storage.setAlarm(m.deadline)); await this.resolve(); }
+  async alarm() { const m = this.meta; if (m?.status === 'over') return this.openRematch(); if (m?.status !== 'playing' || !m.deadline) return; if (Date.now() < m.deadline - 1000) return void (await this.ctx.storage.setAlarm(m.deadline)); await this.resolve(); }
 
   private step(watch: boolean) {
     const m = this.meta!, s = this.state!, r = { rng: rand32() }, rand = () => nextRandom(r); chooseMissing(s, rand);
@@ -120,14 +174,84 @@ export class Game extends DurableObject<Env> {
     // Plus aucun humain en jeu : les IA terminent la partie d'une traite.
     for (let k = 0; k < 60 && this.state!.winner === null && !humans(); k++) this.step(true);
     if (this.state!.winner === null && !humans()) { const n = this.state!.players.map((_, p) => this.state!.owner.filter((o) => o === p).length); this.state!.winner = n.indexOf(Math.max(...n)); this.state!.winBy = 'elimination'; }
-    if (this.state!.winner !== null) { m.status = 'over'; m.ended = Date.now(); }
+    if (this.state!.winner !== null) { m.status = 'over'; m.ended = Date.now(); m.rematch = { out: [], until: null }; this.reserveChoice(); }
     await this.arm();
     this.ctx.storage.transactionSync(() => { this.put('state', this.state); this.put('orders', this.orders); this.put('replays', this.replays); this.put('film', this.film); this.put('meta', m); });
     await this.record();
     await this.publish();
     const uids = m.seats.flatMap((s) => (s.uid && !s.bot ? [s.uid] : []));
-    if (m.status === 'over') this.tell(uids, 'La partie est terminée', `${m.seats[this.state!.winner!].name} l’emporte. Viens voir la fin.`);
+    if (m.status === 'over') {
+      const won = `${m.seats[this.state!.winner!].name} l’emporte.`, pick = this.picker(), who = this.humans().map((i) => this.uidOf(i)!);
+      this.tell(who.filter((u) => u !== this.uidOf(pick)), 'La partie est terminée', `${won} ${this.nameOf(pick)} choisit la carte de la revanche.`);
+      this.tell([this.uidOf(pick)!], 'À toi de choisir la carte', `${won} Choisis la carte de la revanche.`);
+    }
     else this.tell(uids, `Tour ${turn} résolu`, 'Viens voir la résolution et donner tes ordres.');
+  }
+
+  // ---------- Revanche ----------
+  private over() { return this.meta?.status === 'over'; }
+  private uidOf(i: number) { const x = this.meta!.seats[i]; return x ? x.quit?.uid ?? (x.bot ? null : x.uid) : null; }
+  private nameOf(i: number) { const x = this.meta!.seats[i]; return x?.quit?.name ?? x?.name ?? ''; }
+  /** Places tenues par un humain au départ, même s'il est parti en cours de route. */
+  private humans() { return this.meta!.seats.flatMap((_, i) => (this.uidOf(i) ? [i] : [])); }
+  /** Les parties finies avant la revanche y ont droit aussi : tout le monde peut y choisir la carte. */
+  private get next(): Next { return (this.meta!.rematch ??= { out: [], until: this.humans().length > 1 ? this.meta!.ended ?? 1 : null }); }
+  /** Le perdant parmi ceux qui rejouent, ou -1. */
+  private picker() {
+    const m = this.meta!, f = this.film, out = this.next.out, land = (p: number, turn: number) => countIn(f?.frames[turn - f.from] ?? '', p);
+    return losersFirst(this.state!, this.humans().filter((i) => !out.includes(i)), m.seats.map((x) => (x.quit ? x.quit.turn ?? 0 : null)), land)[0] ?? -1;
+  }
+  /** Ouvre le délai pendant lequel le perdant est seul à pouvoir choisir. Inutile s'il est seul à rejouer. */
+  private reserveChoice() { const r = this.next; r.until = this.humans().length - r.out.length > 1 ? Date.now() + REMATCH_HOURS * 3600e3 : null; }
+  private rematchInfo(me: number): Rematch {
+    const r = this.next, picker = this.picker(), mine = !r.out.includes(me) && !r.code;
+    return { picker, name: this.nameOf(picker), can: mine && (me === picker || (r.until !== null && Date.now() >= r.until)), until: r.until, out: r.out, code: r.code ?? null, map: r.map ?? null };
+  }
+  /** Le perdant n'a pas choisi à temps : la main passe à tous. Rien ne démarre sans quelqu'un pour jouer. */
+  private async openRematch() {
+    const r = this.next; if (r.code || !r.until) return;
+    if (Date.now() < r.until - 1000) return void (await this.ctx.storage.setAlarm(r.until));
+    r.until = Math.min(r.until, Date.now()); this.put('meta', this.meta); await this.publish();
+    const pick = this.picker(); this.tell(this.humans().filter((i) => i !== pick && !r.out.includes(i)).map((i) => this.uidOf(i)!), 'La revanche attend une carte', `${this.nameOf(pick)} n’a pas choisi. Le premier qui choisit lance la partie.`);
+  }
+  /** Ne pas rejouer, ou changer d'avis. Si c'était au tour de ce joueur de choisir, la main passe au perdant suivant. */
+  async sitOut(uid: string, out: boolean): Promise<Res<Packet>> {
+    const i = this.seatOf(uid), m = this.meta; if (i < 0 || m!.status !== 'over') return err('Cette partie n’est pas finie.', 409);
+    const r = this.next; if (r.code || this.launching) return err('La revanche est déjà lancée.', 409);
+    const before = this.picker(); r.out = r.out.filter((x) => x !== i); if (out) r.out.push(i);
+    const pick = this.picker();
+    if (pick !== before && pick >= 0) { this.reserveChoice(); if (pick !== i) this.tell([this.uidOf(pick)!], 'À toi de choisir la carte', `${this.nameOf(before)} ne rejoue pas. Choisis la carte de la revanche.`); }
+    if (this.humans().length - r.out.length < 2) r.until = null;
+    this.put('meta', m); await this.arm(); await this.publish(); return this.packet(uid);
+  }
+  private launching = false;
+  /** Lance la revanche : mêmes réglages, mêmes joueurs, mêmes IA, nouvelle carte. */
+  async rematch(uid: string, map: unknown): Promise<Res<Packet>> {
+    const i = this.seatOf(uid), m = this.meta; if (i < 0 || m!.status !== 'over') return err('Cette partie n’est pas finie.', 409);
+    const r = this.next; if (r.code) return this.packet(uid);
+    if (this.launching) return err('La revanche se lance. Réessaie dans un instant.', 409);
+    if (!isMap(map)) return err('Carte inconnue.');
+    if (!this.rematchInfo(i).can) return err(`C’est à ${this.nameOf(this.picker())} de choisir la carte.`, 403);
+    this.launching = true;
+    try {
+      const hub = this.env.HUB.getByName('hub'), code = newCode(), slot = await hub.reserve(uid, code); if ('error' in slot) return slot;
+      const ids = m!.seats.map((_, k) => this.uidOf(k)), known = await hub.people(ids.flatMap((x) => (x ? [x] : [])));
+      let at = 0; const seats = m!.seats.flatMap((x, k): SeatRow[] => {
+        if (!ids[k]) return [{ uid: null, name: x.name, bot: true }];
+        const u = known[at++]; return r.out.includes(k) || !u ? [] : [{ uid: u.id, name: u.name, bot: false }];
+      });
+      // Une place laissée libre disparaît, sauf s'il faut une IA pour avoir un adversaire.
+      if (seats.length < 2) seats.push({ uid: null, name: BOT_NAMES[0], bot: true });
+      await this.env.GAME.getByName(code).relaunch({ code, site: m!.site, host: uid, theme: m!.theme, settings: { ...m!.settings, creep: !!this.state!.settings.creep, mapId: map } as Meta['settings'], turnHours: m!.turnHours, status: 'lobby', seats, deadline: null, nudged: 0 });
+      r.code = code; r.map = map; this.put('meta', m); await this.arm();
+    } finally { this.launching = false; }
+    await this.publish(); return this.packet(uid);
+  }
+  /** Côté nouvelle partie : elle démarre aussitôt, sans salle d'attente. */
+  async relaunch(meta: Meta) {
+    if (this.meta) return; this.meta = meta; await this.begin();
+    const host = meta.seats.find((x) => x.uid === meta.host)?.name ?? '';
+    this.tell(meta.seats.flatMap((x) => (x.uid && x.uid !== meta.host ? [x.uid] : [])), 'La revanche commence', `${host} a choisi la carte ${MAPS[meta.settings.mapId ?? DEFAULTS.mapId].name}. Donne tes premiers ordres.`);
   }
 
   // ---------- Historique ----------
@@ -153,6 +277,7 @@ export class Game extends DurableObject<Env> {
     const m = this.meta; if (!m) return;
     const taken = from !== to && m.seats.some((x) => x.uid === to || x.quit?.uid === to); if (taken) return;
     for (const x of m.seats) { if (x.uid === from) { x.uid = to; if (m.status !== 'over') x.name = name; } if (x.quit?.uid === from) x.quit.uid = to; }
+    for (const x of m.invited ?? []) if (x.uid === from) { x.uid = to; x.name = name; }
     if (m.host === from) m.host = to;
     this.put('meta', m); await this.publish();
   }
@@ -164,13 +289,14 @@ export class Game extends DurableObject<Env> {
     if (me < 0) return err('Tu ne joues pas dans cette partie.', 403);
     const s = this.state, view = s ? viewFor(s, me) : null;
     return { ok: { code: m.code, status: m.status, theme: m.theme, me, host: m.host === uid, settings: view?.settings ?? ({ ...m.settings } as Settings),
-      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, committed: x.bot || !!this.orders[i], ...(!x.uid && !x.bot ? { empty: true } : {}) })),
-      view, orders: this.orders[me] ?? null, replay: this.replays?.[me] ?? null, deadline: m.deadline, turnHours: m.turnHours } };
+      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, committed: x.bot || !!this.orders[i] })), ...(m.status === 'lobby' ? { invited: (m.invited ?? []).map((x) => x.name) } : {}),
+      view, orders: this.orders[me] ?? null, replay: this.replays?.[me] ?? null, deadline: m.deadline, turnHours: m.turnHours, ...(m.status === 'over' ? { rematch: this.rematchInfo(me) } : {}) } };
   }
   private async publish() {
-    const m = this.meta!, w = m.status === 'playing' ? this.waiting() : [];
+    const m = this.meta!, r = m.rematch;
+    const over = m.status === 'over', w = m.status === 'playing' ? this.waiting() : over && r && !r.code && r.until && Date.now() < r.until ? [this.picker()] : [];
     this.broadcast();
-    await this.env.HUB.getByName('hub').update(m.code, { code: m.code, status: m.status, theme: m.theme, turn: this.state?.turn ?? 0, names: m.seats.filter((s) => s.name).map((s) => s.name), deadline: m.deadline }, m.seats.flatMap((s, i) => (s.uid && !s.bot ? [{ uid: s.uid, waiting: w.includes(i) }] : [])));
+    await this.env.HUB.getByName('hub').update(m.code, { code: m.code, status: m.status, theme: m.theme, turn: this.state?.turn ?? 0, names: m.seats.filter((s) => s.name).map((s) => (over && s.quit?.name) || s.name), deadline: m.deadline, map: m.settings.mapId ?? DEFAULTS.mapId, mode: m.settings.mode }, m.seats.flatMap((s, i) => { const uid = over ? this.uidOf(i) : s.bot ? null : s.uid; return uid ? [{ uid, waiting: w.includes(i) }] : []; }), m.status === 'lobby' ? m.invited ?? [] : []);
   }
   private tell(uids: string[], title: string, body: string) {
     const m = this.meta!;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, resolveTurn } from '../src/engine/engine';
 import { cleanName } from '../src/engine/protocol';
-import { addTally, countIn, frameOf, newTally, ranks, statsOf, type ResultRow } from '../src/engine/results';
+import { addTally, countIn, frameOf, newTally, losersFirst, ranks, statsOf, type ResultRow } from '../src/engine/results';
 
 const row = (r: Partial<ResultRow>): ResultRow => ({ ended: 0, humans: 2, players: 4, mode: 'collines', turns: 10, rank: 2, won: false, quit: false, conquests: 0, destroyed: 0, lost: 0, chests: 0, ...r });
 
@@ -12,6 +12,17 @@ describe('résultats', () => {
     expect(ranks(s)).toEqual([3, 2, 1, 4]);
     s.players[0] = { ...s.players[0], alive: false, out: 5 }; s.owner[0] = -1;
     expect(ranks(s)).toEqual([3, 2, 1, 3]);
+  });
+  it('désigne le perdant : premier sorti, sinon plus petit score', () => {
+    const s = createGame(4, 1); s.owner.fill(-1); s.owner[0] = 0; s.owner[1] = 1; s.owner[2] = 1; s.owner[3] = 2; s.owner[4] = 2; s.owner[5] = 2; s.winner = 2;
+    const all = [0, 1, 2, 3], stay = [null, null, null, null];
+    s.players[3] = { ...s.players[3], alive: false, out: 5 };
+    expect(losersFirst(s, all, stay)).toEqual([3, 0, 1, 2]);
+    expect(losersFirst(s, all, [null, 4, null, null])).toEqual([1, 3, 0, 2]); // parti au tour 4, avant l'élimination du tour 5
+    expect(losersFirst(s, all, [5.2, 5.1, null, null])).toEqual([3, 1, 0, 2]); // même tour : l'éliminé, puis les départs dans l'ordre
+    expect(losersFirst(s, [0, 1, 2], stay)).toEqual([0, 1, 2]);
+    s.players[0] = { ...s.players[0], alive: false, out: 5 }; s.owner[0] = -1;
+    expect(losersFirst(s, all, stay, (p, turn) => (turn === 5 && p === 0 ? 2 : 3))).toEqual([0, 3, 1, 2]); // éliminés ensemble : le plus petit d'abord
   });
   it('compte les pertes des deux camps', () => {
     const t = newTally(2);
