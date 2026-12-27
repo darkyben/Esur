@@ -2,7 +2,7 @@ import { FACTIONS, MAPS, UNKNOWN, fight, guardOf, type Card, type CardType, type
 import type { Packet } from '../engine/protocol';
 import { MapView, type Arrow } from './mapview';
 import type { Session } from './session';
-import { h, icon, modal, plural, store, toast } from './ui';
+import { h, icon, modal, motion, plural, store, toast } from './ui';
 
 export const CARDS: Record<CardType, { name: string; desc: string; pick: string[] }> = {
   renfort: { name: 'Renfort', desc: '+5 armées à placer ce tour-ci.', pick: [] },
@@ -15,12 +15,16 @@ type Mode = 'explorer' | 'renforts' | 'ordres';
 const MODES: [Mode, string, string][] = [['explorer', 'Explorer', 'eclaireur'], ['renforts', 'Renforts', 'renfort'], ['ordres', 'Ordres', 'next']];
 type Tab = 'ordres' | 'zones' | 'cartes' | 'journal';
 interface Draft extends Orders { hold: number[] }
+/** À partir de ce stock de renforts, toucher une région ouvre aussi la bulle avec le curseur. */
+const BIG_STOCK = 10;
 
 export class GameScreen {
   root: HTMLElement; view!: MapView;
   private phase: Mode = 'renforts'; private links = new Set<number>();
   private draft: Draft = { cards: [], deploy: [], moves: [], hold: [] };
   private sel: number | null = null; private edit: Move | null = null; private region: number | null = null;
+  /** Bulle ouverte sur un renfort. Jamais plus d'une bulle à la fois : celle-ci, ou celle de l'ordre `edit`. */
+  private dep: number | null = null; private undo: Draft | null = null; private bubble = h('div', { class: 'bubble', role: 'dialog', 'aria-label': 'Armées à envoyer', hidden: true }); private bubbleKey = ''; private bubbleUp = true;
   private picking: { card: Card; got: number[] } | null = null;
   private tab: Tab | null = null; private mode: 'plan' | 'replay' = 'plan'; private busy = false;
   private hud = h('header', { class: 'hud' }); private dock = h('section', { class: 'dock', 'aria-label': 'Ordres' }); private side = h('aside', { class: 'side' }); private cap = h('div', { class: 'caption', role: 'status' });
@@ -29,12 +33,13 @@ export class GameScreen {
   constructor(private ses: Session, private exit: () => void) {
     const p = ses.packet, stage = h('div', { class: 'stage' });
     this.root = h('main', { class: 'game' }, stage, this.hud, this.side, this.cap,
-      h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.dock);
+      h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.dock, this.bubble);
     document.documentElement.dataset.theme = p.theme;
     document.body.replaceChildren(this.root);
     this.view = new MapView(stage, this.map, p.theme); this.view.showHills = p.settings.mode === 'collines';
     if (location.hash === '#test') (window as any).esur = this;
     this.view.onTap = (t) => this.tap(t); this.view.onRegion = (r) => { if (this.mode === 'plan' && !this.picking) this.showRegion(r === this.region ? null : r); };
+    this.view.onHold = (t) => this.hold(t); this.view.onFrame = () => this.placeBubble(false);
     ses.onChange = () => this.sync();
     document.addEventListener('keydown', this.key);
     this.clock = window.setInterval(() => { const c = this.hud.querySelector('.clock'); if (c) c.textContent = this.timeLeft(); }, 20000);
@@ -58,7 +63,7 @@ export class GameScreen {
     if (this.p.status === 'lobby' || !this.p.view) return;
     const key = this.p.code + ':' + this.v.turn + ':' + this.p.status;
     if (key !== this.turnKey) {
-      this.rp.abort++; this.turnKey = key; this.sel = this.edit = this.region = this.picking = null; this.phase = 'renforts'; this.links.clear();
+      this.rp.abort++; this.turnKey = key; this.sel = this.edit = this.dep = this.region = this.picking = null; this.phase = 'renforts'; this.links.clear();
       const saved = store.get<{ key: string; d: Draft } | null>('draft:' + this.p.code, null);
       this.draft = this.p.orders ? { ...structuredClone(this.p.orders), hold: [] } : saved?.key === key ? saved.d : { cards: [], deploy: [], moves: [], hold: [] };
       const seen = store.get('seen:' + this.p.code, 0);
@@ -121,6 +126,16 @@ export class GameScreen {
 
   // ---------- Interactions ----------
   private changed() { this.save(); this.draw(); }
+  /** Appui long sur une de mes régions : choisir le nombre de renforts au curseur. */
+  private hold(t: number) {
+    if (this.mode === 'replay' || this.picking || this.locked || this.phase !== 'renforts' || this.v.owner[t] !== this.p.me) return this.tap(t);
+    this.region = null; this.tab = null; this.openDeploy(t); this.draw();
+  }
+  private openDeploy(t: number) { if (this.dep !== t) this.undo = structuredClone(this.draft); this.sel = t; this.edit = null; this.dep = t; }
+  private openOrder(m: Move, undo = structuredClone(this.draft)) { this.undo = undo; this.dep = null; this.edit = m; }
+  private closeBubble = () => { this.dep = null; this.edit = null; this.trim(); this.changed(); };
+  /** Annuler : tout revient comme avant l'ouverture de la bulle. */
+  private cancelBubble = () => { if (this.undo) this.draft = this.undo; this.undo = null; this.closeBubble(); };
   private tap(t: number | null) {
     if (this.mode === 'replay') return;
     if (this.tab && !this.wide) { this.tab = null; }
@@ -129,25 +144,30 @@ export class GameScreen {
     if (this.phase === 'explorer') { if (t === null) this.links.clear(); else if (!this.links.delete(t)) this.links.add(t); this.sel = t !== null && this.links.has(t) ? t : [...this.links].at(-1) ?? null; this.edit = null; return this.draw(); }
     if (this.locked || t === null) { this.select(t); return this.draw(); }
     if (this.phase === 'renforts') {
-      if (this.v.owner[t] === this.p.me) { if (this.left() > 0) this.setDeploy(t, this.added(t) + 1); else if (this.sel === t) toast('Tous les renforts sont placés'); }
-      this.select(t); return this.changed();
+      const left = this.left(), open = this.dep === t; if (!open) this.dep = null;
+      this.sel = t; this.edit = null;
+      if (this.v.owner[t] === this.p.me) {
+        if (!open && (left >= BIG_STOCK || (!left && this.added(t)))) this.openDeploy(t);
+        if (left > 0) this.setDeploy(t, this.added(t) + 1); else if (this.dep === null) toast('Tous les renforts sont placés');
+      }
+      this.trim(); return this.changed();
     }
     // Ordres : source → cible
     const from = this.sel;
     if (from !== null && from !== t && this.movable(from) > 0 && this.map.territories[from].adj.includes(t)) {
       const old = this.draft.moves.find((m) => m.from === from && m.to === t);
-      if (old) { this.edit = old; this.trim(); return this.draw(); }
-      const n = this.avail(from);
-      if (n > 0) return this.order({ from, to: t, n });
+      if (old) { if (old !== this.edit) this.openOrder(old); this.trim(); return this.draw(); }
+      const undo = structuredClone(this.draft), n = this.avail(from);
+      if (n > 0) return this.order({ from, to: t, n }, undo);
       const big = this.draft.moves.filter((m) => m.from === from).sort((x, y) => y.n - x.n)[0];
-      if (big && big.n > 1) { const half = big.n >> 1; big.n -= half; toast('Armées partagées entre les deux ordres'); return this.order({ from, to: t, n: half }); }
+      if (big && big.n > 1) { const half = big.n >> 1; big.n -= half; toast('Armées partagées entre les deux ordres'); return this.order({ from, to: t, n: half }, undo); }
     }
     this.select(t === from ? null : t); this.draw();
   }
-  private select(t: number | null) { this.sel = t; this.edit = null; this.trim(); }
+  private select(t: number | null) { this.sel = t; this.edit = null; this.dep = null; this.trim(); }
   /** Les trois modes se changent à tout moment ; la sélection et les ordres déjà donnés sont gardés. */
-  private setMode(m: Mode) { this.phase = m; this.edit = null; this.region = null; this.tab = null; this.picking = null; this.links.clear(); if (m === 'explorer' && this.sel !== null) this.links.add(this.sel); this.trim(); this.draw(); }
-  private order(m: Move) { this.draft.moves.push(m); this.draft.hold = this.draft.hold.filter((t) => t !== m.from); this.edit = m; this.trim(); this.changed(); }
+  private setMode(m: Mode) { this.phase = m; this.edit = null; this.dep = null; this.region = null; this.tab = null; this.picking = null; this.links.clear(); if (m === 'explorer' && this.sel !== null) this.links.add(this.sel); this.trim(); this.draw(); }
+  private order(m: Move, undo: Draft) { this.draft.moves.push(m); this.draft.hold = this.draft.hold.filter((t) => t !== m.from); this.openOrder(m, undo); this.trim(); this.changed(); }
   private setDeploy(t: number, n: number) {
     const cur = this.added(t); n = Math.max(0, Math.min(n, cur + this.left()));
     this.draft.deploy = this.draft.deploy.filter((d) => d.t !== t); if (n) this.draft.deploy.push({ t, n });
@@ -162,10 +182,10 @@ export class GameScreen {
     this.select(t); this.region = null; this.tab = null; this.draw(); this.measure(); this.view.center(t);
   };
   private holdHere = () => { if (this.sel === null) return; this.draft.hold.push(this.sel); this.save(); if (this.todo().length) this.next(); else { this.select(null); this.draw(); } };
-  private showRegion(r: number | null) { this.region = r; this.sel = null; this.edit = null; if (r !== null) { if (!this.wide) this.tab = null; this.draw(); this.measure(); this.view.fit(true, this.map.regions[r].members); } else this.draw(); }
+  private showRegion(r: number | null) { this.region = r; this.sel = null; this.edit = null; this.dep = null; if (r !== null) { if (!this.wide) this.tab = null; this.draw(); this.measure(); this.view.fit(true, this.map.regions[r].members); } else this.draw(); }
   private startCard(c: Card) {
     if (!CARDS[c.type].pick.length) { this.draft.cards.push({ id: c.id }); toast(CARDS[c.type].name + ' jouée'); if (c.type === 'renfort') { this.phase = 'renforts'; } this.tab = null; return this.changed(); }
-    this.picking = { card: c, got: [] }; this.tab = null; this.sel = this.edit = null; this.draw(); this.view.fit();
+    this.picking = { card: c, got: [] }; this.tab = null; this.sel = this.edit = this.dep = null; this.draw(); this.view.fit();
   }
   private cancelCard(id: number) { this.draft.cards = this.draft.cards.filter((c) => c.id !== id); while (this.left() < 0) { const d = this.draft.deploy.at(-1)!; this.setDeploy(d.t, d.n + Math.max(this.left(), -d.n)); } this.trim(); this.changed(); }
   private pickable(): Set<number> {
@@ -183,6 +203,7 @@ export class GameScreen {
     if (document.querySelector('.veil') || (e.target as HTMLElement).matches?.('input[type=text],input[type=password],select')) return;
     if (this.mode === 'replay') { if (e.key === ' ') { e.preventDefault(); this.toggle(); } if (e.key === 'Escape') this.skip(); return; }
     const k = e.key.toLowerCase();
+    if (this.edit || this.dep !== null) { if (k === 'escape') return this.cancelBubble(); if (k === 'enter' && !(e.target as HTMLElement).closest('button')) return this.closeBubble(); }
     if (k === 'escape') { this.picking = null; this.sel = this.edit = this.region = null; this.tab = null; this.draw(); }
     else if (this.locked) return;
     else if (k === '1' || k === '2' || k === '3') this.setMode(MODES[+k - 1][0]);
@@ -212,24 +233,25 @@ export class GameScreen {
     const m = Math.max(0, Math.round((d - Date.now()) / 60000)); if (!m) return 'Échéance atteinte';
     return m >= 2880 ? `${Math.floor(m / 1440)} j ${Math.floor((m % 1440) / 60)} h` : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
   }
-  private draw() { this.drawHud(); this.drawMap(); this.drawDock(); this.drawSide(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); }
+  private draw() { this.drawHud(); this.drawMap(); this.drawDock(); this.drawSide(); this.drawBubble(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); this.placeBubble(true); }
 
   private hillOwners: number[] | null = null;
   private drawHud() {
     const v = this.v, over = this.p.status === 'over', owner = this.hillOwners ?? (this.mode === 'replay' ? this.view.scene?.owner ?? v.owner : v.owner);
     const hills = this.p.settings.mode === 'collines' ? h('div', { class: 'hills', title: 'Tenir les trois collines en fin de tour donne la victoire' }, this.map.hills.map((t) => {
-      const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.draw(); } } }, icon('hill', 17));
+      const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.dep = null; this.draw(); } } }, icon('hill', 17));
     })) : null;
     this.hud.replaceChildren(
       h('div', { class: 'hud-top' }, this.ib('back', 'Quitter vers l’accueil', this.leave),
         h('div', { class: 'turn' }, h('strong', {}, this.mode === 'replay' ? 'Résolution' : over ? 'Partie terminée' : `Tour ${v.turn}`), h('span', { class: 'clock' }, this.mode === 'replay' ? `Tour ${this.p.replay!.turn}` : over ? '' : this.timeLeft())), hills, this.ib('menu', 'Menu de la partie', this.menu)),
       h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
-        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.players[i].alive ? (s.committed && !over && !this.ses.local ? icon('check', 14) : null) : icon('close', 13)))));
+        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13)))));
   }
   private menu = () => {
     const p = this.p, list = [
       p.replay && this.mode === 'plan' && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.replay(); } }, icon('play'), `Revoir le tour ${p.replay.turn}`),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); rules(p); } }, icon('log'), 'Règles'),
+      h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); motion.set(!motion.calm); toast(motion.calm ? 'Animations réduites' : 'Animations activées'); this.draw(); } }, icon('step'), motion.calm ? 'Activer les animations' : 'Réduire les animations'),
       !this.ses.local && h('button', { class: 'btn', onclick: () => shareGame(p.code) }, icon('share'), 'Copier le lien de la partie'),
       p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn danger', onclick: () => { document.querySelector('.veil')?.remove(); modal('Abandonner la partie ?', this.ses.local ? 'Cette partie solo sera effacée.' : 'Une IA jouera à ta place jusqu’à la fin. Tu ne pourras pas revenir.', [{ label: 'Abandonner', run: async () => { try { await this.ses.resign(); this.leave(); } catch (e) { toast((e as Error).message); } } }, { label: 'Continuer à jouer', primary: true }]); } }, icon('close'), 'Abandonner')];
     modal('Partie ' + (this.ses.local ? 'solo' : p.code), h('div', { class: 'stack' }, list));
@@ -246,28 +268,68 @@ export class GameScreen {
     if (this.picking) targets = this.pickable();
     else if (!this.locked && this.phase === 'ordres' && sel !== null && this.movable(sel) > 0) {
       targets = new Set(this.map.territories[sel].adj);
-      for (const t of targets) if (!d.moves.some((m) => m.from === sel && m.to === t)) arrows.unshift({ from: sel, to: t, n: null, kind: kind(t) });
+      if (!this.edit) for (const t of targets) if (!d.moves.some((m) => m.from === sel && m.to === t)) arrows.unshift({ from: sel, to: t, n: null, kind: kind(t) });
     }
     this.view.render({ owner: v.owner, armies, me: this.p.me, added, todo: !this.locked && this.phase === 'ordres' ? new Set(this.todo()) : undefined, selected: this.phase === 'explorer' ? this.links : sel !== null ? new Set([sel]) : undefined, targets, arrows, region: this.region, links: this.phase === 'explorer' ? this.links : undefined });
   }
 
-  private slider(val: number, max: number, set: (n: number) => void, min = 1) {
-    const out = h('output', {}, val), put = (n: number) => { n = Math.max(min, Math.min(max, n)); set(n); };
-    const r = h('input', { type: 'range', min, max: Math.max(max, min), value: val, 'aria-label': 'Nombre d’armées', oninput: () => { out.textContent = r.value; this.live?.(+r.value); }, onchange: () => put(+r.value) }) as HTMLInputElement;
-    return h('div', { class: 'slider' }, h('button', { class: 'ib', 'aria-label': 'Moins', disabled: val <= min, onclick: () => put(val - 1) }, '−'), r, h('button', { class: 'ib', 'aria-label': 'Plus', disabled: val >= max, onclick: () => put(val + 1) }, '+'), out);
+  /** Curseur de la bulle. `mark` : effectif minimal pour prendre la région, surligné comme sur war.app. */
+  private slider(val: number, max: number, set: (n: number) => void, live: (n: number) => void, mark = 0) {
+    const out = h('output', {}, val), put = (n: number) => set(Math.max(0, Math.min(max, n)));
+    const r = h('input', { type: 'range', min: 0, max: Math.max(max, 1), 'aria-label': 'Nombre d’armées', oninput: () => { out.textContent = r.value; live(+r.value); }, onchange: () => put(+r.value) }) as HTMLInputElement; r.value = String(val);
+    const step = Math.max(1, Math.ceil(max / 6)), marks = new Set([0, max]); for (let n = step; n <= max - step * 0.7; n += step) if (!mark || Math.abs(n - mark) >= step * 0.7 || n === mark) marks.add(n);
+    if (mark > 0 && mark <= max) marks.add(mark);
+    return h('div', { class: 'slider' }, h('button', { class: 'ib', 'aria-label': 'Moins', disabled: val <= 0, onclick: () => put(val - 1) }, '−'),
+      h('div', { class: 'rail' }, r, h('div', { class: 'ticks' }, [...marks].map((n) => h('button', { class: mark && n === mark ? 'min' : '', title: mark && n === mark ? 'Juste assez pour prendre la région' : undefined, tabindex: -1, style: { left: (max ? (n / max) * 100 : 0) + '%' }, onclick: () => put(n) }, n)))),
+      h('button', { class: 'ib', 'aria-label': 'Plus', disabled: val >= max, onclick: () => put(val + 1) }, '+'), out);
   }
-  private live: ((n: number) => void) | null = null;
+
+  // ---------- Bulle posée sur la carte ----------
+  private drawBubble() {
+    const show = this.mode === 'plan' && !this.locked && !this.picking && (this.wide || !this.tab), m = show ? this.edit : null, d = show && !m ? this.dep : null, b = this.bubble;
+    const key = m ? `o${m.from}>${m.to}` : d !== null ? 'r' + d : ''; b.hidden = !key; if (!key) { this.bubbleKey = ''; return; }
+    const kids: Node[] = [], buttons = (ok: string) => h('div', { class: 'row' }, h('button', { class: 'btn small cancel', onclick: this.cancelBubble }, 'Annuler'), h('button', { class: 'btn small primary grow', onclick: this.closeBubble }, ok));
+    const side = (t: number, n: string) => h('div', { class: 'end-pt' }, this.view.thumb(t), h('strong', {}, this.tn(t)), h('span', {}, n));
+    if (m) {
+      const max = m.n + this.avail(m.from), e = this.enemy(m.to), own = this.v.owner[m.to] === this.p.me, has = (n: number | null) => (n === null ? 'effectif inconnu' : plural(n, 'armée'));
+      let min = 0; if (e !== null && !own) { min = 1; while (min <= max && !fight(min, e, this.p.settings.attack, this.defRate(m.to), this.p.settings.guard).captured) min++; }
+      const fore = h('p', {}), tell = (n: number) => { const f = this.foreText({ ...m, n }); fore.className = 'fore ' + f[0]; fore.textContent = f[1]; }; tell(m.n);
+      kids.push(h('div', { class: 'duel ' + (own ? 'blue' : 'red') }, side(m.from, has(this.v.owner[m.from] === this.p.me ? this.strength(m.from) : null)), icon('arrow', 44), side(m.to, has(own ? this.strength(m.to) : e))),
+        this.slider(m.n, max, (n) => { m.n = n; this.trimChains(); this.changed(); }, (n) => { tell(n); m.n = n; this.drawMap(); }, min > 1 || e === 0 ? min : 0), fore, buttons('OK'));
+    } else {
+      const n = this.added(d!), max = n + this.left(), rest = h('p', {}), tell = (x: number) => { rest.textContent = `${plural((this.v.armies[d!] ?? 0) + x, 'armée')} sur place, ${max - x} encore à placer`; }; tell(n);
+      kids.push(h('strong', { class: 'title' }, `Renforcer ${this.tn(d!)}`), this.slider(n, max, (x) => { this.setDeploy(d!, x); this.changed(); }, tell), rest, buttons('OK'));
+    }
+    const refocus = b.contains(document.activeElement) && document.activeElement?.matches('input');
+    b.replaceChildren(...kids, h('i', { class: 'tail' })); if ((this.wide && key !== this.bubbleKey) || refocus) b.querySelector('input')?.focus({ preventScroll: true });
+  }
+  /** La bulle suit la carte. À l'ouverture, la carte se décale s'il manque de la place à côté des régions concernées. */
+  private placeBubble(drawn: boolean) {
+    const b = this.bubble; if (b.hidden) return;
+    const ids = this.edit ? [this.edit.from, this.edit.to] : this.dep !== null ? [this.dep] : []; if (!ids.length) return;
+    const key = this.edit ? `o${ids[0]}>${ids[1]}` : 'r' + ids[0], open = drawn && key !== this.bubbleKey, P = ids.map((t) => this.view.at(t)), pad = this.view.pad;
+    const W = this.root.clientWidth, H = this.root.clientHeight, w = b.offsetWidth, hh = b.offsetHeight, gap = 36, x0 = pad.left + 8, x1 = W - pad.right - 8, y0 = pad.top, y1 = H - pad.bottom;
+    const top = Math.min(...P.map((p) => p[1])) - gap, bot = Math.max(...P.map((p) => p[1])) + gap, mid = P.reduce((a, p) => a + p[0], 0) / P.length;
+    if (open) { this.bubbleKey = key; this.bubbleUp = top - y0 >= hh || top - y0 > y1 - bot; b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+    const y = this.bubbleUp ? top - hh : bot, lim = (v: number, a: number, z: number) => Math.max(a, Math.min(Math.max(a, z), v));
+    if (open) {
+      const dy = this.bubbleUp ? Math.max(0, y0 - y) : Math.min(0, y1 - hh - y), l = Math.min(...P.map((p) => p[0])) - 30, r = Math.max(...P.map((p) => p[0])) + 30, dx = l < x0 ? x0 - l : r > x1 ? x1 - r : 0;
+      if (Math.abs(dy) > 3 || Math.abs(dx) > 3) this.view.nudge(dx, dy);
+    }
+    const x = lim(mid - w / 2, x0, x1 - w), yy = lim(y, y0, y1 - hh); b.style.transform = `translate(${Math.round(x)}px, ${Math.round(yy)}px)`;
+    const aim = P.at(-1)!; b.style.setProperty('--tail', lim(aim[0] - x, 22, w - 22) + 'px'); b.classList.toggle('up', this.bubbleUp); b.classList.toggle('loose', Math.abs(yy - y) > 12);
+  }
   private foreText(m: Move): [string, string] {
     if (!m.n) return ['mid', 'À 0, l’ordre est annulé'];
     const f = this.forecast(m), o = this.v.owner[m.to];
     if (o === this.p.me) return ['ok', `Transfert de ${plural(m.n, 'armée')}`];
     if (!f) return ['mid', 'Effectif ennemi inconnu : issue incertaine'];
     const tail = o >= 0 ? ' s’il ne bouge pas' : '';
-    return f.captured ? ['ok', `Prise avec ${plural(m.n - f.lostA, 'survivant')}${tail}`] : ['ko', `Échec${tail} : ${plural(f.d - f.lostD, 'défenseur restant', 'défenseurs restants')}, ${plural(f.lostA, 'perte')}`];
+    return f.captured ? ['ok', `Prise, ${plural(f.lostA, 'perte')}, ${plural(m.n - f.lostA, 'survivant')}${tail}`] : ['ko', `Échec${tail} : ${plural(f.d - f.lostD, 'défenseur restant', 'défenseurs restants')}, ${plural(f.lostA, 'perte')}`];
   }
 
   private drawDock() {
-    const v = this.v, L = this.locked, kids: any[] = [], sel = this.sel; this.live = null;
+    const v = this.v, L = this.locked, kids: any[] = [], sel = this.sel;
     const tabs = !this.wide && h('div', { class: 'tabs' }, this.tabBtn('zones', 'Zones'), this.tabBtn('cartes', 'Cartes', v.cards.length - this.draft.cards.length), this.tabBtn('ordres', 'Ordres', this.draft.moves.length), this.tabBtn('journal', 'Journal'));
     if (this.mode === 'replay') return this.drawReplayDock();
     if (this.picking) {
@@ -279,7 +341,7 @@ export class GameScreen {
       const w = v.winner!; kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, w === this.p.me ? 'Victoire !' : `${this.who(w)} l’emporte`), h('p', {}, v.winBy === 'collines' ? 'Les trois collines étaient tenues en fin de tour.' : 'Il ne reste plus personne en face.')), h('button', { class: 'btn primary', onclick: this.leave }, 'Accueil')));
     } else if (L) {
       const wait = this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).map((s) => s.name), alive = v.players[this.p.me].alive;
-      kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…')), alive && h('button', { class: 'btn', disabled: this.busy, onclick: async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } } }, 'Modifier')));
+      kids.push(h('div', { class: 'line' }, wait.length > 0 && h('span', { class: 'wait' }, icon('hourglass', 30)), h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…')), alive && h('button', { class: 'btn', disabled: this.busy, onclick: async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } } }, 'Modifier')));
     } else {
       if (this.region !== null) kids.push(this.regionLine(this.region));
       else if (this.phase === 'explorer') kids.push(this.exploreDock()); else if (this.phase === 'renforts') kids.push(...this.deployDock(sel)); else kids.push(...this.orderDock(sel));
@@ -299,30 +361,16 @@ export class GameScreen {
     return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')} · ${this.rn(r)} +${this.map.regions[r].value}`)));
   }
   private deployDock(sel: number | null) {
-    const left = this.left(), out: any[] = [];
-    if (sel !== null && this.v.owner[sel] === this.p.me) {
-      const n = this.added(sel);
-      out.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, left ? `${plural(left, 'armée')} encore à placer` : 'Toutes les armées sont placées')), left > 0 && h('button', { class: 'btn', onclick: () => { this.setDeploy(sel, n + left); this.changed(); } }, 'Tout ici')),
-        this.slider(n, n + left, (x) => { this.setDeploy(sel, x); this.changed(); }, 0));
-    } else {
-      out.push(h('div', { class: 'line' }, h('b', { class: 'count' }, left), h('div', { class: 'grow' }, h('strong', {}, left > 1 ? 'armées à placer' : 'armée à placer'), h('p', {}, left ? 'Touche une de tes régions pour en ajouter une.' : 'Tout est placé.'))));
-      if (sel !== null) out.push(this.info(sel));
-    }
-    return out;
+    const left = this.left(), touch = matchMedia('(pointer: coarse)').matches;
+    if (sel !== null && this.v.owner[sel] !== this.p.me) return [this.info(sel)];
+    return [h('div', { class: 'line' }, h('b', { class: 'count' }, left), h('div', { class: 'grow' }, h('strong', {}, left > 1 ? 'armées à placer' : 'armée à placer'),
+      h('p', {}, left ? `${touch ? 'Un appui' : 'Un clic'} : +1. ${touch ? 'Appui long' : 'Clic droit'} : choisir combien.` : `Tout est placé. ${touch ? 'Appui long' : 'Clic droit'} pour corriger.`)))];
   }
   private orderDock(sel: number | null) {
-    if (this.edit) {
-      const m = this.edit, max = m.n + this.avail(m.from), f0 = this.foreText(m), fore = h('p', { class: 'fore ' + f0[0] }, f0[1]);
-      this.live = (n) => { const f = this.foreText({ ...m, n }); fore.className = 'fore ' + f[0]; fore.textContent = f[1]; };
-      const set = (n: number) => { m.n = n; this.trimChains(); this.changed(); }; this.live = ((show) => (n: number) => { show(n); m.n = n; this.drawMap(); })(this.live!);
-      const d = this.enemy(m.to); let min = 0;
-      if (d !== null && this.v.owner[m.to] !== this.p.me) { min = 1; while (min <= max && !fight(min, d, this.p.settings.attack, this.defRate(m.to), this.p.settings.guard).captured) min++; }
-      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, `${this.tn(m.from)} vers ${this.tn(m.to)}`), fore), min > 0 && min < max && m.n !== min && h('button', { class: 'btn small', onclick: () => set(min) }, `Juste assez (${min})`), m.n < max && !(min > 0 && min < max && m.n !== min) && h('button', { class: 'btn small', onclick: () => set(max) }, 'Tout')), this.slider(m.n, max, set, 0)];
-    }
     if (sel === null) { const n = this.todo().length; return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, n ? `${plural(n, 'unité')} sans ordre` : 'Toutes tes unités ont un ordre'), h('p', {}, n ? 'Touche une de tes unités : ses flèches montrent où aller.' : 'Tu peux valider le tour.')))]; }
     if (this.movable(sel) > 0) {
       const held = this.draft.hold.includes(sel), a = this.avail(sel);
-      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche une flèche pour changer.' : `${plural(a, 'armée')} disponible${a > 1 ? 's' : ''}. Touche une flèche.`)), !held && !this.draft.moves.some((m) => m.from === sel && m.n > 0) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
+      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche une flèche pour changer.' : a > 0 ? `${plural(a, 'armée')}. Touche une flèche.` : 'Toutes ses armées ont un ordre.')), !held && !this.draft.moves.some((m) => m.from === sel && m.n > 0) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
     }
     return [this.info(sel)];
   }
@@ -355,7 +403,7 @@ export class GameScreen {
     if (t === 'ordres') {
       if (!this.draft.moves.length) return h('p', { class: 'note' }, 'Aucun déplacement pour l’instant.');
       const mv = (i: number, d: number) => { const a = this.draft.moves; [a[i], a[i + d]] = [a[i + d], a[i]]; this.changed(); };
-      return h('ol', { class: 'olist' }, this.draft.moves.map((m, i) => h('li', { class: m === this.edit ? 'on' : '' }, h('button', { class: 'grow link', onclick: () => { this.phase = 'ordres'; this.sel = m.from; this.edit = m; this.tab = null; this.draw(); if (!this.view.inView(m.to)) this.view.center(m.to); } }, h('b', {}, m.n), `${this.tn(m.from)} vers ${this.tn(m.to)}`),
+      return h('ol', { class: 'olist' }, this.draft.moves.map((m, i) => h('li', { class: m === this.edit ? 'on' : '' }, h('button', { class: 'grow link', onclick: () => { this.phase = 'ordres'; this.region = null; this.sel = m.from; this.openOrder(m); this.tab = null; this.draw(); if (!this.view.inView(m.to)) this.view.center(m.to); } }, h('b', {}, m.n), `${this.tn(m.from)} vers ${this.tn(m.to)}`),
         !this.locked && [h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tôt', disabled: i === 0, onclick: () => mv(i, -1) }, icon('up', 16)), h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tard', disabled: i === this.draft.moves.length - 1, onclick: () => mv(i, 1) }, icon('down', 16))])));
     }
     const ev = this.p.replay?.events.filter((e) => e.k !== 'vue' && e.k !== 'deploy') ?? [];
@@ -388,7 +436,7 @@ export class GameScreen {
   private async replay() {
     const R = this.p.replay; if (!R) return;
     const id = ++this.rp.abort; this.mode = 'replay'; this.waiting = false; this.rp = { ...this.rp, playing: true, skip: false, step: false, abort: id };
-    this.sel = this.edit = this.region = null; this.tab = null;
+    this.sel = this.edit = this.dep = this.region = null; this.tab = null;
     const owner = R.owner.slice(), armies = R.armies.slice();
     this.renderReplay(owner, armies); this.draw(); this.renderReplay(owner, armies);
     this.view.fit(true);

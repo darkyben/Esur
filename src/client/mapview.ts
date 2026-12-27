@@ -1,5 +1,6 @@
 import { NEUTRAL, UNKNOWN, type MapDef } from '../engine/engine';
 import type { Theme } from '../engine/protocol';
+import { NS, motion, s as svg } from './ui';
 
 export interface Arrow { from: number; to: number; /** null : ordre possible, pas encore donné. */ n: number | null; kind: 'transfert' | 'attaque'; active?: boolean }
 export interface Scene {
@@ -17,7 +18,7 @@ const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0];
 const RED: RGB = [226, 38, 30], BLUE: RGB = [38, 116, 236];
 /** Couleurs de zones, bien distinctes entre elles ; deux zones voisines n'ont jamais la même. */
 const ZONES = ['#e0352b', '#18b52c', '#2f49e0', '#c81fd0', '#d8c400', '#12bcc4', '#f07d12', '#8a4be8', '#8fd61a', '#f0589c'].map(hex);
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const calm = () => motion.calm;
 interface Fx { t0: number; ms: number; draw: (c: CanvasRenderingContext2D, u: number) => void; done?: () => void }
 
 /**
@@ -29,6 +30,10 @@ export class MapView {
   k = 1; x = 0; y = 0; min = 0.3;
   onTap: (t: number | null) => void = () => {};
   onRegion: (r: number) => void = () => {};
+  /** Appui long, ou clic droit. */
+  onHold: (t: number) => void = () => {};
+  /** Après chaque image : l'interface posée sur la carte suit la caméra. */
+  onFrame: () => void = () => {};
   /** Marges couvertes par l'interface, pour centrer dans la partie visible. */
   pad = { top: 90, bottom: 190, left: 0, right: 0 };
   scene: Scene | null = null;
@@ -96,7 +101,11 @@ export class MapView {
     const pts = new Map<number, { x: number; y: number }>(), el = this.el;
     let moved = 0, lastTap = 0, dist = 0, vx = 0, vy = 0, lastMove = 0;
     const pos = (e: PointerEvent | WheelEvent) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    let holding = 0; const still = () => clearTimeout(holding);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) { const p = pos(e), t = this.hit(p.x, p.y).t; if (t !== null) this.onHold(t); return; }
+      still(); if (!pts.size) { const p = pos(e); holding = window.setTimeout(() => { const t = pts.size === 1 && moved <= 8 ? this.hit(p.x, p.y).t : null; if (t === null) return; moved = 1e9; navigator.vibrate?.(12); this.onHold(t); }, 420); }
       cancelAnimationFrame(this.anim); el.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e));
       if (pts.size === 1) { moved = 0; vx = vy = 0; } else { moved = 99; const [a, b] = [...pts.values()]; dist = Math.hypot(a.x - b.x, a.y - b.y); }
     });
@@ -104,7 +113,7 @@ export class MapView {
       const o = pts.get(e.pointerId); if (!o) return; const p = pos(e); this.inputAt = performance.now();
       if (pts.size === 1) {
         moved += Math.hypot(p.x - o.x, p.y - o.y);
-        if (moved > 8) { this.userMoved = true; vx = vx * 0.4 + (p.x - o.x) * 0.6; vy = vy * 0.4 + (p.y - o.y) * 0.6; lastMove = e.timeStamp; this.x += p.x - o.x; this.y += p.y - o.y; this.dirty(); }
+        if (moved > 8) { still(); this.userMoved = true; vx = vx * 0.4 + (p.x - o.x) * 0.6; vy = vy * 0.4 + (p.y - o.y) * 0.6; lastMove = e.timeStamp; this.x += p.x - o.x; this.y += p.y - o.y; this.dirty(); }
         pts.set(e.pointerId, p);
       } else {
         const [a0, b0] = [...pts.values()]; pts.set(e.pointerId, p);
@@ -113,6 +122,7 @@ export class MapView {
       }
     });
     const up = (e: PointerEvent) => {
+      still();
       if (!pts.delete(e.pointerId) || e.type === 'pointercancel' || pts.size) return;
       if (moved <= 8) {
         const p = pos(e), dbl = e.timeStamp - lastTap < 280; lastTap = e.timeStamp;
@@ -155,6 +165,14 @@ export class MapView {
     const w = this.W / 2, h = this.H / 2, a = { x: (w - this.x) / this.k, y: (h - this.y) / this.k, k: this.k }, b = { x: (w - x) / k, y: (h - y) / k }, t0 = performance.now();
     const f = (t: number) => { const u = clamp((t - t0) / ms, 0, 1), e = 1 - (1 - u) ** 3; this.k = a.k * (k / a.k) ** e; this.x = w - (a.x + (b.x - a.x) * e) * this.k; this.y = h - (a.y + (b.y - a.y) * e) * this.k; this.dirty(); if (u < 1) this.anim = requestAnimationFrame(f); };
     this.anim = requestAnimationFrame(f);
+  }
+  /** Décale la carte en douceur, par exemple pour faire de la place à une bulle. */
+  nudge(dx: number, dy: number) { this.userMoved = true; this.glideTo(this.x + dx, this.y + dy, this.k, 240); }
+  /** Silhouette d'un territoire, pour l'interface. */
+  thumb(t: number): SVGElement {
+    const b = this.box2[t], m = Math.max(b[2] - b[0], b[3] - b[1]) * 0.07, o = this.scene!.owner[t];
+    const el = svg('svg', { viewBox: `${b[0] - m} ${b[1] - m} ${b[2] - b[0] + 2 * m} ${b[3] - b[1] + 2 * m}`, class: 'thumb', 'aria-hidden': 'true', xmlns: NS });
+    el.append(svg('path', { d: this.map.territories[t].d, fill: css(this.fillOf(t)), stroke: css(o >= 0 ? mix(this.pc[o], WHITE, 0.5) : this.zoneColor[this.map.territories[t].region]), 'stroke-width': 1.6, 'vector-effect': 'non-scaling-stroke' })); return el;
   }
   private view() { const p = this.pad; return { x: p.left, y: p.top, w: Math.max(80, this.W - p.left - p.right), h: Math.max(80, this.H - p.top - p.bottom) }; }
   /** Cadre des territoires (ou toute la carte). */
@@ -199,9 +217,9 @@ export class MapView {
     c.strokeStyle = css(this.col.shelf2); c.lineWidth = m * 0.42; c.stroke(this.land); c.strokeStyle = css(this.col.shelf); c.lineWidth = m * 0.18; c.stroke(this.land); c.fillStyle = css(this.col.shelf); c.fill(this.land);
   }
   private fillOf(t: number): RGB {
-    const sc = this.scene!, o = sc.owner[t], z = this.zoneColor[this.map.territories[t].region];
-    if (o === UNKNOWN) return mix(this.col.fog, z, 0.08);
-    if (o === NEUTRAL) return mix(this.col.land, z, 0.2);
+    const sc = this.scene!, o = sc.owner[t];
+    if (o === UNKNOWN) return this.col.fog;
+    if (o === NEUTRAL) return this.col.land;
     return o === sc.me ? this.pc[o] : mix(this.pc[o], this.col.sea, 0.2);
   }
   private paint(b: HTMLCanvasElement, K: number, ox: number, oy: number, k: number) {
@@ -214,13 +232,13 @@ export class MapView {
     for (const [a, b] of this.map.seaLinks) { c.moveTo(T[a].x, T[a].y); c.lineTo(T[b].x, T[b].y); } c.stroke(); c.setLineDash([]);
     D.t.forEach((p, t) => { if (vis(this.box2[t])) { c.fillStyle = css(this.fillOf(t)); c.fill(p); } });
     // Frontières à la couleur de la zone, dessinées à l'intérieur de celle-ci : deux zones voisines montrent chacune la leur.
-    const lw = clamp(this.medR * k * 0.1, 1.1, 3.2) / k; c.lineJoin = 'bevel';
+    const lw = clamp(this.medR * k * 0.045, 0.8, 1.6) / k; c.lineJoin = 'round';
     this.map.regions.forEach((r, i) => {
       if (!vis(this.zoneBox[i])) return;
       const z = css(this.zoneColor[i]), inner = new Path2D(); for (const t of r.members) if (vis(this.box2[t])) inner.addPath(D.t[t]);
       c.save(); c.clip(D.z[i]);
-      c.strokeStyle = 'rgba(0,0,0,.6)'; c.lineWidth = lw * 2.1; c.stroke(inner); c.strokeStyle = z; c.lineWidth = lw * 1.15; c.stroke(inner);
-      c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = lw * 5.6; c.stroke(D.edge[i]); c.strokeStyle = z; c.lineWidth = lw * 4.4; c.stroke(D.edge[i]);
+      c.strokeStyle = z; c.lineWidth = lw; c.stroke(inner);
+      c.strokeStyle = 'rgba(0,0,0,.4)'; c.lineWidth = lw * 5; c.stroke(D.edge[i]); c.strokeStyle = z; c.lineWidth = lw * 3.2; c.stroke(D.edge[i]);
       c.restore();
     });
   }
@@ -261,6 +279,7 @@ export class MapView {
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const again = this.overlay(c, sc, now);
     if (again || this.fxs.length) this.dirty();
+    this.onFrame();
   };
   private world(c: CanvasRenderingContext2D, f: () => void) { c.save(); c.translate(this.x, this.y); c.scale(this.k, this.k); f(); c.restore(); }
   private on(x: number, y: number, m = 40) { return x > -m && x < this.W + m && y > -m && y < this.H + m; }
@@ -278,8 +297,8 @@ export class MapView {
     }
     this.fxs = this.fxs.filter((f) => { if (now - f.t0 < f.ms) return true; f.done?.(); return false; });
     this.world(c, () => {
-      for (const t of sc.targets ?? []) { c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.6 / this.k; c.stroke(this.paths[t]); }
-      for (const t of sc.selected ?? []) { c.strokeStyle = '#000'; c.lineWidth = 6 / this.k; c.stroke(this.paths[t]); c.strokeStyle = '#fff'; c.lineWidth = 3 / this.k; c.stroke(this.paths[t]); }
+      for (const t of sc.targets ?? []) { c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.2 / this.k; c.stroke(this.paths[t]); }
+      for (const t of sc.selected ?? []) { c.strokeStyle = '#000'; c.lineWidth = 4 / this.k; c.stroke(this.paths[t]); c.strokeStyle = '#fff'; c.lineWidth = 2 / this.k; c.stroke(this.paths[t]); }
     });
     const grow = calm() ? 1 : clamp((now - this.since) / 240, 0, 1); if (grow < 1) live = true;
     if (sc.links?.size) {
@@ -289,7 +308,9 @@ export class MapView {
     }
     this.hills(c, sc); this.badges(c, sc);
     const arrows = [...(sc.arrows ?? [])].sort((a, b) => +!!a.active - +!!b.active);
-    for (const a of arrows) this.arrow(c, a.from, a.to, a.kind === 'attaque' ? RED : BLUE, a.n === null ? grow : 1, a.n === null ? 0.92 : 1, !!a.active);
+    // Les ordres possibles jaillissent de la région l'un après l'autre.
+    let rank = 0; const age = now - this.since;
+    for (const a of arrows) { const u = a.n !== null || calm() ? 1 : clamp((age - rank++ * 40) / 380, 0, 1); if (u < 1) live = true; this.arrow(c, a.from, a.to, a.kind === 'attaque' ? RED : BLUE, u, a.n === null ? 0.92 : 1, !!a.active, a.n === null); }
     // Jetons
     const s = this.tokenSize(), far = this.medR * this.k < 9; // de très loin, les effectifs neutres se marcheraient dessus
     for (let t = 0; t < T.length; t++) {
@@ -301,13 +322,12 @@ export class MapView {
       c.globalAlpha = dim ? 0.6 : 1; c.drawImage(spr, x - spr.width / 2 / this.dpr, y - spr.height / 2 / this.dpr, spr.width / this.dpr, spr.height / this.dpr); c.globalAlpha = 1;
       const add = sc.added?.get(t); if (add) this.text(c, '+' + add, x + s * 1.5, y - s * 0.95, Math.max(12, s * 0.95), '#9dff7a');
     }
-    if (this.k * this.medR > 25) for (let t = 0; t < T.length; t++) { const [x, y] = this.at(t); if (this.on(x, y, 60)) this.text(c, this.theme === 'spatial' ? T[t].sci : T[t].name, x, y + s * 1.95, 12.5, '#fff'); }
     for (const a of arrows) if (a.n !== null) this.plate(c, a, !!a.active);
     for (const f of this.fxs) f.draw(c, clamp((now - f.t0) / f.ms, 0, 1));
     return live;
   }
   private tokenSize() { return clamp(this.medR * this.k * 0.52, 7.5, 17); }
-  private badgeSize() { return clamp(this.medR * this.k * 1.25, 15, 27); }
+  private badgeSize() { return clamp(this.medR * this.k, 14, 21); }
   private text(c: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string) { c.font = `700 ${size}px ${this.font}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = Math.max(2.5, size * 0.24); c.strokeStyle = 'rgba(0,0,0,.8)'; c.strokeText(s, x, y); c.fillStyle = color; c.fillText(s, x, y); }
 
   /** Jeton d'effectif, gardé en image : des centaines par image d'animation ne coûtent presque rien. */
@@ -329,12 +349,12 @@ export class MapView {
     this.sprites.set(key, e); return e;
   }
   private hills(c: CanvasRenderingContext2D, sc: Scene) {
-    const u = (this.tokenSize() / 13) * 1.5;
+    const u = (this.tokenSize() / 13) * 1.12;
     for (const t of this.map.hills) {
       if (sc.owner === undefined || !this.map.territories[t].hill || !this.showHills) continue; const [x, y] = this.at(t), o = sc.owner[t]; if (!this.on(x, y)) continue;
       c.beginPath(); const P = this.theme === 'fantastique' ? [-17, 15, -17, -14, -11, -14, -11, -8, -6, -8, -6, -17, 6, -17, 6, -8, 11, -8, 11, -14, 17, -14, 17, 15] : [0, -20, 18, -10, 18, 10, 0, 20, -18, 10, -18, -10];
       for (let i = 0; i < P.length; i += 2) i ? c.lineTo(x + P[i] * u, y + P[i + 1] * u) : c.moveTo(x + P[0] * u, y + P[1] * u);
-      c.closePath(); c.fillStyle = css(o >= 0 ? mix(this.pc[o], this.col.panel, 0.45) : this.col.panel); c.fill(); c.lineWidth = 5; c.strokeStyle = '#000'; c.stroke(); c.lineWidth = 2.6; c.strokeStyle = css(this.col.accent); c.stroke();
+      c.closePath(); c.fillStyle = css(o >= 0 ? mix(this.pc[o], this.col.panel, 0.45) : this.col.panel); c.fill(); c.lineWidth = 3.6; c.strokeStyle = '#000'; c.stroke(); c.lineWidth = 1.8; c.strokeStyle = css(this.col.accent); c.stroke();
     }
   }
   showHills = true;
@@ -371,8 +391,8 @@ export class MapView {
     return { p0: [A[0] + ux * cut, A[1] + uy * cut], tip: [B[0] - ux * end, B[1] - uy * end], lift: L * 0.13, w, L };
   }
   /** Flèche en relief : ombre au sol, tranche sombre, dessus en dégradé. `u` : part déployée, de 0 à 1. */
-  private arrow(c: CanvasRenderingContext2D, a: number, b: number, color: RGB, u: number, alpha: number, active: boolean) {
-    const g = this.arrowGeo(a, b), e = 1 - (1 - u) ** 3, w = g.w; if (e < 0.05) return;
+  private arrow(c: CanvasRenderingContext2D, a: number, b: number, color: RGB, u: number, alpha: number, active: boolean, spring = false) {
+    const g = this.arrowGeo(a, b), e = spring ? 1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2 : 1 - (1 - u) ** 3, w = g.w * Math.min(1, 0.45 + 0.55 * e); if (e < 0.05) return;
     const p0 = g.p0, tip = [p0[0] + (g.tip[0] - p0[0]) * e, p0[1] + (g.tip[1] - p0[1]) * e], lift = g.lift * e, C = [(p0[0] + tip[0]) / 2, (p0[1] + tip[1]) / 2 - lift * 2];
     const B = (t: number) => [(1 - t) ** 2 * p0[0] + 2 * t * (1 - t) * C[0] + t * t * tip[0], (1 - t) ** 2 * p0[1] + 2 * t * (1 - t) * C[1] + t * t * tip[1]];
     const len = Math.hypot(tip[0] - p0[0], tip[1] - p0[1]) || 1, head = Math.min(0.55, (w * 1.05) / len), N = 8, l: number[][] = [], r: number[][] = [];
