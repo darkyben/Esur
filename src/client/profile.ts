@@ -27,7 +27,7 @@ const strong = (p: string) => { if (p.length < 8) throw new Error('8 caractères
 
 /** Le code de secours n'est montré qu'ici, une fois. */
 function showRecovery(code: string, then: () => void) {
-  modal('Ton code de secours', h('div', { class: 'stack' }, h('p', {}, 'Garde-le précieusement : c’est le seul moyen de revenir si tu oublies ton mot de passe. Il ne sera plus affiché.'), h('p', { class: 'code selectable' }, code)),
+  modal('Ton code de secours', h('div', { class: 'stack' }, h('p', {}, 'Tu es connecté. Garde-le précieusement : c’est le seul moyen de revenir si tu oublies ton mot de passe. Il ne sera plus affiché.'), h('p', { class: 'code selectable' }, code)),
     [{ label: 'Copier', run: () => { navigator.clipboard?.writeText(code).then(() => toast('Code copié'), () => toast('Copie impossible')); showRecovery(code, then); } }, { label: 'C’est noté', primary: true, run: then }]);
 }
 /** Un invité déjà connu de cet appareil peut verser ses parties dans le compte qu'il ouvre. */
@@ -36,29 +36,46 @@ function adoption(host: Host) {
   const box = h('input', { type: 'checkbox', checked: true }) as HTMLInputElement;
   return { row: h('label', { class: 'check' }, box, h('span', {}, `Y rattacher les parties jouées ici en tant que « ${me.name} »`)), on: () => box.checked };
 }
-export function login(host: Host, then: () => void) {
-  const n = field('text', 'Pseudo', 'username'), p = field('password', 'Mot de passe', 'current-password'), a = adoption(host);
-  const close = ask('Se connecter', 'Se connecter', [n.row, p.row, a.row], async () => {
-    host.setMe((await api<{ me: Me }>('/login', 'POST', { name: n.input.value, key: await deriveKey(n.input.value, p.input.value), adopt: a.on() })).me); await flushSolo(); then();
-  }, h('button', { class: 'btn link', type: 'button', onclick: () => { close(); reset(host, then); } }, 'Mot de passe oublié'));
+/** Écran classique : se connecter ou créer un compte, avec un identifiant et un mot de passe. */
+export function auth(host: Host, then: () => void, tab: 'login' | 'register' = 'login') {
+  const me = host.me(), n = field('text', 'Identifiant', 'username', tab === 'register' && me ? me.name : ''), p = field('password', 'Mot de passe', 'current-password'), c = field('password', 'Confirme le mot de passe', 'new-password'), a = adoption(host);
+  const error = h('p', { class: 'error', role: 'alert' }), btn = h('button', { class: 'btn primary' }), tabs = h('div', { class: 'seg', role: 'group', 'aria-label': 'Connexion ou création de compte' });
+  const hint = h('p', { class: 'note' }), lost = h('button', { class: 'btn link', type: 'button', onclick: () => { close(); reset(host, then); } }, 'Mot de passe oublié'), adopt = h('div', {}, a.row);
+  const draw = () => {
+    const neu = tab === 'register';
+    tabs.replaceChildren(...([['login', 'Se connecter'], ['register', 'Créer un compte']] as const).map(([k, l]) => h('button', { type: 'button', class: k === tab ? 'on' : '', 'aria-pressed': String(k === tab), onclick: () => { tab = k; error.textContent = ''; if (k === 'register' && me && !n.input.value) n.input.value = me.name; draw(); n.input.focus(); } }, l)));
+    c.row.hidden = !neu; c.input.required = neu; lost.hidden = neu; adopt.hidden = neu || !a.row; p.input.autocomplete = neu ? 'new-password' : 'current-password';
+    hint.textContent = me ? '8 caractères au minimum. Tu gardes les parties jouées ici.' : '8 caractères au minimum. Ton identifiant est aussi ton nom dans le jeu.'; hint.hidden = !neu;
+    btn.textContent = neu ? 'Créer mon compte' : 'Se connecter';
+  };
+  const submit = async (e: Event) => {
+    e.preventDefault(); if (btn.disabled) return; error.textContent = ''; btn.disabled = true;
+    try {
+      const name = n.input.value;
+      if (tab === 'register') {
+        strong(p.input.value); if (p.input.value !== c.input.value) throw new Error('Les deux mots de passe sont différents.');
+        const r = await api<{ me: Me; recovery: string }>('/register', 'POST', { name, key: await deriveKey(name, p.input.value) });
+        host.setMe(r.me); close(); void flushSolo(); showRecovery(r.recovery, then);
+      } else {
+        host.setMe((await api<{ me: Me }>('/login', 'POST', { name, key: await deriveKey(name, p.input.value), adopt: a.on() })).me); close(); await flushSolo(); then();
+      }
+    } catch (x) { error.textContent = (x as Error).message; } finally { btn.disabled = false; }
+  };
+  draw();
+  const close = modal('Ton compte', h('form', { class: 'stack', onsubmit: submit }, tabs, n.row, p.row, c.row, hint, adopt, error, btn, lost), []);
+  n.input.focus();
 }
 function reset(host: Host, then: () => void) {
-  const n = field('text', 'Pseudo', 'username'), c = field('text', 'Code de secours', 'off'), p = field('password', 'Nouveau mot de passe (8 caractères ou plus)', 'new-password'), a = adoption(host);
+  const n = field('text', 'Identifiant', 'username'), c = field('text', 'Code de secours', 'off'), p = field('password', 'Nouveau mot de passe (8 caractères ou plus)', 'new-password'), a = adoption(host);
   ask('Mot de passe oublié', 'Changer le mot de passe', [n.row, c.row, p.row, a.row], async () => {
     const r = await api<{ me: Me; recovery: string }>('/reset', 'POST', { name: n.input.value, code: c.input.value, key: await deriveKey(n.input.value, strong(p.input.value)), adopt: a.on() });
     host.setMe(r.me); await flushSolo(); showRecovery(r.recovery, then);
   });
 }
-export function register(host: Host, then: () => void) {
-  const me = host.me()!, p = field('password', 'Mot de passe (8 caractères ou plus)', 'new-password');
-  ask('Créer un compte', 'Créer le compte', [h('p', {}, `« ${me.name} » devient ton identifiant. Tu gardes tes parties et ton historique, et tu les retrouves sur tous tes appareils.`), h('input', { type: 'text', autocomplete: 'username', value: me.name, hidden: true }), p.row], async () => {
-    const r = await api<{ me: Me; recovery: string }>('/register', 'POST', { key: await deriveKey(me.name, strong(p.input.value)) }); host.setMe(r.me); showRecovery(r.recovery, then);
-  });
-}
 
 function rename(host: Host, then: () => void) {
-  const me = host.me()!, n = field('text', 'Pseudo', 'username', me.name), p = field('password', 'Mot de passe', 'current-password');
-  ask('Changer de pseudo', 'Enregistrer', [me.account && h('p', {}, 'Tu te connecteras ensuite avec ce nouveau pseudo.'), n.row, me.account && p.row], async () => {
+  const me = host.me()!, n = field('text', me.account ? 'Identifiant' : 'Pseudo', 'username', me.name), p = field('password', 'Mot de passe', 'current-password');
+  ask(me.account ? 'Changer d’identifiant' : 'Changer de pseudo', 'Enregistrer', [me.account && h('p', {}, 'Tu te connecteras ensuite avec ce nouvel identifiant.'), n.row, me.account && p.row], async () => {
     const name = cleanName(n.input.value); if (name === me.name) return;
     host.setMe((await api<{ me: Me }>('/me', 'PUT', { name, ...(me.account ? { key: await deriveKey(me.name, p.input.value), newKey: await deriveKey(name, p.input.value) } : {}) })).me); then();
   });
@@ -120,12 +137,12 @@ export async function profile(host: Host, scope: StatScope = store.get<StatScope
     stats.replaceChildren(statsBlock(p.stats[scope])); load();
   };
   root.replaceChildren(
-    ...(p.me.account ? [] : [h('div', { class: 'form' }, h('p', {}, 'Tu joues sans compte : tes parties et tes statistiques ne sont accessibles que depuis ce navigateur.'), h('button', { class: 'btn primary', onclick: () => register(host, again) }, 'Créer un compte'), h('button', { class: 'btn', onclick: () => login(host, again) }, 'J’ai déjà un compte'))]),
+    ...(p.me.account ? [] : [h('div', { class: 'form' }, h('p', {}, 'Tu joues sans compte : tes parties et tes statistiques ne sont accessibles que depuis ce navigateur.'), h('button', { class: 'btn primary', onclick: () => auth(host, again, 'register') }, 'Créer un compte'), h('button', { class: 'btn', onclick: () => auth(host, again) }, 'J’ai déjà un compte'))]),
     tabs, h('section', { class: 'form' }, h('h2', {}, 'Statistiques'), stats),
     ...(p.rivals.length ? [h('section', { class: 'form' }, h('h2', {}, 'Face à tes amis'), h('p', { class: 'note' }, 'Qui a fini devant l’autre dans vos parties communes.'), h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Ami', 'Parties', 'Devant', 'Derrière'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, p.rivals.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', {}, num(r.games)), h('td', {}, num(r.wins)), h('td', {}, num(r.losses)))))))] : []),
     h('h2', {}, 'Historique'), list, more,
     h('section', { class: 'form' }, h('h2', {}, 'Compte'), h('p', { class: 'note' }, `${p.me.account ? 'Compte' : 'Invité'} depuis le ${day(p.since)}.${p.me.account && !p.recovery ? ' Tu n’as pas encore de code de secours : crée-en un, c’est le seul recours si tu oublies ton mot de passe.' : ''}`),
-      h('button', { class: 'btn', onclick: () => rename(host, again) }, 'Changer de pseudo'),
+      h('button', { class: 'btn', onclick: () => rename(host, again) }, p.me.account ? 'Changer d’identifiant' : 'Changer de pseudo'),
       p.me.account && h('button', { class: 'btn', onclick: () => password(host) }, 'Changer le mot de passe'),
       p.me.account && h('button', { class: 'btn' + (p.recovery ? '' : ' primary'), onclick: () => recovery(host, again) }, 'Nouveau code de secours'),
       p.me.account && h('button', { class: 'btn', onclick: async () => { try { const { count } = await api<{ count: number }>('/logout-others', 'POST', {}); toast(count ? `${plural(count, 'appareil déconnecté', 'appareils déconnectés')}` : 'Aucun autre appareil connecté'); } catch (e) { fail(e); } } }, 'Déconnecter mes autres appareils'),

@@ -54,21 +54,25 @@ export class Hub extends DurableObject<Env> {
     const id = crypto.randomUUID(); this.sql.exec('INSERT INTO users (id, name, created) VALUES (?, ?, ?)', id, n, Date.now()); this.session(id, th);
     return { ok: { me: { name: n, account: false } } };
   }
-  async register(uid: string, key: string): Promise<Res<{ me: Me; recovery: string }>> {
+  /** Crée un compte. Un invité garde son identité, donc ses parties ; sinon un nouveau joueur est créé et connecté. */
+  async register(uid: string | null, name: string, key: string, th: string, ip: string): Promise<Res<{ me: Me; recovery: string }>> {
+    const n = cleanName(name), login = n.toLowerCase();
+    if (n.length < 2) return err('Choisis un identifiant d’au moins 2 caractères.');
     if (!isKey(key)) return err('Mot de passe invalide.');
-    const u = this.one<{ name: string; login: string | null }>('SELECT name, login FROM users WHERE id = ?', uid); if (!u) return err('Joueur inconnu', 404);
-    if (u.login) return err('Ce joueur a déjà un compte.');
+    if (this.limited('g' + ip, 20)) return err('Trop de nouveaux comptes depuis ici. Réessaie dans une heure.', 429);
     // La clé reçue est déjà étirée côté client (PBKDF2, 600 000 tours) : un sel et un SHA-256 suffisent ici.
-    const salt = hex(crypto.getRandomValues(new Uint8Array(16))), hash = await sha(salt + key), login = u.name.toLowerCase(), recovery = newRecovery(), rh = await sha(salt + bareCode(recovery));
-    if (this.one('SELECT 1 AS x FROM users WHERE login = ?', login)) return err('Un compte porte déjà ce pseudo. Reviens avec un autre pseudo.', 409);
-    this.sql.exec('UPDATE users SET login = ?, salt = ?, hash = ?, recovery = ? WHERE id = ?', login, salt, hash, rh, uid);
-    return { ok: { me: { name: u.name, account: true }, recovery } };
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16))), hash = await sha(salt + key), recovery = newRecovery(), rh = await sha(salt + bareCode(recovery));
+    if (uid && this.cred(uid)?.login) return err('Tu as déjà un compte.');
+    if (this.one('SELECT 1 AS x FROM users WHERE login = ?', login)) return err('Cet identifiant est déjà pris.', 409);
+    if (uid) this.sql.exec('UPDATE users SET name = ?, login = ?, salt = ?, hash = ?, recovery = ? WHERE id = ?', n, login, salt, hash, rh, uid);
+    else { const id = crypto.randomUUID(); this.sql.exec('INSERT INTO users (id, name, login, salt, hash, recovery, created) VALUES (?, ?, ?, ?, ?, ?, ?)', id, n, login, salt, hash, rh, Date.now()); this.session(id, th); }
+    return { ok: { me: { name: n, account: true }, recovery } };
   }
   async login(name: string, key: string, th: string, ip: string): Promise<Res<{ me: Me }>> {
     const login = cleanName(name).toLowerCase();
     if (this.limited('l' + login, 10) || this.limited('i' + ip, 30)) return err('Trop d’essais. Réessaie dans une heure.', 429);
     const u = this.one<{ id: string; name: string; salt: string; hash: string }>('SELECT id, name, salt, hash FROM users WHERE login = ?', login);
-    const h = await sha((u?.salt ?? 'x') + key); if (!u || h !== u.hash) return err('Pseudo ou mot de passe incorrect.', 401);
+    const h = await sha((u?.salt ?? 'x') + key); if (!u || h !== u.hash) return err('Identifiant ou mot de passe incorrect.', 401);
     this.session(u.id, th); return { ok: { me: { name: u.name, account: true } } };
   }
   private cred(uid: string) { return this.one<Cred>('SELECT id, name, login, salt, hash, recovery FROM users WHERE id = ?', uid); }
@@ -78,7 +82,7 @@ export class Hub extends DurableObject<Env> {
     if (this.limited('r' + login, 10) || this.limited('i' + ip, 30)) return err('Trop d’essais. Réessaie dans une heure.', 429);
     if (!isKey(key)) return err('Mot de passe invalide.');
     const u = this.one<Cred>('SELECT id, name, login, salt, hash, recovery FROM users WHERE login = ?', login), rh = await sha((u?.salt ?? 'x') + bareCode(code));
-    if (!u?.recovery || rh !== u.recovery) return err('Pseudo ou code de secours incorrect.', 401);
+    if (!u?.recovery || rh !== u.recovery) return err('Identifiant ou code de secours incorrect.', 401);
     const salt = hex(crypto.getRandomValues(new Uint8Array(16))), recovery = newRecovery(), hash = await sha(salt + key), next = await sha(salt + bareCode(recovery));
     // Relu après les calculs : un même code ne peut pas servir deux fois en parallèle.
     if (this.cred(u.id)?.recovery !== rh) return err('Ce code de secours vient de servir.', 409);

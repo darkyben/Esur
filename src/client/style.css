@@ -48,6 +48,7 @@ input[type='text'], input[type='password'] { width: 100%; min-height: 50px; padd
 
 /* Profil, statistiques, historique */
 .who-am-i { position: absolute; right: 0; top: 0; z-index: 1; } .who-am-i .btn { max-width: 60vw; overflow: hidden; }
+.signin { gap: 12px; padding: 14px; } .signin .btn { flex: 1 1 0; padding: 0 8px; } .btn.strong { border-color: var(--accent); color: var(--accent); } .error { color: var(--ko); font-weight: 700; } .error:empty { display: none; }
 .wide { gap: 18px; } .form > .btn { width: 100%; } .check { display: flex; gap: 10px; align-items: center; min-height: 44px; } .check input { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
 .code { font: 700 22px/1.4 ui-monospace, monospace; text-align: center; padding: 12px 6px; background: var(--bg); border-radius: var(--r); }
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .tile { display: grid; gap: 2px; align-content: start; padding: 10px; background: var(--bg); border-radius: var(--r); } .tile strong { font-size: 1.35em; line-height: 1.1; } .tile span { color: var(--dim); font-size: .88em; line-height: 1.15; }

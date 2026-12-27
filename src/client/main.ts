@@ -10,7 +10,7 @@ import './carte.css';
 import { DEFAULTS, FACTIONS, MAPS, OFFERED, isMap, type FactionId } from '../engine/engine';
 import { TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { GameScreen, rules, shareGame } from './game';
-import { login, past, profile, type Host } from './profile';
+import { auth, past, profile, type Host } from './profile';
 import { LocalSession, OnlineSession, api, flushSolo, localGames, myGames, serverUp, type Session } from './session';
 import { h, icon, modal, s, store, toast } from './ui';
 import { disablePush, enablePush, pushState } from './push';
@@ -41,8 +41,10 @@ async function home() {
   lobby?.close(); lobby = null;
   const solo = localGames(), list = h('div', { class: 'games' });
   const row = (title: string, sub: string, act: boolean, run: () => void, t: Theme) => h('button', { class: 'gamerow' + (act ? ' act' : ''), onclick: run }, h('i', { class: 'th ' + t }), h('span', { class: 'grow' }, h('strong', {}, title), h('small', {}, sub)), act && h('em', {}, 'À toi'), icon('next', 16));
-  shell(up && h('div', { class: 'who-am-i' }, me ? h('button', { class: 'btn small', onclick: openProfile }, icon('user', 18), me.name) : h('button', { class: 'btn small', onclick: () => login(host, home) }, icon('user', 18), 'Se connecter')),
+  shell(up && me && h('div', { class: 'who-am-i' }, h('button', { class: 'btn small', onclick: openProfile }, icon('user', 18), me.name)),
     h('header', { class: 'logo' }, h('h1', {}, 'ESUR'), h('p', {}, 'Ordres secrets, résolution simultanée. Trois collines à tenir.')),
+    up && !me?.account && h('div', { class: 'form signin' }, h('p', {}, me ? `Tu joues en invité sous le nom de ${me.name}. Un compte garde tes parties et tes statistiques.` : 'Avec un compte, tu retrouves tes parties et tes statistiques sur tous tes appareils.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn strong', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))),
     h('div', { class: 'stack' }, h('button', { class: 'btn primary big', onclick: () => create(!up) }, up ? 'Nouvelle partie' : 'Jouer contre l’IA'),
       up && h('button', { class: 'btn big', onclick: () => create(true) }, icon('bot'), 'Jouer en solo contre l’IA'), up && h('button', { class: 'btn big', onclick: join }, 'Rejoindre avec un code')),
     list, h('div', { class: 'row wrap foot' }, seg<Theme>('Univers', [['fantastique', 'Fantastique'], ['spatial', 'Spatial']], theme(), setTheme)),
@@ -57,7 +59,7 @@ function identify(then: () => void) {
   if (me) return then();
   const inp = h('input', { type: 'text', maxlength: 20, autocomplete: 'nickname', 'aria-label': 'Ton pseudo', placeholder: 'Ton pseudo' }) as HTMLInputElement;
   const run = async () => { try { me = (await api<{ me: Me }>('/guest', 'POST', { name: inp.value })).me; void flushSolo(); close(); then(); } catch (e) { fail(e); } };
-  const close = modal('Comment t’appelles-tu ?', h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); run(); } }, inp, h('button', { class: 'btn primary' }, 'Continuer'), h('button', { class: 'btn link', type: 'button', onclick: () => { close(); login(host, then); } }, 'J’ai déjà un compte')), []);
+  const close = modal('Jouer sans compte', h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); run(); } }, inp, h('button', { class: 'btn primary' }, 'Continuer en invité'), h('button', { class: 'btn', type: 'button', onclick: () => { close(); auth(host, then); } }, 'Se connecter ou créer un compte')), []);
   inp.focus();
 }
 
