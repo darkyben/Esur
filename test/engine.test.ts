@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, createGame, distances, fight, incomeOf, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
-import { botOrders, GENES } from '../src/ai/bot';
+import { CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, chooseFaction, createGame, distances, fight, incomeOf, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
+import { botOrders, chooseMissing, GENES } from '../src/ai/bot';
 import { playGame } from '../src/ai/play';
 
 const map = MAPS.bretagne, at = (id: string) => map.territories.findIndex((t) => t.id === id);
@@ -170,3 +170,33 @@ describe('les cartes du jeu', () => {
   });
 });
 it('une partie est reproductible avec la même graine', () => expect(playGame([GENES, GENES, GENES], 42).state).toEqual(playGame([GENES, GENES, GENES], 42).state));
+
+describe('choix du peuple au premier tour', () => {
+  const fresh = (seed = 3) => createGame(4, seed, { factions: true });
+  it('propose trois peuples différents à chacun, toujours les mêmes, sans changer la carte', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      const s = fresh(seed), plain = createGame(4, seed, {});
+      for (const p of s.players) { expect(new Set(p.offer).size).toBe(3); expect(p.offer!.every((f) => PLAYABLE.includes(f))).toBe(true); expect(p.faction).toBe('aucun'); }
+      expect(s.players).toEqual(fresh(seed).players); expect(s.owner).toEqual(plain.owner); expect(plain.players[0].offer).toBeUndefined();
+    }
+  });
+  it('n’accepte qu’un seul choix, parmi ceux proposés, et au premier tour', () => {
+    const s = fresh(), [a, b] = s.players[0].offer!, other = PLAYABLE.find((f) => !s.players[0].offer!.includes(f))!;
+    for (const bad of [other, 'aucun', 'toString', null, 3]) expect(chooseFaction(s, 0, bad)).toBe(false);
+    expect(viewFor(s, 0).offer).toHaveLength(3); expect(chooseFaction(s, 0, a)).toBe(true); expect(viewFor(s, 0).offer).toBeUndefined(); expect(chooseFaction(s, 0, b)).toBe(false);
+    const late = resolveTurn(fresh(), [none, none, none, none]).state; expect(chooseFaction(late, 0, a)).toBe(false);
+  });
+  it('garde les peuples et les offres secrets jusqu’à la fin du premier tour', () => {
+    const s = createGame(4, 3, { factions: true, fog: 'aucun' }), blank = JSON.stringify(viewFor(s, 0));
+    s.players[1].faction = 'voile'; s.players[2].faction = 'moisson'; s.players[3].faction = 'bastion';
+    expect(JSON.stringify(viewFor(s, 0))).toBe(blank); // rien ne change pour les autres, pas même les effectifs du Voile
+    chooseFaction(s, 0, s.players[0].offer![0]);
+    const v = viewFor(s, 0), r = resolveTurn(s, [{ ...none, deploy: [{ t: s.owner.indexOf(0), n: 1 }] }, none, none, none]), w = viewFor(r.state, 0);
+    expect(w.players.map((p) => p.faction)).toEqual(s.players.map((p) => p.faction)); expect(w.players.some((p) => p.hush)).toBe(false);
+    const a = v.armies.slice(); for (const e of r.seen[0]) for (const [t, , n] of e.patch) a[t] = n; expect(a).toEqual(w.armies);
+  });
+  it('fait choisir les IA et les absents, sans toucher au choix des autres', () => {
+    const s = fresh(), mine = s.players[0].offer![1]; chooseFaction(s, 0, mine); chooseMissing(s, () => 0.5);
+    expect(s.players[0].faction).toBe(mine); for (const p of s.players) expect(p.offer).toContain(p.faction);
+  });
+});

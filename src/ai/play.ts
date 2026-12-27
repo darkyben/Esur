@@ -1,5 +1,5 @@
 import { createGame, mapOf, resolveTurn, sanitize, viewFor, nextRandom, type FactionId, type GameState, type Orders, type Settings } from '../engine/engine';
-import { botOrders, type Genome } from './bot';
+import { botOrders, chooseMissing, type Genome } from './bot';
 import { newMemory } from './memory';
 import { thinkOrders, type Budget } from './think';
 
@@ -8,6 +8,7 @@ export interface GameLog { state: GameState; turns: number; hillsAt: number[][];
 export function playGame(genomes: Genome[], seed: number, opts: Partial<Settings> = {}, factions?: FactionId[], slots?: number[], cap = 60, brains: (Budget | null)[] = []): GameLog {
   let s = createGame(genomes.length, seed, opts, factions, slots);
   const r = { rng: seed ^ 0x5bd1e995 }, rand = () => nextRandom(r);
+  chooseMissing(s, rand);
   const minds = genomes.map((_, p) => newMemory(viewFor(s, p)));
   const hillsAt: number[][] = []; let incomeAt5: number[] = [], count = 0;
   while (s.winner === null && s.turn <= cap) {

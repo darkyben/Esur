@@ -45,7 +45,7 @@ export interface Settings {
 }
 
 export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
-export interface PlayerState { alive: boolean; faction: FactionId; cards: Card[]; pieces: number; /** Conquêtes du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number; /** tour d'élimination */ out?: number }
+export interface PlayerState { alive: boolean; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number; nextCard: number;
   /** -1 = neutre */
@@ -83,7 +83,10 @@ export type SeenEvent = GameEvent & { patch: Patch[] };
 export interface View {
   settings: Settings; turn: number; me: number;
   owner: number[]; armies: (number | null)[];
-  players: { alive: boolean; faction: FactionId; out?: number }[];
+  /** `hush` : son peuple reste secret jusqu'à la fin du premier tour. */
+  players: { alive: boolean; faction: FactionId; out?: number; hush?: true }[];
+  /** Peuples proposés, tant que je n'ai pas choisi. */
+  offer?: FactionId[];
   cards: Card[]; pieces: number; income: number;
   /** Coffres encore à prendre, parmi les territoires visibles. */
   creeps?: number[];

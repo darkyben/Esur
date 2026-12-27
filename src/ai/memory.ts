@@ -98,7 +98,7 @@ function correct(s: GameState, v: View, rand: () => number): number {
   s.turn = v.turn; s.winner = null; s.scouting = [];
   if (s.creeps && v.creeps) s.creeps = s.creeps.filter((t) => v.owner[t] === UNKNOWN || v.creeps!.includes(t)).concat(v.creeps.filter((t) => !s.creeps!.includes(t)));
   s.players.forEach((p, i) => {
-    p.alive = v.players[i].alive;
+    p.alive = v.players[i].alive; p.faction = v.players[i].faction; // les peuples ne sont révélés qu'après le premier tour
     if (p.alive && !s.owner.includes(i)) { const hid = v.owner.flatMap((o, t) => (o === UNKNOWN ? [t] : [])); if (hid.length) { const t = hid[Math.floor(rand() * hid.length)]; s.owner[t] = i; s.armies[t] = 2; } }
   });
   const f = FACTIONS[v.players[me].faction];

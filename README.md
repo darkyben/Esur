@@ -8,6 +8,7 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 - **Creeps** (option, cumulable avec les deux modes) : environ 8 % des territoires sont des neutres à 4 défenseurs qui gardent un coffre ; celui qui prend le territoire gagne une carte au hasard.
 - **Conquête** : le dernier en jeu gagne.
 - Les règles de base sont celles de war.app : attaque 0,6, défense 0,7, sans hasard, toutes les armées d’un territoire peuvent partir (option « garde » pour en laisser une), 5 armées par tour plus le bonus de chaque zone tenue en entier.
+- **Peuples** (option, à l’essai) : au tout début du premier tour, chacun choisit entre trois peuples tirés au hasard. Le tirage est fait une seule fois, par le serveur, et deux joueurs peuvent avoir le même. Le choix reste secret jusqu’à la résolution. Les IA et les absents choisissent dans leur tirage (`botFaction` dans `src/ai/bot.ts`). Pour ajouter un peuple : une ligne dans `FACTIONS`, puis son nom dans `PLAYABLE` quand il est prêt pour les joueurs.
 
 ## Comptes et historique
 

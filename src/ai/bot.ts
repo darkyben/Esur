@@ -1,6 +1,6 @@
 // IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
-import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, distances, fight, flightPath, guardOf, type FactionDef, type Orders, type View } from '../engine/engine';
+import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
   territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
@@ -203,4 +203,11 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     }
   }
   return out;
+}
+
+/** Le peuple que prend l'IA parmi ceux proposés. Au hasard pour l'instant : c'est ici que se branche un choix plus malin. */
+export const botFaction = (v: View, rand: () => number): FactionId => v.offer![Math.floor(rand() * v.offer!.length)];
+/** Les IA et les joueurs absents choisissent leur peuple avant la résolution du premier tour. */
+export function chooseMissing(s: GameState, rand: () => number) {
+  s.players.forEach((_, p) => { if (mustChoose(s, p)) chooseFaction(s, p, botFaction(viewFor(s, p), rand)); });
 }

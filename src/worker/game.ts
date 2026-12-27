@@ -1,18 +1,16 @@
 import { DurableObject } from 'cloudflare:workers';
-import { DEFAULTS, FACTIONS, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders, type Settings } from '../engine/engine';
+import { DEFAULTS, chooseFaction, createGame, mustChoose, isMap, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
 import { type Archive, BOT_NAMES, TURN_HOURS, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
-import { botOrders } from '../ai/bot';
+import { botOrders, chooseMissing } from '../ai/bot';
 import { genomeFor } from '../ai/genomes';
 import type { Env, Res } from './index';
 import type { User } from './hub';
 
-interface SeatRow { uid: string | null; name: string; bot: boolean; faction: FactionId; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string } }
+interface SeatRow { uid: string | null; name: string; bot: boolean; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string } }
 interface Film { from: number; frames: string[]; tally: Tally[] | null }
 interface Meta { code: string; site: string; host: string; theme: Theme; settings: Pick<Settings, 'mode' | 'fog' | 'factions'> & Partial<Pick<Settings, 'mapId'>>; turnHours: number | null; status: Packet['status']; seats: SeatRow[]; deadline: number | null; nudged: number; ended?: number; /** le résultat est dans l'annuaire */ recorded?: boolean }
 const err = (error: string, status = 400) => ({ error, status });
-const isFaction = (f: unknown): f is FactionId => typeof f === 'string' && f !== 'aucun' && Object.hasOwn(FACTIONS, f);
-const FLIST = (Object.keys(FACTIONS) as FactionId[]).filter((f) => f !== 'aucun');
 const rand32 = () => crypto.getRandomValues(new Int32Array(1))[0];
 
 /** Une partie = un objet durable. Lui seul connaît l'état complet ; les clients ne reçoivent que leur vue. */
@@ -35,8 +33,8 @@ export class Game extends DurableObject<Env> {
     const players = Number(n.players), bots = Number(n.bots);
     if (!Number.isInteger(players) || players < 2 || players > 5 || !Number.isInteger(bots) || bots < 0 || bots > players - 1) return err('Nombre de joueurs invalide.');
     const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'conquete' ? 'conquete' : 'collines', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: !!n.creep } as const;
-    const seats: SeatRow[] = Array.from({ length: players }, (_, i) => i === 0 ? { uid: user.id, name: user.name, bot: false, faction: settings.factions ? (isFaction(n.faction) ? n.faction : 'voile') : 'aucun' }
-      : i >= players - bots ? { uid: null, name: BOT_NAMES[i - 1], bot: true, faction: 'aucun' } : { uid: null, name: '', bot: false, faction: 'aucun' });
+    const seats: SeatRow[] = Array.from({ length: players }, (_, i) => i === 0 ? { uid: user.id, name: user.name, bot: false }
+      : i >= players - bots ? { uid: null, name: BOT_NAMES[i - 1], bot: true } : { uid: null, name: '', bot: false });
     this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats, deadline: null, nudged: 0 };
     this.put('meta', this.meta); await this.publish(); return this.packet(user.id);
   }
@@ -45,21 +43,17 @@ export class Game extends DurableObject<Env> {
     if (this.seatOf(user.id) >= 0) return { ok: true };
     if (m.status !== 'lobby') return err('Cette partie a déjà commencé.', 409);
     const seat = m.seats.find((s) => !s.uid && !s.bot); if (!seat) return err('Cette partie est complète.', 409);
-    seat.uid = user.id; seat.name = user.name; if (m.settings.factions) seat.faction = FLIST[m.seats.indexOf(seat) % FLIST.length];
+    seat.uid = user.id; seat.name = user.name;
     this.put('meta', m); await this.publish();
     if (m.host !== user.id) this.tell([m.host], `${user.name} a rejoint ta partie`, 'Lance-la quand tout le monde est là.');
     return { ok: true };
-  }
-  async faction(uid: string, f: unknown): Promise<Res<Packet>> {
-    const i = this.seatOf(uid); if (i < 0 || this.meta!.status !== 'lobby' || !this.meta!.settings.factions || !isFaction(f)) return err('Choix impossible.');
-    this.meta!.seats[i].faction = f; this.put('meta', this.meta); this.broadcast(); return this.packet(uid);
   }
   async start(uid: string): Promise<Res<Packet>> {
     const m = this.meta; if (!m || m.host !== uid) return err('Seul le créateur peut lancer la partie.', 403);
     if (m.status !== 'lobby') return this.packet(uid);
     const used = new Set(m.seats.map((s) => s.name));
-    for (const s of m.seats) { if (!s.uid && !s.bot) { s.bot = true; s.name = BOT_NAMES.find((b) => !used.has(b)) ?? 'IA'; used.add(s.name); } if (s.bot && m.settings.factions) s.faction = FLIST[Math.abs(rand32()) % FLIST.length]; }
-    this.state = createGame(m.seats.length, rand32(), m.settings, m.seats.map((s) => s.faction));
+    for (const s of m.seats) { if (!s.uid && !s.bot) { s.bot = true; s.name = BOT_NAMES.find((b) => !used.has(b)) ?? 'IA'; used.add(s.name); } }
+    this.state = createGame(m.seats.length, rand32(), m.settings);
     this.film = { from: 1, frames: [frameOf(this.state)], tally: newTally(m.seats.length) }; this.put('film', this.film);
     m.status = 'playing'; await this.arm();
     this.put('state', this.state); this.put('meta', m); await this.publish();
@@ -68,10 +62,18 @@ export class Game extends DurableObject<Env> {
   }
 
   // ---------- Tours ----------
+  /** Choix du peuple au premier tour. Personne n'est prévenu : le peuple reste secret jusqu'à la résolution. */
+  async faction(uid: string, f: unknown): Promise<Res<Packet>> {
+    const i = this.seatOf(uid), s = this.state; if (i < 0 || !s || this.meta!.status !== 'playing') return err('Tu ne joues pas dans cette partie.', 403);
+    if (chooseFaction(s, i, f)) this.put('state', s);
+    else if (mustChoose(s, i)) return err('Ce peuple ne t’est pas proposé.');
+    return this.packet(uid); // déjà choisi, sur un autre appareil par exemple : on renvoie simplement la partie
+  }
   async commit(uid: string, turn: number, raw: unknown): Promise<Res<Packet>> {
     const i = this.seatOf(uid), s = this.state; if (i < 0 || !s || this.meta!.status !== 'playing') return err('Tu ne joues pas dans cette partie.', 403);
     if (turn !== s.turn) return err('Ce tour est déjà résolu.', 409);
     if (!s.players[i].alive) return err('Tu es éliminé.', 403);
+    if (mustChoose(s, i)) return err('Choisis d’abord ton peuple.', 409);
     this.orders[i] = sanitize(s, i, raw); this.put('orders', this.orders);
     const w = this.waiting();
     if (!w.length) await this.resolve();
@@ -102,7 +104,8 @@ export class Game extends DurableObject<Env> {
   async alarm() { const m = this.meta; if (m?.status !== 'playing' || !m.deadline) return; if (Date.now() < m.deadline - 1000) return void (await this.ctx.storage.setAlarm(m.deadline)); await this.resolve(); }
 
   private step(watch: boolean) {
-    const m = this.meta!, s = this.state!, r = { rng: rand32() }, rand = () => nextRandom(r), before = s.players.map((_, p) => viewFor(s, p));
+    const m = this.meta!, s = this.state!, r = { rng: rand32() }, rand = () => nextRandom(r); chooseMissing(s, rand);
+    const before = s.players.map((_, p) => viewFor(s, p));
     const all = s.players.map((p, i) => (!p.alive ? null : this.orders[i] ?? sanitize(s, i, botOrders(before[i], genomeFor(m.settings.mode), rand))));
     const res = resolveTurn(s, all, watch);
     if (watch) this.replays = res.seen.map((events, p) => ({ turn: s.turn, owner: before[p].owner, armies: before[p].armies, events }));
@@ -161,7 +164,7 @@ export class Game extends DurableObject<Env> {
     if (me < 0) return err('Tu ne joues pas dans cette partie.', 403);
     const s = this.state, view = s ? viewFor(s, me) : null;
     return { ok: { code: m.code, status: m.status, theme: m.theme, me, host: m.host === uid, settings: view?.settings ?? ({ ...m.settings } as Settings),
-      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, faction: x.faction, committed: x.bot || !!this.orders[i], ...(!x.uid && !x.bot ? { empty: true } : {}) })),
+      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, committed: x.bot || !!this.orders[i], ...(!x.uid && !x.bot ? { empty: true } : {}) })),
       view, orders: this.orders[me] ?? null, replay: this.replays?.[me] ?? null, deadline: m.deadline, turnHours: m.turnHours } };
   }
   private async publish() {
