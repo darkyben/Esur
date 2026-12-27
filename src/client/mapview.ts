@@ -101,7 +101,7 @@ export class MapView {
       if (pts.size === 1) { moved = 0; vx = vy = 0; } else { moved = 99; const [a, b] = [...pts.values()]; dist = Math.hypot(a.x - b.x, a.y - b.y); }
     });
     el.addEventListener('pointermove', (e) => {
-      const o = pts.get(e.pointerId); if (!o) return; const p = pos(e);
+      const o = pts.get(e.pointerId); if (!o) return; const p = pos(e); this.inputAt = performance.now();
       if (pts.size === 1) {
         moved += Math.hypot(p.x - o.x, p.y - o.y);
         if (moved > 8) { this.userMoved = true; vx = vx * 0.4 + (p.x - o.x) * 0.6; vy = vy * 0.4 + (p.y - o.y) * 0.6; lastMove = e.timeStamp; this.x += p.x - o.x; this.y += p.y - o.y; this.dirty(); }
@@ -126,13 +126,17 @@ export class MapView {
       }
     };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    el.addEventListener('wheel', (e) => { e.preventDefault(); cancelAnimationFrame(this.anim); this.userMoved = true; const p = pos(e), d = e.deltaY * (e.deltaMode === 1 ? 30 : 1); this.zoomAt(p.x, p.y, Math.exp(-clamp(d, -240, 240) * (e.ctrlKey ? 0.01 : 0.0016))); }, { passive: false });
+    el.addEventListener('wheel', (e) => { this.inputAt = performance.now(); e.preventDefault(); cancelAnimationFrame(this.anim); this.userMoved = true; const p = pos(e), d = e.deltaY * (e.deltaMode === 1 ? 30 : 1); this.zoomAt(p.x, p.y, Math.exp(-clamp(d, -240, 240) * (e.ctrlKey ? 0.01 : 0.0016))); }, { passive: false });
   }
   private hit(px: number, py: number): { t: number | null; region?: number } {
     const T = this.map.territories, s = this.badgeSize() / 2 + 5, touch = matchMedia('(pointer: coarse)').matches;
     // Une flèche se touche aussi : sa pointe désigne la cible.
     if (this.scene?.targets) for (const a of this.scene.arrows ?? []) { const g = this.arrowGeo(a.from, a.to); if (Math.hypot(g.tip[0] - px, g.tip[1] - py) < g.w * 1.3) return { t: a.to }; }
-    const r = this.map.regions.findIndex((q) => Math.abs(q.x * this.k + this.x - px) < s && Math.abs(q.y * this.k + this.y - py) < s); if (r >= 0) return { t: null, region: r };
+    const shown = this.shownBadges(this.badgeSize()), r = this.map.regions.findIndex((q, i) => (shown.has(i) || this.scene?.region === i) && Math.abs(q.x * this.k + this.x - px) < s && Math.abs(q.y * this.k + this.y - py) < s);
+    // Une cible possible sous le doigt passe avant un carré de bonus voisin.
+    const aim = this.scene?.targets && [...this.scene.targets].find((t) => { const [x, y] = this.at(t); return Math.hypot(x - px, y - py) < this.tokenSize() * 1.2; });
+    if (aim !== undefined) return { t: aim };
+    if (r >= 0) return { t: null, region: r };
     const mx = (px - this.x) / this.k, my = (py - this.y) / this.k;
     this.c.save(); this.c.setTransform(1, 0, 0, 1, 0, 0);
     let t = this.paths.findIndex((p, i) => { const b = this.box2[i]; return mx >= b[0] && mx <= b[2] && my >= b[1] && my <= b[3] && this.c.isPointInPath(p, mx, my); });
@@ -205,6 +209,9 @@ export class MapView {
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = css(this.col.sea); c.fillRect(0, 0, w, h);
     c.setTransform(K, 0, 0, K, ox, oy); c.drawImage(this.sea, this.seaBox[0], this.seaBox[1], this.seaBox[2], this.seaBox[3]);
     const vis = (q: number[]) => q[2] * K + ox > 0 && q[0] * K + ox < w && q[3] * K + oy > 0 && q[1] * K + oy < h;
+    // Liaisons par mer : de centre à centre, sous les terres, donc visibles seulement sur l'eau.
+    const T = this.map.territories; c.lineWidth = 2 / k; c.strokeStyle = '#f6e64b'; c.setLineDash([5 / k, 5 / k]); c.beginPath();
+    for (const [a, b] of this.map.seaLinks) { c.moveTo(T[a].x, T[a].y); c.lineTo(T[b].x, T[b].y); } c.stroke(); c.setLineDash([]);
     D.t.forEach((p, t) => { if (vis(this.box2[t])) { c.fillStyle = css(this.fillOf(t)); c.fill(p); } });
     // Frontières à la couleur de la zone, dessinées à l'intérieur de celle-ci : deux zones voisines montrent chacune la leur.
     const lw = clamp(this.medR * k * 0.1, 1.1, 3.2) / k; c.lineJoin = 'bevel';
@@ -230,7 +237,12 @@ export class MapView {
     this.paint(this.mini, s, -x * s, -y * s, s); this.miniOk = true;
   }
   /** Redessine net une fois le geste fini. */
-  private settle() { clearTimeout(this.idle); this.idle = window.setTimeout(() => { if (this.k !== this.bk || this.x !== this.bx || this.y !== this.by) { this.baseOk = false; this.dirty(); } if (!this.miniOk) this.drawMini(); }, 130); }
+  private settle() {
+    // Les images d'une animation sans mouvement de caméra ne doivent pas repousser l'échéance.
+    const cam = this.k + '|' + this.x + '|' + this.y; if (cam === this.settling) return; this.settling = cam;
+    clearTimeout(this.idle); const again = () => { const wait = this.inputAt + 130 - performance.now(); if (wait > 0) { this.idle = window.setTimeout(again, wait); return; } this.settling = ''; if (this.k !== this.bk || this.x !== this.bx || this.y !== this.by) { this.baseOk = false; this.dirty(); } if (!this.miniOk) window.setTimeout(() => { if (!this.miniOk && this.scene) this.drawMini(); }, 80); }; this.idle = window.setTimeout(again, 130);
+  }
+  private settling = ''; private inputAt = 0;
 
   // ---------- Image ----------
   private dirty() { if (!this.raf) this.raf = requestAnimationFrame(this.frame); }
@@ -256,7 +268,6 @@ export class MapView {
   /** Tout ce qui garde une taille constante à l'écran, ou qui bouge. Renvoie vrai si une animation continue. */
   private overlay(c: CanvasRenderingContext2D, sc: Scene, now: number): boolean {
     const T = this.map.territories; let live = false; c.lineJoin = 'round'; c.lineCap = 'round';
-    for (const [a, b] of this.map.seaLinks) { const A = this.at(a), B = this.at(b); c.setLineDash([5, 5]); c.lineWidth = 2; c.strokeStyle = '#f6e64b'; c.beginPath(); c.moveTo(...A); c.lineTo(...B); c.stroke(); c.setLineDash([]); }
     if (sc.targets) { // le reste de la carte s'efface derrière les possibilités
       c.fillStyle = css(this.col.sea, 0.42); c.save(); const p = new Path2D(); p.rect(-1e5, -1e5, 2e5, 2e5); [...sc.targets, ...(sc.selected ?? [])].forEach((t) => p.addPath(this.paths[t])); c.translate(this.x, this.y); c.scale(this.k, this.k); c.fill(p, 'evenodd'); c.restore();
     }
@@ -280,10 +291,11 @@ export class MapView {
     const arrows = [...(sc.arrows ?? [])].sort((a, b) => +!!a.active - +!!b.active);
     for (const a of arrows) this.arrow(c, a.from, a.to, a.kind === 'attaque' ? RED : BLUE, a.n === null ? grow : 1, a.n === null ? 0.92 : 1, !!a.active);
     // Jetons
-    const s = this.tokenSize();
+    const s = this.tokenSize(), far = this.medR * this.k < 9; // de très loin, les effectifs neutres se marcheraient dessus
     for (let t = 0; t < T.length; t++) {
       const [x, y] = this.at(t); if (!this.on(x, y)) continue; const o = sc.owner[t], a = sc.armies[t];
       if (o === UNKNOWN || (o === NEUTRAL && a === null)) continue;
+      if (o === NEUTRAL && far && !sc.targets?.has(t)) continue;
       const txt = a === null ? '?' : String(a), spr = this.sprite(o === NEUTRAL ? 'n' : (o === sc.me ? 'm' : 'e') + o, txt, s), dim = (sc.targets && !sc.targets.has(t) && !sc.selected?.has(t)) || (sc.region != null && T[t].region !== sc.region);
       if (sc.todo?.has(t)) { c.beginPath(); c.arc(x, y, s * 1.42, 0, 7); c.setLineDash([s * 0.42, s * 0.32]); c.lineDashOffset = calm() ? 0 : -now / 60; c.lineWidth = 2.2; c.strokeStyle = '#fff'; c.stroke(); c.setLineDash([]); if (!calm()) live = true; }
       c.globalAlpha = dim ? 0.6 : 1; c.drawImage(spr, x - spr.width / 2 / this.dpr, y - spr.height / 2 / this.dpr, spr.width / this.dpr, spr.height / this.dpr); c.globalAlpha = 1;
@@ -295,7 +307,7 @@ export class MapView {
     return live;
   }
   private tokenSize() { return clamp(this.medR * this.k * 0.52, 7.5, 17); }
-  private badgeSize() { return clamp(this.medR * this.k * 0.95, 15, 27); }
+  private badgeSize() { return clamp(this.medR * this.k * 1.25, 15, 27); }
   private text(c: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string) { c.font = `700 ${size}px ${this.font}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = Math.max(2.5, size * 0.24); c.strokeStyle = 'rgba(0,0,0,.8)'; c.strokeText(s, x, y); c.fillStyle = color; c.fillText(s, x, y); }
 
   /** Jeton d'effectif, gardé en image : des centaines par image d'animation ne coûtent presque rien. */
@@ -326,12 +338,22 @@ export class MapView {
     }
   }
   showHills = true;
+  /** Dézoomé, deux carrés peuvent se toucher : le plus gros bonus reste, l'autre revient en zoomant. */
+  private shownBadges(S: number): Set<number> {
+    if (this.badgeK === this.k) return this.badgeSet;
+    const R = this.map.regions, gap = (S * 1.2) / this.k, kept: number[] = [];
+    for (const i of R.map((_, i) => i).sort((a, b) => R[b].value - R[a].value || a - b)) if (kept.every((j) => Math.abs(R[i].x - R[j].x) > gap || Math.abs(R[i].y - R[j].y) > gap)) kept.push(i);
+    this.badgeK = this.k; return (this.badgeSet = new Set(kept));
+  }
+  private badgeK = 0; private badgeSet = new Set<number>();
   /** Bonus de zone : un petit cube à la couleur de la zone. */
   private badges(c: CanvasRenderingContext2D, sc: Scene) {
     const S = this.badgeSize(), d = Math.max(2.5, S * 0.18);
+    const shown = this.shownBadges(S);
     this.map.regions.forEach((r, i) => {
       const x = r.x * this.k + this.x, y = r.y * this.k + this.y; if (!this.on(x, y)) return;
-      const on = sc.region === i, s = on ? S * 1.25 : S, z = this.zoneColor[i], o = sc.owner[r.members[0]], full = o >= 0 && r.members.every((t) => sc.owner[t] === o), l = x - s / 2, t = y - s / 2;
+      const on = sc.region === i; if (!on && !shown.has(i)) return;
+      const s = on ? S * 1.25 : S, z = this.zoneColor[i], o = sc.owner[r.members[0]], full = o >= 0 && r.members.every((t) => sc.owner[t] === o), l = x - s / 2, t = y - s / 2;
       c.globalAlpha = sc.region != null && !on ? 0.5 : 1;
       c.fillStyle = css(mix(z, WHITE, 0.45)); c.beginPath(); c.moveTo(l, t); c.lineTo(l + d, t - d); c.lineTo(l + s + d, t - d); c.lineTo(l + s, t); c.fill();
       c.fillStyle = css(mix(z, BLACK, 0.45)); c.beginPath(); c.moveTo(l + s, t); c.lineTo(l + s + d, t - d); c.lineTo(l + s + d, t + s - d); c.lineTo(l + s, t + s); c.fill();
