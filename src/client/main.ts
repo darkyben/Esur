@@ -1,18 +1,18 @@
-import '@fontsource/grenze-gotisch/latin-500.css';
 import '@fontsource/grenze-gotisch/latin-600.css';
-import '@fontsource/alegreya-sans/latin-400.css';
-import '@fontsource/alegreya-sans/latin-500.css';
-import '@fontsource/alegreya-sans/latin-700.css';
+import '@fontsource/aleo/latin-700.css';
+import '@fontsource/barlow-semi-condensed/latin-500.css';
+import '@fontsource/barlow-semi-condensed/latin-700.css';
 import '@fontsource/chakra-petch/latin-500.css';
 import '@fontsource/chakra-petch/latin-700.css';
 import './style.css';
 import './carte.css';
+import './fantasy.css';
 import { DEFAULTS, FACTIONS, MAPS, OFFERED, isMap, type FactionId } from '../engine/engine';
 import { TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { GameScreen, rules, shareGame } from './game';
 import { auth, past, profile, type Host } from './profile';
 import { LocalSession, OnlineSession, api, flushSolo, localGames, myGames, serverUp, type Session } from './session';
-import { h, icon, modal, s, store, toast } from './ui';
+import { glyph, h, icon, modal, s, store, toast } from './ui';
 import { disablePush, enablePush, pushState } from './push';
 
 let up = false, me: Me | null = null, screen: GameScreen | null = null, lobby: OnlineSession | null = null;
@@ -20,10 +20,18 @@ const theme = () => store.get<Theme>('theme', 'fantastique');
 const setTheme = (t: Theme) => { store.set('theme', t); document.documentElement.dataset.theme = t; };
 const go = (path: string) => { if (up) history.pushState(null, '', path); };
 
+/** Barre de menu, en haut de toutes les pages hors partie. */
+function topbar() {
+  const item = (label: string, ic: string, gl: string, run: () => void, full = label, on = false) => h('button', { class: 'nav', 'aria-label': full, title: full, 'aria-current': on && 'page', onclick: run }, glyph(gl, ic, 22), h('span', {}, label));
+  return h('header', { class: 'topbar' }, h('button', { class: 'brand', 'aria-label': 'ESUR, accueil', onclick: () => { go('/'); home(); } }, 'ESUR'),
+    h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [item('Statistiques', 'list', 'epees', () => openProfile(), 'Statistiques et historique', location.pathname.startsWith('/profil')), item('Notifications', 'bell', 'cloche', notif)]),
+    up && (me ? h('button', { class: 'btn small player', title: 'Mon compte', onclick: () => openProfile('compte') }, glyph('ecu', 'user', 18), h('span', {}, me.name))
+      : h('div', { class: 'enter' }, h('button', { class: 'btn small', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn small primary', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))));
+}
 function shell(...kids: any[]) {
   const m = MAPS.bretagne2, [x0, y0, x1, y1] = m.bbox;
   document.documentElement.dataset.theme = theme();
-  document.body.replaceChildren(h('main', { class: 'home' }, h('div', { class: 'backdrop', 'aria-hidden': 'true' }, s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: 'xMidYMid slice' }, s('path', { d: m.territories.map((t) => t.d).join(''), class: 'bd-land' }), s('path', { d: m.regions.map((r) => r.d).join(''), class: 'bd-line' }))), h('div', { class: 'column' }, kids)));
+  document.body.replaceChildren(topbar(), h('main', { class: 'home' }, h('div', { class: 'backdrop', 'aria-hidden': 'true' }, s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: 'xMidYMid slice' }, s('path', { d: m.territories.map((t) => t.d).join(''), class: 'bd-land' }), s('path', { d: m.regions.map((r) => r.d).join(''), class: 'bd-line' }))), h('div', { class: 'column' }, kids)));
 }
 const fail = (e: unknown) => toast((e as Error).message);
 const seg = <T extends string | number>(label: string, opts: [T, string][], val: T, set: (v: T) => void) => {
@@ -33,7 +41,7 @@ const seg = <T extends string | number>(label: string, opts: [T, string][], val:
 };
 
 const host: Host = { shell, go, home: () => void home(), me: () => me, setMe: (m) => { me = m; } };
-const openProfile = () => { go('/profil'); profile(host); };
+const openProfile = (at?: 'compte') => { go('/profil'); profile(host, undefined, at); };
 
 function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }); }
 
@@ -41,14 +49,12 @@ async function home() {
   lobby?.close(); lobby = null;
   const solo = localGames(), list = h('div', { class: 'games' });
   const row = (title: string, sub: string, act: boolean, run: () => void, t: Theme) => h('button', { class: 'gamerow' + (act ? ' act' : ''), onclick: run }, h('i', { class: 'th ' + t }), h('span', { class: 'grow' }, h('strong', {}, title), h('small', {}, sub)), act && h('em', {}, 'À toi'), icon('next', 16));
-  shell(up && me && h('div', { class: 'who-am-i' }, h('button', { class: 'btn small', onclick: openProfile }, icon('user', 18), me.name)),
-    h('header', { class: 'logo' }, h('h1', {}, 'ESUR'), h('p', {}, 'Ordres secrets, résolution simultanée. Trois collines à tenir.')),
-    up && !me?.account && h('div', { class: 'form signin' }, h('p', {}, me ? `Tu joues en invité sous le nom de ${me.name}. Un compte garde tes parties et tes statistiques.` : 'Avec un compte, tu retrouves tes parties et tes statistiques sur tous tes appareils.'),
+  shell(h('div', { class: 'logo' }, h('h1', {}, 'ESUR'), h('p', {}, 'Ordres secrets, résolution simultanée. Trois collines à tenir.')),
+    up && me && !me.account && h('div', { class: 'form signin' }, h('p', {}, `Tu joues en invité sous le nom de ${me.name}. Un compte garde tes parties et tes statistiques.`),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn strong', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))),
     h('div', { class: 'stack' }, h('button', { class: 'btn primary big', onclick: () => create(!up) }, up ? 'Nouvelle partie' : 'Jouer contre l’IA'),
       up && h('button', { class: 'btn big', onclick: () => create(true) }, icon('bot'), 'Jouer en solo contre l’IA'), up && h('button', { class: 'btn big', onclick: join }, 'Rejoindre avec un code')),
-    list, h('div', { class: 'row wrap foot' }, seg<Theme>('Univers', [['fantastique', 'Fantastique'], ['spatial', 'Spatial']], theme(), setTheme)),
-    h('div', { class: 'row wrap foot' }, h('button', { class: 'btn', onclick: () => rules() }, icon('log'), 'Règles'), up && me && h('button', { class: 'btn', onclick: openProfile }, icon('list'), 'Statistiques et historique'), up && me && h('button', { class: 'btn', onclick: notif }, icon('bell'), 'Notifications')));
+    list, h('div', { class: 'row wrap foot' }, seg<Theme>('Univers', [['fantastique', 'Fantastique'], ['spatial', 'Spatial']], theme(), setTheme)));
   for (const g of solo) list.append(row('Solo contre ' + g.names.slice(1).join(', '), g.state.winner !== null ? 'Terminée' : `Tour ${g.state.turn}`, false, () => { const l = LocalSession.open(g.id); if (l) play(l); }, g.theme));
   if (up && me) try { for (const g of (await myGames()).reverse()) list.prepend(row(g.names.join(', '), `${g.code} · ${g.status === 'lobby' ? 'en attente de joueurs' : g.status === 'over' ? 'terminée' : 'tour ' + g.turn}`, g.myTurn, () => openGame(g.code), g.theme)); } catch (e) { fail(e); }
   if (list.childElementCount) list.prepend(h('h2', {}, 'Tes parties'));

@@ -337,15 +337,21 @@ export class MapView {
     const d = this.dpr, R = q * 1.5 + 3; e = document.createElement('canvas'); e.width = e.height = Math.ceil(R * 2 * d);
     const c = e.getContext('2d')!; c.scale(d, d); c.translate(e.width / 2 / d, e.height / 2 / d); c.lineJoin = 'round';
     const p = kind === 'n' ? null : this.pc[+kind[1]], mine = kind[0] === 'm';
-    if (p && q > 8) { // bouclier ou hexagone
+    if (p && q > 8 && this.theme === 'fantastique') { // écu émaillé, cerclé d'or pour toi et de fer pour les autres
+      const u = q / 13, ecu = (g: number) => { c.beginPath(); c.moveTo(-g * u, -g * 0.84 * u); c.quadraticCurveTo(-g * 0.4 * u, -g * 0.86 * u, 0, -g * 1.14 * u); c.quadraticCurveTo(g * 0.4 * u, -g * 0.86 * u, g * u, -g * 0.84 * u); c.lineTo(g * u, g * 0.2 * u); c.quadraticCurveTo(g * 0.9 * u, g * 0.86 * u, 0, g * 1.24 * u); c.quadraticCurveTo(-g * 0.9 * u, g * 0.86 * u, -g * u, g * 0.2 * u); c.closePath(); };
+      const deg = (a: string, b: string) => { const g = c.createLinearGradient(-9 * u, -14 * u, 7 * u, 15 * u); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+      ecu(14.2); c.fillStyle = '#0d0c0c'; c.fill(); ecu(13.2); c.fillStyle = mine ? deg('#ffeab0', '#b07d24') : deg('#b4b8be', '#53565c'); c.fill();
+      ecu(10.6); c.fillStyle = 'rgba(0,0,0,.6)'; c.fill(); ecu(9.9); c.fillStyle = deg(css(mix(p, mine ? WHITE : BLACK, mine ? 0.1 : 0.12)), css(mix(p, BLACK, mine ? 0.36 : 0.52))); c.fill();
+    } else if (p && q > 8) { // hexagone
       const u = q / 13; c.beginPath();
-      if (this.theme === 'fantastique') { c.moveTo(-12 * u, -12 * u); c.quadraticCurveTo(0, -15 * u, 12 * u, -12 * u); c.lineTo(12 * u, u); c.quadraticCurveTo(11 * u, 10 * u, 0, 15 * u); c.quadraticCurveTo(-11 * u, 10 * u, -12 * u, u); } else { c.moveTo(-7.5 * u, -13 * u); c.lineTo(7.5 * u, -13 * u); c.lineTo(14.5 * u, 0); c.lineTo(7.5 * u, 13 * u); c.lineTo(-7.5 * u, 13 * u); c.lineTo(-14.5 * u, 0); }
+      c.moveTo(-7.5 * u, -13 * u); c.lineTo(7.5 * u, -13 * u); c.lineTo(14.5 * u, 0); c.lineTo(7.5 * u, 13 * u); c.lineTo(-7.5 * u, 13 * u); c.lineTo(-14.5 * u, 0);
       c.closePath(); c.fillStyle = mine ? '#fff' : css(mix(p, BLACK, 0.62)); c.fill(); c.lineWidth = 2; c.strokeStyle = css(mine ? mix(p, BLACK, 0.4) : mix(p, WHITE, 0.45)); c.stroke();
     }
-    const size = (p && q > 8 ? q * 1.15 : Math.max(11.5, q * 1.25)) * (txt.length > 2 ? 0.8 : 1);
+    const size = (p && q > 8 ? q * (this.theme === 'fantastique' ? 1.24 : 1.15) : Math.max(11.5, q * 1.25)) * (txt.length > 2 ? 0.8 : 1);
     c.font = `700 ${size}px ${this.font}`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    if (!(mine && q > 8)) { c.lineWidth = size * 0.26; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(txt, 0, 0.5); }
-    c.fillStyle = mine && q > 8 ? '#14181a' : '#fff'; c.fillText(txt, 0, 0.5);
+    const dark = mine && q > 8 && this.theme !== 'fantastique'; // chiffre sombre sur jeton blanc
+    if (!dark) { c.lineWidth = size * 0.26; c.strokeStyle = 'rgba(0,0,0,.85)'; c.strokeText(txt, 0, 0.5); }
+    c.fillStyle = dark ? '#14181a' : this.theme === 'fantastique' ? '#fff6df' : '#fff'; c.fillText(txt, 0, 0.5);
     this.sprites.set(key, e); return e;
   }
   private hills(c: CanvasRenderingContext2D, sc: Scene) {

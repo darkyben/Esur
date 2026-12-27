@@ -33,6 +33,8 @@ const ICONS: Record<string, string> = {
 export function icon(name: string, size = 20): SVGElement {
   return s('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'ic' }, s('path', { d: ICONS[name] }));
 }
+/** Icône qui devient une pièce de métal sculptée dans le thème fantastique (voir fantasy.css), et reste au trait ailleurs. */
+export const glyph = (name: string, line: string, size = 20) => h('span', { class: 'gl gl-' + name, 'aria-hidden': 'true' }, icon(line, size));
 let toastTimer = 0;
 export function toast(text: string) {
   let el = document.querySelector<HTMLElement>('.toast');

@@ -2,7 +2,7 @@ import { FACTIONS, MAPS, UNKNOWN, fight, guardOf, type Card, type CardType, type
 import type { Packet } from '../engine/protocol';
 import { MapView, type Arrow } from './mapview';
 import type { Session } from './session';
-import { h, icon, modal, motion, plural, store, toast } from './ui';
+import { glyph, h, icon, modal, motion, plural, store, toast } from './ui';
 
 export const CARDS: Record<CardType, { name: string; desc: string; pick: string[] }> = {
   renfort: { name: 'Renfort', desc: '+5 armées à placer ce tour-ci.', pick: [] },
@@ -12,7 +12,7 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
   rempart: { name: 'Rempart', desc: 'Un de tes territoires défend à 1,0 au lieu de 0,7 pendant ce tour.', pick: ['Choisis le territoire à protéger'] },
 };
 type Mode = 'explorer' | 'renforts' | 'ordres';
-const MODES: [Mode, string, string][] = [['explorer', 'Explorer', 'eclaireur'], ['renforts', 'Renforts', 'renfort'], ['ordres', 'Ordres', 'ordre']];
+const MODES: [Mode, string, string, string][] = [['explorer', 'Explorer', 'eclaireur', 'oeil'], ['renforts', 'Renforts', 'renfort', 'tour'], ['ordres', 'Ordres', 'ordre', 'fleche']];
 type Tab = 'ordres' | 'zones' | 'cartes' | 'journal';
 interface Draft extends Orders { hold: number[] }
 /** À partir de ce stock de renforts, toucher une région ouvre aussi la bulle avec le curseur. */
@@ -259,7 +259,7 @@ export class GameScreen {
     else if (over) kids.push(big('Accueil', 'back', this.leave));
     else if (this.locked) kids.push(v.players[this.p.me].alive ? [h('p', { class: 'state' }, h('span', { class: 'wait' }, icon('hourglass', 18)), 'Validé'), big('Modifier', 'back', async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } }, 'undo', this.busy)] : h('p', { class: 'state' }, 'Éliminé'));
     else kids.push(
-      h('div', { class: 'trio modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic], i) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), 'aria-label': label, title: `${label} (touche ${i + 1})`, onclick: () => this.setMode(m) }, icon(ic, 23)))),
+      h('div', { class: 'trio modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic, gl], i) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), 'aria-label': label, title: `${label} (touche ${i + 1})`, onclick: () => this.setMode(m) }, glyph(gl, ic, 23)))),
       h('button', { class: 'placed' + (used < b ? ' todo' : ''), title: 'Armées de renfort placées ce tour', onclick: () => this.setMode('renforts') }, h('b', {}, `${used} / ${b}`), b > 1 ? ' placées' : ' placée'),
       big('Valider', 'check', this.confirm, 'go', this.busy || !!this.picking));
     const time = replay || over ? '' : this.timeLeft();
@@ -394,7 +394,7 @@ export class GameScreen {
     const R = this.map.regions[r], o = R.members.map((t) => this.v.owner[t]), mine = o.filter((x) => x === this.p.me).length;
     return h('div', { class: 'line' }, h('b', { class: 'zsq', style: { background: this.view.colorOf(r) } }, R.value), h('div', { class: 'grow' }, h('strong', {}, this.rn(r)), h('p', {}, mine === R.members.length ? `Zone complète : +${R.value} armées par tour.` : `${mine} territoire${mine > 1 ? 's' : ''} sur ${R.members.length}. Il manque ${R.members.filter((t) => this.v.owner[t] !== this.p.me).map((t) => this.tn(t)).join(', ')}.`)), this.ib('close', 'Fermer', () => this.showRegion(null)));
   }
-  private tabBtn(t: Tab, label: string, n = 0) { return h('button', { class: this.tab === t ? 'tab on' : 'tab', 'aria-pressed': String(this.tab === t), onclick: () => { this.tab = this.tab === t ? null : t; this.region = null; this.draw(); } }, icon({ ordres: 'list', zones: 'zones', cartes: 'cards', journal: 'log' }[t]), h('span', {}, label), n > 0 && h('em', {}, n)); }
+  private tabBtn(t: Tab, label: string, n = 0) { return h('button', { class: this.tab === t ? 'tab on' : 'tab', 'aria-pressed': String(this.tab === t), onclick: () => { this.tab = this.tab === t ? null : t; this.region = null; this.draw(); } }, glyph({ ordres: 'epees', zones: 'drapeau', cartes: 'cartes', journal: 'rouleau' }[t], { ordres: 'list', zones: 'zones', cartes: 'cards', journal: 'log' }[t]), h('span', {}, label), n > 0 && h('em', {}, n)); }
   private drawSide() {
     if (!this.wide) return this.side.replaceChildren();
     const y = this.side.scrollTop;

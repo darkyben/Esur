@@ -112,7 +112,7 @@ function statsBlock(st: Stats) {
 }
 const outcome = (g: PastGame) => (g.quit ? 'Abandon' : g.won ? 'Victoire' : `${nth(g.rank)} sur ${g.seats.length}`);
 
-export async function profile(host: Host, scope: StatScope = store.get<StatScope>('scope', 'tous')) {
+export async function profile(host: Host, scope: StatScope = store.get<StatScope>('scope', 'tous'), at?: 'compte') {
   const me = host.me(); if (!me) return host.home();
   const back = () => { host.go('/'); host.home(); }, again = () => profile(host, scope), root = h('div', { class: 'stack wide' }, h('p', { class: 'note' }, 'Chargement…'));
   host.shell(top(me.name, back), root);
@@ -134,20 +134,20 @@ export async function profile(host: Host, scope: StatScope = store.get<StatScope
   const tabs = h('div', { class: 'seg', role: 'group', 'aria-label': 'Parties prises en compte' });
   const draw = () => {
     tabs.replaceChildren(...([['tous', 'Toutes'], ['amis', 'Entre amis'], ['ia', 'Contre l’IA']] as [StatScope, string][]).map(([k, l]) => h('button', { type: 'button', class: k === scope ? 'on' : '', 'aria-pressed': String(k === scope), onclick: () => { scope = k; store.set('scope', k); draw(); } }, l)));
-    stats.replaceChildren(statsBlock(p.stats[scope])); load();
+    stats.replaceChildren(statsBlock(p.stats[scope])); return load();
   };
   root.replaceChildren(
     ...(p.me.account ? [] : [h('div', { class: 'form' }, h('p', {}, 'Tu joues sans compte : tes parties et tes statistiques ne sont accessibles que depuis ce navigateur.'), h('button', { class: 'btn primary', onclick: () => auth(host, again, 'register') }, 'Créer un compte'), h('button', { class: 'btn', onclick: () => auth(host, again) }, 'J’ai déjà un compte'))]),
     tabs, h('section', { class: 'form' }, h('h2', {}, 'Statistiques'), stats),
     ...(p.rivals.length ? [h('section', { class: 'form' }, h('h2', {}, 'Face à tes amis'), h('p', { class: 'note' }, 'Qui a fini devant l’autre dans vos parties communes.'), h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Ami', 'Parties', 'Devant', 'Derrière'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, p.rivals.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', {}, num(r.games)), h('td', {}, num(r.wins)), h('td', {}, num(r.losses)))))))] : []),
     h('h2', {}, 'Historique'), list, more,
-    h('section', { class: 'form' }, h('h2', {}, 'Compte'), h('p', { class: 'note' }, `${p.me.account ? 'Compte' : 'Invité'} depuis le ${day(p.since)}.${p.me.account && !p.recovery ? ' Tu n’as pas encore de code de secours : crée-en un, c’est le seul recours si tu oublies ton mot de passe.' : ''}`),
+    h('section', { class: 'form', id: 'compte' }, h('h2', {}, 'Compte'), h('p', { class: 'note' }, `${p.me.account ? 'Compte' : 'Invité'} depuis le ${day(p.since)}.${p.me.account && !p.recovery ? ' Tu n’as pas encore de code de secours : crée-en un, c’est le seul recours si tu oublies ton mot de passe.' : ''}`),
       h('button', { class: 'btn', onclick: () => rename(host, again) }, p.me.account ? 'Changer d’identifiant' : 'Changer de pseudo'),
       p.me.account && h('button', { class: 'btn', onclick: () => password(host) }, 'Changer le mot de passe'),
       p.me.account && h('button', { class: 'btn' + (p.recovery ? '' : ' primary'), onclick: () => recovery(host, again) }, 'Nouveau code de secours'),
       p.me.account && h('button', { class: 'btn', onclick: async () => { try { const { count } = await api<{ count: number }>('/logout-others', 'POST', {}); toast(count ? `${plural(count, 'appareil déconnecté', 'appareils déconnectés')}` : 'Aucun autre appareil connecté'); } catch (e) { fail(e); } } }, 'Déconnecter mes autres appareils'),
       h('button', { class: 'btn danger', onclick: () => logout(host) }, 'Se déconnecter')));
-  draw();
+  void draw().then(() => { if (at) document.getElementById(at)?.scrollIntoView({ block: 'start' }); });
 }
 
 /** Une partie de l'historique : classement, courbe des territoires et carte tour par tour. */
