@@ -30,6 +30,21 @@ export function ranks(s: GameState): number[] {
   return score.map((v) => 1 + score.filter((x) => x > v).length);
 }
 
+/**
+ * Qui choisit la carte de la revanche : les places données, du premier perdant au vainqueur.
+ * D'abord les sortis (éliminés ou partis), le plus tôt en premier ; puis les autres, du plus petit score au plus grand.
+ * `quits` : le tour de l'abandon par place, null si le joueur est resté. Une décimale (5,1 puis 5,2) départage un même tour. `land` : territoires tenus au début du tour de sortie.
+ */
+export function losersFirst(s: GameState, seats: number[], quits: (number | null)[], land: (p: number, turn: number) => number = () => 0): number[] {
+  const rank = ranks(s), quit = (p: number) => quits[p] ?? null;
+  const gone = (p: number) => quit(p) ?? (s.players[p].alive ? Infinity : s.players[p].out ?? 0);
+  return seats.slice().sort((a, b) => {
+    const x = gone(a), y = gone(b); if (x !== y) return x < y ? -1 : 1;
+    if (x === Infinity) return rank[b] - rank[a] || a - b;
+    return land(a, x) - land(b, x) || a - b; // éliminés le même tour
+  });
+}
+
 /** Ce que l'on garde d'une partie finie, pour un joueur. */
 export interface ResultRow {
   ended: number; humans: number; players: number; mode: string; turns: number; rank: number; won: boolean; quit: boolean;

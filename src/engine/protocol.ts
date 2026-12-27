@@ -9,6 +9,20 @@ export interface Packet {
   view: View | null; orders: Orders | null; replay: Replay | null;
   /** Échéance du tour (ms), ou null sans limite de temps. */
   deadline: number | null; turnHours: number | null;
+  /** Partie finie : où en est la revanche. */
+  rematch?: Rematch;
+}
+export interface Rematch {
+  /** Le perdant, qui choisit la carte. -1 : plus personne ne veut rejouer. */
+  picker: number; name: string;
+  /** Celui qui lit peut choisir maintenant. */
+  can: boolean;
+  /** Passé ce moment, tous les joueurs peuvent choisir. null : pas d'attente (un seul humain). */
+  until: number | null;
+  /** Places qui ne rejouent pas. */
+  out: number[];
+  /** La revanche lancée. */
+  code: string | null; map: string | null;
 }
 export interface GameSummary { code: string; status: Packet['status']; theme: Theme; turn: number; names: string[]; myTurn: boolean; deadline: number | null }
 export interface Me { name: string; account: boolean }
@@ -27,5 +41,7 @@ export interface SoloReport { id: string; ended: number; mode: Settings['mode'];
 export const cleanName = (n: string) => n.normalize('NFC').replace(/[\p{C}<>]/gu, '').trim().replace(/\s+/g, ' ').slice(0, 20).trim();
 export interface NewGame { mapId?: string; mode: Settings['mode']; fog: Settings['fog']; theme: Theme; players: number; bots: number; turnHours: number | null; factions: boolean; faction?: FactionId; creep?: boolean }
 export const BOT_NAMES = ['Morgane', 'Gwenc’hlan', 'Nominoë', 'Dahut', 'Merlin'];
+/** Temps laissé au perdant pour choisir la carte de la revanche. */
+export const REMATCH_HOURS = 12;
 export const TURN_HOURS = [24, 72, 168];
 export const EMPTY: Orders = { cards: [], deploy: [], moves: [] };

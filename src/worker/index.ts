@@ -14,7 +14,7 @@ const reply = <T>(r: Res<T>) => ('error' in r ? json({ error: r.error }, r.statu
 export const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, '0')).join('');
 export const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => ALPHA[b % ALPHA.length]).join('');
+export const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => ALPHA[b % ALPHA.length]).join('');
 
 export default {
   async fetch(req, env): Promise<Response> {
@@ -107,6 +107,7 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
     case 'POST start': return reply(await game.start(user.id));
     case 'PUT orders': return reply(await game.commit(user.id, Number(body.turn), body.orders));
     case 'DELETE orders': return reply(await game.uncommit(user.id));
+    case 'POST rematch': return reply(typeof body.out === 'boolean' ? await game.sitOut(user.id, body.out) : await game.rematch(user.id, body.map));
     case 'POST resign': return reply(await game.resign(user.id));
   }
   return json({ error: 'Introuvable' }, 404);

@@ -1,6 +1,7 @@
 import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, UNKNOWN, fight, guardOf, type Card, type CardType, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
 import { MapView, type Arrow } from './mapview';
+import { RematchBox, rematchLine } from './rematch';
 import type { Session } from './session';
 import { glyph, h, icon, modal, motion, plural, store, toast } from './ui';
 
@@ -33,7 +34,7 @@ export class GameScreen {
   private cap = h('div', { class: 'caption', role: 'status' });
   private clock = 0; private turnKey = ''; private rp = { playing: true, speed: store.get('speed', 1), skip: false, step: false, back: false, all: false, abort: 0 };
 
-  constructor(private ses: Session, private exit: () => void) {
+  constructor(private ses: Session, private exit: () => void, private enter: (to: string | Session) => void) {
     const p = ses.packet, stage = h('div', { class: 'stage' });
     this.root = h('main', { class: 'game' }, stage, this.hud, this.ilot, this.side, this.cap,
       h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.flapO, this.flapJ, this.dock, this.bubble);
@@ -60,11 +61,13 @@ export class GameScreen {
   private rn(r: number) { const d = this.map.regions[r]; return this.p.theme === 'spatial' ? d.sci : d.name; }
   private who(p: number) { return p < 0 ? 'Neutre' : p === this.p.me ? 'Toi' : this.p.seats[p].name; }
 
-  destroy() { this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  destroy() { this.closeEnd(); this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  private follow = (to: string | Session) => { this.closeEnd(); this.destroy(); this.enter(to); };
   private leave = () => { this.destroy(); this.exit(); };
 
   // ---------- Synchronisation avec la partie ----------
   private sync(first = false) {
+    this.end?.box.draw();
     if (this.p.status === 'lobby' || !this.p.view) return;
     const key = this.p.code + ':' + this.v.turn + ':' + this.p.status;
     if (key !== this.turnKey) {
@@ -79,7 +82,7 @@ export class GameScreen {
         return;
       }
       this.mode = 'plan'; this.draw();
-      if (first) requestAnimationFrame(() => this.home(false));
+      if (first) requestAnimationFrame(() => { this.home(false); if (this.p.status === 'over' && !this.p.rematch?.out.includes(this.p.me)) { this.view.fit(false); this.openEnd(); } });
       return;
     }
     if (this.mode === 'plan') this.draw(); else this.drawHud();
@@ -292,7 +295,7 @@ export class GameScreen {
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); rules(p); } }, icon('log'), 'Règles'),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); motion.set(!motion.calm); toast(motion.calm ? 'Animations réduites' : 'Animations activées'); this.draw(); } }, icon('step'), motion.calm ? 'Activer les animations' : 'Réduire les animations'),
       !this.ses.local && h('button', { class: 'btn', onclick: () => shareGame(p.code) }, icon('share'), 'Copier le lien de la partie'),
-      p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn danger', onclick: () => { document.querySelector('.veil')?.remove(); modal('Abandonner la partie ?', this.ses.local ? 'Cette partie solo sera effacée.' : 'Une IA jouera à ta place jusqu’à la fin. Tu ne pourras pas revenir.', [{ label: 'Abandonner', run: async () => { try { await this.ses.resign(); this.leave(); } catch (e) { toast((e as Error).message); } } }, { label: 'Continuer à jouer', primary: true }]); } }, icon('close'), 'Abandonner')];
+      p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn danger', onclick: () => { document.querySelector('.veil')?.remove(); modal('Abandonner la partie ?', this.ses.local ? 'Cette partie solo sera effacée.' : 'Une IA jouera à ta place jusqu’à la fin. Tu ne pourras pas revenir.', [{ label: 'Abandonner', run: async () => { const k = 'seen:' + p.code, seen = store.get(k, 0); try { if (!this.ses.local) store.set(k, 1e9); await this.ses.resign(); if (this.p.status === 'over' && !this.ses.local) this.openEnd(); else this.leave(); } catch (e) { store.set(k, seen); toast((e as Error).message); } } }, { label: 'Continuer à jouer', primary: true }]); } }, icon('close'), 'Abandonner')];
     modal('Partie ' + (this.ses.local ? 'solo' : p.code), h('div', { class: 'stack' }, list));
   };
 
@@ -414,7 +417,7 @@ export class GameScreen {
   private drawSmallDock() {
     const v = this.v, sel = this.sel, free = !this.locked && !this.picking, low = this.tab && this.tab !== 'ordres' && this.tab !== 'joueurs' ? this.tab : null; let line: any = null;
     if (this.picking) line = h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, CARDS[this.picking.card.type].name), h('p', {}, CARDS[this.picking.card.type].pick[this.picking.got.length])), h('button', { class: 'btn small', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler'));
-    else if (this.p.status === 'over') line = h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, v.winner === this.p.me ? 'Victoire !' : `${this.who(v.winner!)} l’emporte`)));
+    else if (this.p.status === 'over') line = h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.verdict()), h('p', {}, rematchLine(this.p, this.ses.local).text)), this.rematchBtn('small'));
     else if (free && !this.tab) {
       if (this.region !== null) line = this.regionLine(this.region);
       else if (this.phase === 'explorer') line = sel !== null && this.exploreDock();
@@ -434,7 +437,7 @@ export class GameScreen {
       const c = CARDS[this.picking.card.type];
       kids.push(h('div', { class: 'line' }, h('b', { class: 'cardic' }, icon(this.picking.card.type)), h('div', { class: 'grow' }, h('strong', {}, c.name), h('p', {}, c.pick[this.picking.got.length])), h('button', { class: 'btn', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler')));
     } else if (this.p.status === 'over') {
-      const w = v.winner!; kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, w === this.p.me ? 'Victoire !' : `${this.who(w)} l’emporte`), h('p', {}, v.winBy === 'collines' ? 'Les trois collines étaient tenues en fin de tour.' : 'Il ne reste plus personne en face.')), h('button', { class: 'btn primary', onclick: this.leave }, 'Accueil')));
+      kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, this.verdict()), h('p', {}, rematchLine(this.p, this.ses.local).text)), h('button', { class: 'btn', onclick: this.leave }, 'Accueil'), this.rematchBtn()));
     } else if (L) {
       const wait = this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).map((s) => s.name), alive = v.players[this.p.me].alive;
       kids.push(h('div', { class: 'line' }, wait.length > 0 && h('span', { class: 'wait' }, icon('hourglass', 30)), h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…'))));
@@ -590,8 +593,21 @@ export class GameScreen {
     const again = store.get('seen:' + this.p.code, 0) >= this.p.replay!.turn;
     store.set('seen:' + this.p.code, this.p.replay!.turn); this.rp.abort++;
     this.cap.className = 'caption'; this.mode = 'plan'; this.draw();
-    if (this.p.status === 'over') { this.view.fit(); modal(this.v.winner === this.p.me ? 'Victoire !' : `${this.who(this.v.winner!)} l’emporte`, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : 'Il ne reste plus personne en face.', [{ label: 'Regarder la carte', primary: true }]); return; }
+    if (this.p.status === 'over') { this.view.fit(); this.openEnd(); return; }
     this.home(); if (!again) this.openChests(chests);
+  }
+  /** Place gagnante, sauf si le joueur l'avait laissée à l'IA. */
+  private verdict() { const w = this.v.winner!, s = this.p.seats[w]; return w === this.p.me && (this.ses.local || !s.bot) ? 'Victoire !' : `${w === this.p.me ? s.name : this.who(w)} l’emporte`; }
+  /** Fenêtre de fin : le résultat, puis la revanche. Elle suit la partie en direct. */
+  private end: { box: RematchBox; close: () => void } | null = null;
+  private closeEnd() { this.end?.close(); this.end = null; }
+  private openEnd = () => {
+    this.closeEnd(); const box = new RematchBox(this.ses, this.follow);
+    this.end = { box, close: modal(this.verdict(), h('div', { class: 'stack' }, h('p', {}, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : 'Il ne reste plus personne en face.'), box.el), [{ label: 'Regarder la carte' }]) };
+  };
+  private rematchBtn(cls = '') {
+    const r = this.p.rematch, { button } = rematchLine(this.p, this.ses.local); if (!button) return null;
+    return h('button', { class: 'btn primary ' + cls, onclick: () => (r?.code ? this.follow(r.code) : this.openEnd()) }, button);
   }
   private openChests(list: SeenEvent[]) {
     const e = list[0]; if (!e || e.k !== 'coffre' || !e.type) return;

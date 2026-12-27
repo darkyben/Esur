@@ -43,7 +43,7 @@ const seg = <T extends string | number>(label: string, opts: [T, string][], val:
 const host: Host = { shell, go, home: () => void home(), me: () => me, setMe: (m) => { me = m; } };
 const openProfile = (at?: 'compte') => { go('/profil'); profile(host, undefined, at); };
 
-function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }); }
+function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }, (to) => { screen = null; if (typeof to === 'string') openGame(to); else play(to); }); }
 
 async function home() {
   lobby?.close(); lobby = null;
@@ -56,7 +56,7 @@ async function home() {
       up && h('button', { class: 'btn big', onclick: () => create(true) }, icon('bot'), 'Jouer en solo contre l’IA'), up && h('button', { class: 'btn big', onclick: join }, 'Rejoindre avec un code')),
     list, h('div', { class: 'row wrap foot' }, seg<Theme>('Univers', [['fantastique', 'Fantastique'], ['spatial', 'Spatial']], theme(), setTheme)));
   for (const g of solo) list.append(row('Solo contre ' + g.names.slice(1).join(', '), g.state.winner !== null ? 'Terminée' : `Tour ${g.state.turn}`, false, () => { const l = LocalSession.open(g.id); if (l) play(l); }, g.theme));
-  if (up && me) try { for (const g of (await myGames()).reverse()) list.prepend(row(g.names.join(', '), `${g.code} · ${g.status === 'lobby' ? 'en attente de joueurs' : g.status === 'over' ? 'terminée' : 'tour ' + g.turn}`, g.myTurn, () => openGame(g.code), g.theme)); } catch (e) { fail(e); }
+  if (up && me) try { for (const g of (await myGames()).reverse()) list.prepend(row(g.names.join(', '), `${g.code} · ${g.status === 'lobby' ? 'en attente de joueurs' : g.status === 'over' ? g.myTurn ? 'choisis la carte de la revanche' : 'terminée' : 'tour ' + g.turn}`, g.myTurn, () => openGame(g.code), g.theme)); } catch (e) { fail(e); }
   if (list.childElementCount) list.prepend(h('h2', {}, 'Tes parties'));
 }
 

@@ -13,6 +13,10 @@ export interface Session {
   uncommit(): Promise<void>;
   start?(): Promise<void>;
   resign(): Promise<void>;
+  /** Lance la revanche sur cette carte ; rend son code, ou la partie solo prête à jouer. */
+  rematch(map: string): Promise<string | Session>;
+  /** En ligne : ne pas jouer la revanche, ou changer d'avis. */
+  sitOut?(out: boolean): Promise<void>;
   close(): void;
 }
 
@@ -62,6 +66,11 @@ export class LocalSession implements Session {
     this.g.replay = last; if (this.g.state.winner !== null || !this.g.state.players[0].alive) this.report(false);
     this.refresh(); this.onChange(); }
   async uncommit() {}
+  /** Mêmes réglages et mêmes adversaires, sur une autre carte. */
+  async rematch(map: string) {
+    const { settings: s, players } = this.g.state;
+    return LocalSession.create({ mapId: map, mode: s.mode, fog: s.fog, theme: this.g.theme, players: players.length, bots: players.length - 1, turnHours: null, factions: s.factions, faction: players[0].faction, creep: !!s.creep }, this.g.names[0]);
+  }
   async resign() { if (this.g.state.turn > 1 && this.g.state.winner === null) this.report(true); store.set('solo', localGames().filter((x) => x.id !== this.g.id)); }
   close() {}
 }
@@ -122,5 +131,7 @@ export class OnlineSession implements Session {
   uncommit() { return this.act('/orders', 'DELETE'); }
   start() { return this.act('/start', 'POST'); }
   resign() { return this.act('/resign', 'POST'); }
+  async rematch(map: string) { await this.act('/rematch', 'POST', { map }); return this.packet.rematch!.code!; }
+  sitOut(out: boolean) { return this.act('/rematch', 'POST', { out }); }
   close() { this.dead = true; clearTimeout(this.timer); this.ws?.close(); document.removeEventListener('visibilitychange', this.wake); }
 }

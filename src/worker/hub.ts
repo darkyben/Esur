@@ -128,6 +128,11 @@ export class Hub extends DurableObject<Env> {
     return u && { id: u.id, name: u.name, account: !!u.login };
   }
 
+  /** Identité à jour de plusieurs joueurs : un invité a pu rejoindre un compte ou changer de pseudo depuis. */
+  people(uids: string[]): (User | null)[] {
+    return uids.map((x) => { const uid = this.one<{ dest: string }>('SELECT dest FROM moved WHERE uid = ?', x)?.dest ?? x, u = this.cred(uid); return u && { id: u.id, name: u.name, account: !!u.login }; });
+  }
+
   // ---------- Parties ----------
   reserve(uid: string, code: string): Res<true> {
     if (this.limited('c' + uid, 20)) return err('Trop de parties créées. Réessaie dans une heure.', 429);
