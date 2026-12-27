@@ -19,12 +19,18 @@ npm run typecheck
 
 ## Mettre en ligne (offre gratuite de Cloudflare)
 
+Jeu en ligne : https://esur.darky-ben.workers.dev
+
+Chaque push sur `main` est vérifié (types, tests, build) puis publié par GitHub Actions (`.github/workflows/deploy.yml`). Le dépôt doit avoir les secrets `CLOUDFLARE_API_TOKEN` (modèle « Edit Cloudflare Workers ») et `CLOUDFLARE_ACCOUNT_ID` ; sans le jeton, la publication est sautée avec un avertissement.
+
+À la main :
+
 ```sh
 npx wrangler login
 npm run deploy
 ```
 
-Un Worker, ses fichiers statiques et deux classes de Durable Objects SQLite. Aucun secret à configurer : les clés de notification sont créées au premier usage.
+Un Worker, ses fichiers statiques et deux classes de Durable Objects SQLite. Les clés de notification sont créées au premier usage.
 
 ## Organisation
 
