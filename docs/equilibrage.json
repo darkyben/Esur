@@ -1,135 +1,305 @@
 {
- "parties": 43200,
- "marge": 1.4,
- "departs": {
-  "2": {
-   "win": [
-    46,
-    54
-   ],
-   "collines": 98.9,
-   "elimination": 1.1,
-   "sansVainqueur": 0,
-   "tours": {
-    "p10": 8,
-    "median": 12,
-    "p90": 16
+ "parties": 17600,
+ "marge": 3,
+ "cartes": {
+  "bretagne2": {
+   "2": {
+    "win": [
+     51.1,
+     48.9
+    ],
+    "collines": 99.9,
+    "elimination": 0.1,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 8,
+     "median": 12,
+     "p90": 16
+    },
+    "premierJoueur": 48.5,
+    "meneurTour5": 65.7,
+    "ordresParTour": 23.7
    },
-   "premierJoueur": 50,
-   "meneurTour5": 66.2,
-   "ordresParTour": 7.1,
-   "noms": [
-    "Iroise + Brest",
-    "Vitré + Rennes"
-   ]
+   "3": {
+    "win": [
+     31.3,
+     34.3,
+     34.5
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 10,
+     "median": 13,
+     "p90": 18
+    },
+    "premierJoueur": 33.9,
+    "meneurTour5": 61.7,
+    "ordresParTour": 19.3
+   },
+   "4": {
+    "win": [
+     24.3,
+     27.4,
+     24.4,
+     24
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 11,
+     "median": 14,
+     "p90": 20
+    },
+    "premierJoueur": 23.8,
+    "meneurTour5": 53.1,
+    "ordresParTour": 16.3
+   },
+   "5": {
+    "win": [
+     22,
+     20,
+     18.6,
+     17.9,
+     21.5
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 12,
+     "median": 16,
+     "p90": 22
+    },
+    "premierJoueur": 22.8,
+    "meneurTour5": 51.7,
+    "ordresParTour": 14.4
+   },
+   "conquete": {
+    "win": [
+     24.4,
+     24.6,
+     25,
+     26
+    ],
+    "collines": 0,
+    "elimination": 100,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 17,
+     "median": 21,
+     "p90": 26
+    },
+    "premierJoueur": 24.1,
+    "meneurTour5": 57.5,
+    "ordresParTour": 16.9
+   }
   },
-  "3": {
-   "win": [
-    36.9,
-    39.4,
-    23.7
-   ],
-   "collines": 99.8,
-   "elimination": 0.3,
-   "sansVainqueur": 0,
-   "tours": {
-    "p10": 7,
-    "median": 12,
-    "p90": 18
+  "japon": {
+   "2": {
+    "win": [
+     51.3,
+     48.8
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 5,
+     "median": 9,
+     "p90": 14
+    },
+    "premierJoueur": 51.4,
+    "meneurTour5": 73.7,
+    "ordresParTour": 16.1
    },
-   "premierJoueur": 32.3,
-   "meneurTour5": 57.7,
-   "ordresParTour": 5.7,
-   "noms": [
-    "Iroise + Côte des Légendes",
-    "Dinan + Combourg",
-    "Carnac + Vannes"
-   ]
+   "3": {
+    "win": [
+     35.1,
+     33.5,
+     31.4
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 6,
+     "median": 11,
+     "p90": 16
+    },
+    "premierJoueur": 35.6,
+    "meneurTour5": 66.5,
+    "ordresParTour": 13.9
+   },
+   "4": {
+    "win": [
+     26.4,
+     25.4,
+     25.9,
+     22.4
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 7,
+     "median": 12,
+     "p90": 19
+    },
+    "premierJoueur": 25.8,
+    "meneurTour5": 60.7,
+    "ordresParTour": 12.1
+   },
+   "5": {
+    "win": [
+     18.3,
+     21.6,
+     20.4,
+     19,
+     20.8
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 8,
+     "median": 14,
+     "p90": 21
+    },
+    "premierJoueur": 20.3,
+    "meneurTour5": 54.5,
+    "ordresParTour": 10.8
+   },
+   "conquete": {
+    "win": [
+     24.8,
+     25.9,
+     26.6,
+     22.8
+    ],
+    "collines": 0,
+    "elimination": 100,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 16,
+     "median": 22,
+     "p90": 30
+    },
+    "premierJoueur": 24.3,
+    "meneurTour5": 60.7,
+    "ordresParTour": 11.8
+   }
   },
-  "4": {
-   "win": [
-    23.9,
-    25.7,
-    23.9,
-    26.4
-   ],
-   "collines": 99.9,
-   "elimination": 0,
-   "sansVainqueur": 0.1,
-   "tours": {
-    "p10": 10,
-    "median": 15,
-    "p90": 27
+  "taiwan": {
+   "2": {
+    "win": [
+     50.3,
+     49.8
+    ],
+    "collines": 99,
+    "elimination": 1,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 8,
+     "median": 13,
+     "p90": 19
+    },
+    "premierJoueur": 50.6,
+    "meneurTour5": 69.6,
+    "ordresParTour": 40.3
    },
-   "premierJoueur": 26,
-   "meneurTour5": 39,
-   "ordresParTour": 4.8,
-   "noms": [
-    "Iroise + Haut-Léon",
-    "Quimper + Cap Sizun",
-    "Saint-Malo + Combourg",
-    "Vitré + Bain"
-   ]
-  },
-  "5": {
-   "win": [
-    29.1,
-    21.2,
-    16.8,
-    12.1,
-    20.4
-   ],
-   "collines": 99.5,
-   "elimination": 0,
-   "sansVainqueur": 0.4,
-   "tours": {
-    "p10": 10,
-    "median": 18,
-    "p90": 34
+   "3": {
+    "win": [
+     33.5,
+     33.3,
+     33.3
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 10,
+     "median": 14,
+     "p90": 20
+    },
+    "premierJoueur": 31.8,
+    "meneurTour5": 52,
+    "ordresParTour": 32.2
    },
-   "premierJoueur": 19.2,
-   "meneurTour5": 32.5,
-   "ordresParTour": 4.3,
-   "noms": [
-    "Iroise + Haut-Léon",
-    "Quimper + Cap Sizun",
-    "Saint-Malo + Combourg",
-    "Vitré + Rennes",
-    "Carnac + Lorient"
-   ]
+   "4": {
+    "win": [
+     22.4,
+     23.9,
+     26,
+     27.8
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 11,
+     "median": 16,
+     "p90": 22
+    },
+    "premierJoueur": 25.6,
+    "meneurTour5": 50.5,
+    "ordresParTour": 26.7
+   },
+   "5": {
+    "win": [
+     20.1,
+     20.4,
+     19.9,
+     20,
+     19.6
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 12,
+     "median": 16,
+     "p90": 22
+    },
+    "premierJoueur": 23.8,
+    "meneurTour5": 48.6,
+    "ordresParTour": 22.8
+   },
+   "conquete": {
+    "win": [
+     24.3,
+     26,
+     25.3,
+     24.5
+    ],
+    "collines": 0,
+    "elimination": 100,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 18,
+     "median": 21,
+     "p90": 26
+    },
+    "premierJoueur": 27.1,
+    "meneurTour5": 49.3,
+    "ordresParTour": 27.9
+   }
   }
  },
- "conquete": {
-  "win": [
-   9.8,
-   36.2,
-   20.1,
-   32.9
-  ],
-  "collines": 0,
-  "elimination": 98.9,
-  "sansVainqueur": 1.1,
-  "tours": {
-   "p10": 15,
-   "median": 23,
-   "p90": 38
-  },
-  "premierJoueur": 24.1,
-  "meneurTour5": 52.3,
-  "ordresParTour": 4.6
- },
  "butins": {
-  "renfort": 46.5,
-  "echange": 13.6,
-  "bombe": 36.3,
-  "eclaireur": 14.4,
-  "rempart": 14.2
+  "renfort": 33.9,
+  "echange": 19.4,
+  "bombe": 26.6,
+  "eclaireur": 23.1,
+  "rempart": 21.9
  },
  "peuples": {
-  "aucun": 24.9,
-  "voile": 80.6,
-  "horde": 22.2,
-  "bastion": 38.7,
-  "moisson": 41.2
+  "aucun": 23.8,
+  "voile": 68.8,
+  "horde": 24.4,
+  "bastion": 31.8,
+  "moisson": 31.6
  }
 }
