@@ -2,7 +2,7 @@ import type { Stats, Tally } from './results';
 import type { Orders, SeenEvent, Settings, View } from './types';
 export type Theme = 'fantastique' | 'spatial';
 export interface Seat { name: string; bot: boolean; committed: boolean }
-export interface Replay { turn: number; owner: number[]; armies: (number | null)[]; events: SeenEvent[] }
+export interface Replay { turn: number; owner: number[]; armies: (number | null)[]; /** coffres connus avant la résolution */ creeps?: number[]; events: SeenEvent[] }
 export interface Packet {
   code: string; status: 'lobby' | 'playing' | 'over'; theme: Theme; me: number; host: boolean;
   settings: Settings; seats: Seat[];

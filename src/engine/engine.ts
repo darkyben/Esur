@@ -3,7 +3,7 @@ import { bretagne2 } from './maps/bretagne2';
 import { japon } from './maps/japon';
 import { taiwan } from './maps/taiwan';
 import { tremac } from './maps/tremac';
-import type { CardType, FactionDef, FactionId, GameEvent, GameState, MapDef, Orders, Patch, SeenEvent, Settings, View } from './types';
+import type { CardType, FactionDef, FactionId, GameEvent, GameState, MapDef, Orders, Patch, PlayerState, SeenEvent, Settings, View } from './types';
 export * from './types';
 
 export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan, tremac };
@@ -102,7 +102,7 @@ export function createGame(count: number, seed: number, opts: Partial<Settings> 
   const map = MAPS[settings.mapId];
   if (count < 2 || count > 5) throw new Error('Nombre de joueurs non pris en charge');
   const s: GameState = {
-    settings, turn: 1, rng: seed | 0, nextCard: 1,
+    settings, turn: 1, rng: seed | 0,
     owner: map.territories.map(() => NEUTRAL), armies: map.territories.map((t) => t.neutral),
     players: Array.from({ length: count }, (_, i) => ({ alive: true, faction: settings.factions ? factions?.[i] ?? 'aucun' : 'aucun', cards: [], pieces: 0 })),
     cycle: [], scouting: [], winner: null,
@@ -111,7 +111,7 @@ export function createGame(count: number, seed: number, opts: Partial<Settings> 
   const order = slots ?? shuffle(starts.map((_, i) => i), s);
   order.forEach((slot, p) => starts[slot].forEach((t) => { s.owner[t] = p; s.armies[t] = settings.startArmies; }));
   s.cycle = shuffle(s.players.map((_, i) => i), s);
-  if (settings.creep) { s.creeps = placeCreeps(map, starts, s); for (const t of s.creeps) s.armies[t] = CREEP_ARMIES; }
+  if (settings.creep) { s.creeps = placeCreeps(map, starts, s); for (const t of s.creeps) s.armies[t] = CREEP_ARMIES; for (const p of s.players) p.chests = s.creeps; }
   // Tirages indépendants : deux joueurs peuvent recevoir les mêmes peuples.
   if (settings.factions && !factions) for (const p of s.players) p.offer = shuffle([...PLAYABLE], s).slice(0, OFFER_SIZE);
   return s;
@@ -188,6 +188,18 @@ function project(s: GameState, p: number, vis: boolean[], hush = false): [number
 /** Les effectifs de `who` sont-ils cachés à `p` ? */
 const masked = (s: GameState, who: number, p: number) => who >= 0 && who !== p && s.winner === null && s.players[p]?.alive && !!FACTIONS[s.players[who].faction].hidden;
 
+/** Les coffres sur la carte d'un joueur. L'emplacement se voit à travers le brouillard, mais une prise ne s'apprend qu'en voyant la région (sa couleur suffit en brouillard léger). */
+function knownChests(s: GameState, p: number, vis: boolean[]): number[] {
+  const left = s.creeps ?? [];
+  return (s.players[p]?.chests ?? left).filter((t) => left.includes(t) || !(vis[t] || s.settings.fog === 'leger'));
+}
+/** Chacun raye les coffres dont il voit la disparition. Appelé dès que la vue a pu changer, car une région vue puis reperdue reste connue. */
+function noteChests(s: GameState) {
+  if (s.creeps) s.players.forEach((pl, p) => { if (pl.chests && pl.chests.length > s.creeps!.length) pl.chests = knownChests(s, p, visibleSet(s, p)); });
+}
+/** Numéro propre à chaque joueur : un compteur commun dirait combien de cartes les autres ont gagnées. */
+const cardId = (pl: PlayerState) => pl.cards.reduce((a, c) => Math.max(a, c.id), 0) + 1;
+
 export function viewFor(s: GameState, p: number): View {
   const vis = visibleSet(s, p), hush = hushed(s), [owner, armies] = project(s, p, vis, hush);
   const me = s.players[p];
@@ -196,7 +208,7 @@ export function viewFor(s: GameState, p: number): View {
     players: s.players.map(({ alive, faction, out }, i) => (hush && i !== p ? { alive, faction: 'aucun', out, hush } : { alive, faction, out })),
     ...(mustChoose(s, p) ? { offer: me.offer } : {}),
     cards: me?.cards ?? [], pieces: me?.pieces ?? 0, income: me?.alive ? incomeOf(s, p, me.faction, me.gains) : 0,
-    creeps: (s.creeps ?? []).filter((t) => vis[t] || s.settings.fog === 'leger'),
+    creeps: knownChests(s, p, vis),
     winner: s.winner, winBy: s.winBy,
   };
 }
@@ -281,6 +293,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
 
   // 1. Cartes instantanées
   s.scouting = [];
+  if (s.creeps) for (const pl of s.players) pl.chests ??= s.creeps; // partie commencée avant les coffres visibles de tous
   const scoutNext: number[] = [];
   const play = (p: number, type: CardType, f: (c: { target?: number; target2?: number }) => void) => {
     for (const c of orders[p].cards) {
@@ -338,9 +351,10 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       emit({ k: 'move', p, from: m.from, to: m.to, n, result: r.captured ? 'conquete' : 'echec', def, lostA: r.lostA, lostD: r.lostD }, [m.from, m.to]);
       if (r.captured && s.creeps?.includes(m.to)) {
         s.creeps = s.creeps.filter((t) => t !== m.to); const type = drawChest(s, p);
-        s.players[p].cards.push({ id: s.nextCard++, type, from: 'coffre', turn: s.turn + 1, hill: m.to });
+        s.players[p].cards.push({ id: cardId(s.players[p]), type, from: 'coffre', turn: s.turn + 1, hill: m.to });
         emit({ k: 'coffre', p, hill: m.to, type }, [m.to]);
       }
+      if (r.captured) noteChests(s);
     }
   }
 
@@ -357,10 +371,11 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
     for (const p of alive) if (captured.has(p)) {
       const pl = s.players[p]; pl.pieces++;
       const complete = pl.pieces >= cfg.piecesPerCard;
-      if (complete) { pl.pieces = 0; pl.cards.push({ id: s.nextCard++, type: 'renfort', from: 'fragments', turn: s.turn + 1 }); }
+      if (complete) { pl.pieces = 0; pl.cards.push({ id: cardId(pl), type: 'renfort', from: 'fragments', turn: s.turn + 1 }); }
       emit({ k: 'fragment', p, complete }, [], 'acteur');
     }
     s.scouting = scoutNext.filter((p) => s.players[p].alive);
+    noteChests(s);
     s.turn++;
   } else emit({ k: 'victoire', p: s.winner, by: s.winBy! }, [], 'tous');
   return { state: s, seen, all };

@@ -162,7 +162,7 @@ export class Game extends DurableObject<Env> {
     const before = s.players.map((_, p) => viewFor(s, p));
     const all = s.players.map((p, i) => (!p.alive ? null : this.orders[i] ?? sanitize(s, i, this.minds.orders(before[i], rand, m.seats.some((x, k) => !x.bot && s.players[k].alive)))));
     const res = resolveTurn(s, all, watch);
-    if (watch) this.replays = res.seen.map((events, p) => ({ turn: s.turn, owner: before[p].owner, armies: before[p].armies, events }));
+    if (watch) this.replays = res.seen.map((events, p) => ({ turn: s.turn, owner: before[p].owner, armies: before[p].armies, creeps: before[p].creeps, events }));
     // Partie commencée avant l'historique : on garde ce qui reste à jouer, sans compteurs.
     this.film ??= { from: s.turn, frames: [frameOf(s)], tally: null };
     this.film.frames.push(frameOf(res.state)); if (this.film.tally) addTally(this.film.tally, res.all);

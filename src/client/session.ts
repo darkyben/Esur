@@ -50,7 +50,7 @@ export class LocalSession implements Session {
     const res = resolveTurn(s, orders);
     this.g.state = res.state;
     this.g.frames?.push(frameOf(res.state)); if (this.g.tally) addTally(this.g.tally, res.all);
-    this.g.replay = { turn: s.turn, owner: before.owner, armies: before.armies, events: res.seen[0] };
+    this.g.replay = { turn: s.turn, owner: before.owner, armies: before.armies, creeps: before.creeps, events: res.seen[0] };
   }
   /** Garde le résultat pour l'historique du joueur ; il part dès qu'une session est ouverte. */
   private report(quit: boolean) {

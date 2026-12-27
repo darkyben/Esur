@@ -315,6 +315,7 @@ export class MapView {
     const s = this.tokenSize(), far = this.medR * this.k < 9; // de très loin, les effectifs neutres se marcheraient dessus
     for (let t = 0; t < T.length; t++) {
       const [x, y] = this.at(t); if (!this.on(x, y)) continue; const o = sc.owner[t], a = sc.armies[t];
+      if (o === UNKNOWN && sc.creeps?.has(t)) this.chest(c, x, y, clamp(s * 0.95, 7, 13)); // connu, même dans le brouillard
       if (o === UNKNOWN || (o === NEUTRAL && a === null)) continue;
       const loot = sc.creeps?.has(t); if (loot) this.chest(c, x, y - (far ? 0 : s * 1.55), clamp(s * 0.95, 7, 13));
       if (o === NEUTRAL && far && !sc.targets?.has(t)) continue;
