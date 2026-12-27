@@ -20,6 +20,10 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 
 `src/client/fantasy.css` habille le thème fantastique (le thème spatial n'est pas touché). Ses images, environ 85 Ko en tout, sont calculées par `python3 tools/habillage.py` (numpy et Pillow) : changer une couleur ou un cadre se fait là, puis on relance le script.
 
+## Interface sur petit écran
+
+Sous 1000 px de large, la carte passe d'abord : îlot réduit en haut à gauche, languettes repliées à droite (ordres en haut, à glisser pour changer l'ordre d'exécution ; joueurs et statut en bas) et languette « Menu » en bas (zones, cartes, journal). Pas de boutons de zoom : on pince. Au-delà, rien ne change.
+
 ## Lancer
 
 ```sh

@@ -13,7 +13,7 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
 };
 type Mode = 'explorer' | 'renforts' | 'ordres';
 const MODES: [Mode, string, string, string][] = [['explorer', 'Explorer', 'eclaireur', 'oeil'], ['renforts', 'Renforts', 'renfort', 'tour'], ['ordres', 'Ordres', 'ordre', 'fleche']];
-type Tab = 'ordres' | 'zones' | 'cartes' | 'journal';
+type Tab = 'ordres' | 'zones' | 'cartes' | 'journal' | 'joueurs';
 interface Draft extends Orders { hold: number[] }
 /** À partir de ce stock de renforts, toucher une région ouvre aussi la bulle avec le curseur. */
 const BIG_STOCK = 10;
@@ -27,13 +27,16 @@ export class GameScreen {
   private dep: number | null = null; private undo: Draft | null = null; private bubble = h('div', { class: 'bubble', role: 'dialog', 'aria-label': 'Armées à envoyer', hidden: true }); private bubbleKey = ''; private bubbleUp = true;
   private picking: { card: Card; got: number[] } | null = null;
   private tab: Tab | null = null; private mode: 'plan' | 'replay' = 'plan'; private busy = false;
-  private hud = h('header', { class: 'hud' }); private ilot = h('nav', { class: 'ilot', 'aria-label': 'Commandes du tour' }); private dock = h('section', { class: 'dock', 'aria-label': 'Ordres' }); private side = h('aside', { class: 'side' }); private cap = h('div', { class: 'caption', role: 'status' });
+  private hud = h('header', { class: 'hud' }); private ilot = h('nav', { class: 'ilot', 'aria-label': 'Commandes du tour' }); private dock = h('section', { class: 'dock', 'aria-label': 'Ordres' }); private side = h('aside', { class: 'side' });
+  /** Petit écran : languettes repliées au bord droit, les ordres en haut et les joueurs en bas. Celle du bas est dans `dock`. */
+  private flapO = h('section', { class: 'flap flap-ordres', 'aria-label': 'Ordres donnés' }); private flapJ = h('section', { class: 'flap flap-joueurs', 'aria-label': 'Joueurs' }); private low: Tab = 'zones'; private sorting = false;
+  private cap = h('div', { class: 'caption', role: 'status' });
   private clock = 0; private turnKey = ''; private rp = { playing: true, speed: store.get('speed', 1), skip: false, step: false, back: false, all: false, abort: 0 };
 
   constructor(private ses: Session, private exit: () => void) {
     const p = ses.packet, stage = h('div', { class: 'stage' });
     this.root = h('main', { class: 'game' }, stage, this.hud, this.ilot, this.side, this.cap,
-      h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.dock, this.bubble);
+      h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.flapO, this.flapJ, this.dock, this.bubble);
     document.documentElement.dataset.theme = p.theme;
     document.body.replaceChildren(this.root);
     this.view = new MapView(stage, this.map, p.theme); this.view.showHills = p.settings.mode === 'collines';
@@ -44,18 +47,20 @@ export class GameScreen {
     document.addEventListener('keydown', this.key);
     this.clock = window.setInterval(() => { const c = this.ilot.querySelector('.clock'); if (c && this.mode === 'plan' && this.p.status !== 'over') c.textContent = this.timeLeft(); }, 20000);
     new ResizeObserver(() => { this.measure(); }).observe(this.dock);
-    this.sync(true);
+    this.screen.addEventListener('change', this.reflow);
+    this.sync(true); this.hint();
   }
   get p(): Packet { return this.ses.packet; }
   get v() { return this.p.view!; }
   get map() { return MAPS[this.p.settings.mapId]; }
-  private get wide() { return matchMedia('(min-width: 1000px)').matches; }
+  private screen = matchMedia('(min-width: 1000px)'); private reflow = () => { this.tab = null; this.draw(); };
+  private get wide() { return this.screen.matches; }
   private ib(ic: string, label: string, run: () => void, cls = '') { return h('button', { class: 'ib ' + cls, 'aria-label': label, title: label, onclick: run }, icon(ic)); }
   private tn(t: number) { const d = this.map.territories[t]; return this.p.theme === 'spatial' ? d.sci : d.name; }
   private rn(r: number) { const d = this.map.regions[r]; return this.p.theme === 'spatial' ? d.sci : d.name; }
   private who(p: number) { return p < 0 ? 'Neutre' : p === this.p.me ? 'Toi' : this.p.seats[p].name; }
 
-  destroy() { this.rp.abort++; this.view.destroy(); clearInterval(this.clock); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  destroy() { this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
   private leave = () => { this.destroy(); this.exit(); };
 
   // ---------- Synchronisation avec la partie ----------
@@ -85,7 +90,7 @@ export class GameScreen {
   private home(animate = true) { this.measure(); const m = this.mine(); this.view.fit(animate, m.length ? m : undefined, 17); }
   private measure() {
     const d = this.dock.getBoundingClientRect(), H = this.hud.getBoundingClientRect(), I = this.ilot.getBoundingClientRect();
-    this.view.pad = this.wide ? { top: H.height + 10, bottom: d.height + 34, left: I.right + 10, right: 340 } : { top: Math.max(H.height, I.bottom) + 6, bottom: d.height + 14, left: 0, right: 0 };
+    this.view.pad = this.wide ? { top: H.height + 10, bottom: d.height + 34, left: I.right + 10, right: 340 } : innerWidth > innerHeight ? { top: H.height + 4, bottom: d.height + 6, left: I.right + 4, right: 30 } : { top: Math.max(H.height, I.bottom) + 6, bottom: d.height + 6, left: 0, right: 0 };
     this.root.style.setProperty('--dock', d.height + 'px');
   }
   get locked() { return this.p.seats[this.p.me]?.committed || this.p.status === 'over' || !this.v.players[this.p.me]?.alive; }
@@ -138,7 +143,7 @@ export class GameScreen {
   private cancelBubble = () => { if (this.undo) this.draft = this.undo; this.undo = null; this.closeBubble(); };
   private tap(t: number | null) {
     if (this.mode === 'replay') return;
-    if (this.tab && !this.wide) { this.tab = null; }
+    if (this.tab && !this.wide) { this.tab = null; return this.draw(); } // toucher la carte replie le panneau, sans donner d'ordre
     this.region = null;
     if (this.picking) return this.pick(t);
     if (this.phase === 'explorer') { if (t === null) this.links.clear(); else if (!this.links.delete(t)) this.links.add(t); this.sel = t !== null && this.links.has(t) ? t : [...this.links].at(-1) ?? null; this.edit = null; return this.draw(); }
@@ -166,7 +171,7 @@ export class GameScreen {
   }
   private select(t: number | null) { this.sel = t; this.edit = null; this.dep = null; this.trim(); }
   /** Les trois modes se changent à tout moment ; la sélection et les ordres déjà donnés sont gardés. */
-  private setMode(m: Mode) { this.phase = m; this.edit = null; this.dep = null; this.region = null; this.tab = null; this.picking = null; this.links.clear(); if (m === 'explorer' && this.sel !== null) this.links.add(this.sel); this.trim(); this.draw(); }
+  private setMode(m: Mode) { this.phase = m; this.edit = null; this.dep = null; this.region = null; this.tab = null; this.picking = null; this.links.clear(); if (m === 'explorer' && this.sel !== null) this.links.add(this.sel); this.trim(); this.draw(); this.hint(); }
   private order(m: Move, undo: Draft) { this.draft.moves.push(m); this.draft.hold = this.draft.hold.filter((t) => t !== m.from); this.openOrder(m, undo); this.trim(); this.changed(); }
   private setDeploy(t: number, n: number) {
     const cur = this.added(t); n = Math.max(0, Math.min(n, cur + this.left()));
@@ -233,7 +238,12 @@ export class GameScreen {
     const m = Math.max(0, Math.round((d - Date.now()) / 60000)); if (!m) return 'Échéance atteinte';
     return m >= 2880 ? `${Math.floor(m / 1440)} j ${Math.floor((m % 1440) / 60)} h` : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
   }
-  private draw() { this.drawHud(); this.drawIlot(); this.drawMap(); this.drawDock(); this.drawSide(); this.drawBubble(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); this.placeBubble(true); }
+  /** Petit écran : le mode d'emploi passe une seule fois par mode, puis laisse la place à la carte. */
+  private hint() {
+    if (this.wide || this.locked || this.mode !== 'plan' || store.get('aide:' + this.phase, false)) return; store.set('aide:' + this.phase, true);
+    toast({ renforts: 'Touche tes régions : +1 armée. Appui long : choisir le nombre.', ordres: 'Touche une de tes régions, puis une flèche.', explorer: 'Touche des régions pour voir leurs liens.' }[this.phase]);
+  }
+  private draw() { if (this.sorting) return; this.drawFlaps(); this.drawHud(); this.drawIlot(); this.drawMap(); this.drawDock(); this.drawSide(); this.drawBubble(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); this.placeBubble(true); }
 
   private hillOwners: number[] | null = null;
   private drawHud() {
@@ -241,32 +251,35 @@ export class GameScreen {
     const hills = this.p.settings.mode === 'collines' ? h('div', { class: 'hills', title: `Tenir les trois collines en fin de tour donne la victoire. Chaque colline tenue : ${this.hillCost()} par tour` }, this.map.hills.map((t) => {
       const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.dep = null; this.draw(); } } }, icon('hill', 17));
     })) : null;
-    this.hud.replaceChildren(
+    this.hud.replaceChildren(...[
       h('div', { class: 'hud-top' }, hills, this.ib('menu', 'Menu de la partie', this.menu)),
-      h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
-        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13)))));
+      this.wide && h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
+        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13))))].filter((x) => !!x));
   }
   /** L'îlot : toujours en haut à gauche, il dit où on en est et porte les commandes du moment. */
   private drawIlot() {
     const v = this.v, over = this.p.status === 'over', replay = this.mode === 'replay', b = this.budget(), used = b - this.left(), kids: any[] = [];
     const big = (label: string, ic: string, run: () => void, cls = 'go', off = false) => h('button', { class: 'commit ' + cls, disabled: off, onclick: run }, icon(ic, 19), label);
     const small = (label: string, run: () => void, kid: Node | string, on = false) => h('button', { class: on ? 'on' : '', 'aria-label': label, title: label, onclick: run }, kid);
+    /** Le mot sur grand écran, l'icône sur petit écran. */
+    const two = (label: string, ic: string) => h('span', {}, h('span', { class: 'mot' }, label), h('span', { class: 'mini-ic' }, icon(ic, 19)));
     if (replay && this.waiting) kids.push(big('Voir', 'play', () => this.replay()), h('button', { class: 'skip', onclick: () => { this.waiting = false; this.finish(); } }, 'Passer'));
     else if (replay) kids.push(
       h('div', { class: 'trio' }, small('Action précédente', () => this.jump(true), icon('prev', 22)), small(this.rp.playing ? 'Pause' : 'Lecture', () => this.toggle(), icon(this.rp.playing ? 'pause' : 'play', 24), true), small('Action suivante', () => this.jump(false), icon('step', 22))),
-      h('div', { class: 'duo' }, small('Vitesse', () => { this.rp.speed = this.rp.speed === 1 ? 2 : this.rp.speed === 2 ? 4 : 1; store.set('speed', this.rp.speed); this.drawIlot(); }, '×' + this.rp.speed), small('Afficher tous les ordres à la fois', () => this.showAll(!this.rp.all), 'Tout voir', this.rp.all)),
-      h('button', { class: 'skip', onclick: () => this.skip() }, 'Passer'));
+      h('div', { class: 'pair rp' }, h('div', { class: 'duo' }, small('Vitesse', () => { this.rp.speed = this.rp.speed === 1 ? 2 : this.rp.speed === 2 ? 4 : 1; store.set('speed', this.rp.speed); this.drawIlot(); }, '×' + this.rp.speed), small('Afficher tous les ordres à la fois', () => this.showAll(!this.rp.all), two('Tout voir', 'eclaireur'), this.rp.all)),
+        h('button', { class: 'skip', 'aria-label': 'Passer la résolution', onclick: () => this.skip() }, two('Passer', 'skip'))));
     else if (over) kids.push(big('Accueil', 'back', this.leave));
     else if (this.locked) kids.push(v.players[this.p.me].alive ? [h('p', { class: 'state' }, h('span', { class: 'wait' }, icon('hourglass', 18)), 'Validé'), big('Modifier', 'back', async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } }, 'undo', this.busy)] : h('p', { class: 'state' }, 'Éliminé'));
     else kids.push(
       h('div', { class: 'trio modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic, gl], i) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), 'aria-label': label, title: `${label} (touche ${i + 1})`, onclick: () => this.setMode(m) }, glyph(gl, ic, 23)))),
-      h('button', { class: 'placed' + (used < b ? ' todo' : ''), title: 'Armées de renfort placées ce tour', onclick: () => this.setMode('renforts') }, h('b', {}, `${used} / ${b}`), b > 1 ? ' placées' : ' placée'),
-      big('Valider', 'check', this.confirm, 'go', this.busy || !!this.picking));
+      h('div', { class: 'pair' }, h('button', { class: 'placed' + (used < b ? ' todo' : ''), title: 'Armées de renfort placées ce tour', onclick: () => this.setMode('renforts') }, h('b', {}, `${used} / ${b}`), h('span', { class: 'mot' }, b > 1 ? 'placées' : 'placée')),
+        big('Valider', 'check', this.confirm, 'go', this.busy || !!this.picking)));
     const time = replay || over ? '' : this.timeLeft();
-    this.ilot.replaceChildren(h('div', { class: 'head' }, this.ib('back', 'Quitter vers l’accueil', this.leave, 'sm'), h('div', { class: 'turn' }, h('strong', {}, `Tour ${replay ? this.p.replay!.turn : v.turn}`), h('span', { class: 'clock' }, replay ? 'Résolution' : over ? 'Terminée' : time))), ...kids.flat());
+    this.ilot.replaceChildren(h('div', { class: 'head' }, this.ib('back', 'Quitter vers l’accueil', this.leave, 'sm'), h('div', { class: 'turn' }, h('strong', {}, `Tour ${replay ? this.p.replay!.turn : v.turn}`), h('span', { class: 'clock' }, replay ? (this.wide ? 'Résolution' : '') : over ? 'Terminée' : time))), ...kids.flat());
   }
   private menu = () => {
     const p = this.p, list = [
+      !this.wide && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.view.fit(); } }, icon('fit'), 'Voir toute la carte'),
       p.replay && this.mode === 'plan' && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.replay(); } }, icon('play'), `Revoir le tour ${p.replay.turn}`),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); rules(p); } }, icon('log'), 'Règles'),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); motion.set(!motion.calm); toast(motion.calm ? 'Animations réduites' : 'Animations activées'); this.draw(); } }, icon('step'), motion.calm ? 'Activer les animations' : 'Réduire les animations'),
@@ -346,15 +359,72 @@ export class GameScreen {
     return f.captured ? ['ok', `Prise, ${plural(f.lostA, 'perte')}, ${plural(m.n - f.lostA, 'survivant')}${this.v.creeps?.includes(m.to) ? ' et un coffre' : ''}${tail}`] : ['ko', `Échec${tail} : ${plural(f.d - f.lostD, 'défenseur restant', 'défenseurs restants')}, ${plural(f.lostA, 'perte')}`];
   }
 
+  // ---------- Petit écran : languettes ----------
+  private toggleTab(t: Tab) { document.querySelector('.toast')?.classList.remove('on'); this.tab = this.tab === t ? null : t; if (t === 'zones' || t === 'cartes' || t === 'journal') this.low = t; this.region = null; this.draw(); }
+  private drawFlaps() {
+    const v = this.v, plan = this.mode === 'plan', small = !this.wide, over = this.p.status === 'over';
+    const fill = (el: HTMLElement, tab: Tab, on: boolean, label: string, ic: Node, n: number, body: () => any[]) => {
+      el.hidden = !on; if (!on) return el.replaceChildren();
+      const open = this.tab === tab, fresh = open && !el.classList.contains('open'), y = el.querySelector('.flap-body')?.scrollTop ?? 0; el.classList.toggle('open', open);
+      el.replaceChildren(h('button', { class: 'lang', 'aria-expanded': String(open), 'aria-label': label + (n ? ` (${n})` : ''), onclick: () => this.toggleTab(tab) }, ic, n > 0 && h('em', {}, n), icon(open ? 'right' : 'back', 15)), ...(open ? [h('div', { class: 'flap-body' + (fresh ? ' fresh' : '') }, body())] : []));
+      if (open) el.querySelector('.flap-body')!.scrollTop = y;
+    };
+    fill(this.flapO, 'ordres', small && plan && !this.picking && !over, 'Ordres donnés', glyph('epees', 'list', 21), this.draft.moves.length, () => [h('h2', {}, 'Ordres'), this.first(), this.panel('ordres')]);
+    const wait = this.ses.local || over ? 0 : this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).length;
+    fill(this.flapJ, 'joueurs', small, wait ? 'Joueurs, en attente de' : 'Joueurs', glyph('ecu', 'user', 21), wait, () => [h('ul', { class: 'jl' }, this.p.seats.map((s, i) => {
+      const f = v.players[i].faction, st = !v.players[i].alive ? ['close', 'Éliminé'] : over ? (v.winner === i ? ['hill', 'Gagnant'] : ['', '']) : this.ses.local ? ['', s.bot ? 'IA' : ''] : s.committed ? ['check', 'Validé'] : ['hourglass', 'Réfléchit'];
+      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, h('i', { class: 'dot' }), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, f !== 'aucun' && h('small', {}, FACTIONS[f].name)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
+    }))]);
+  }
+  /** Ce qui se joue avant les déplacements, pour lire tout le tour au même endroit. */
+  private first() {
+    const l = [...this.draft.deploy.map((d) => `+${d.n} ${this.tn(d.t)}`), ...this.draft.cards.map((c) => this.typeOf(c.id)).filter((t): t is CardType => !!t).map((t) => CARDS[t].name)];
+    return l.length > 0 && h('p', { class: 'note' }, 'D’abord : ' + l.join(', '));
+  }
+  /** Poignée : glisser une ligne au doigt pour changer l'ordre d'exécution. Au clavier, flèches haut et bas. */
+  private grip(m: Move) {
+    const put = (to: number) => { const a = this.draft.moves, i = a.indexOf(m); if (i < 0 || to < 0 || to >= a.length || to === i) return false; a.splice(i, 1); a.splice(to, 0, m); return true; };
+    const g: HTMLElement = h('button', { class: 'grip', 'aria-label': 'Déplacer cet ordre', onkeydown: (e: KeyboardEvent) => {
+      const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (!d) return; e.preventDefault(); e.stopPropagation();
+      if (put(this.draft.moves.indexOf(m) + d)) { this.changed(); this.flapO.querySelectorAll<HTMLElement>('.grip')[this.draft.moves.indexOf(m)]?.focus(); }
+    }, onpointerdown: (e: PointerEvent) => {
+      if (this.sorting || e.button) return; e.preventDefault(); g.setPointerCapture(e.pointerId); navigator.vibrate?.(8);
+      const li = g.closest('li')!, ol = li.parentElement!, all = [...ol.children] as HTMLElement[], i = all.indexOf(li), box = ol.closest<HTMLElement>('.flap-body')!, step = all.length > 1 ? all[1].offsetTop - all[0].offsetTop : li.offsetHeight, y0 = e.clientY, s0 = box.scrollTop;
+      let y = y0, to = i, raf = 0; this.sorting = true; ol.classList.add('sorting'); li.classList.add('held');
+      const lay = () => {
+        const r = box.getBoundingClientRect(); box.scrollTop += y < r.top + 30 ? -6 : y > r.bottom - 30 ? 6 : 0;
+        const dy = Math.max(-i * step, Math.min((all.length - 1 - i) * step, y - y0 + box.scrollTop - s0)); to = Math.round(i + dy / step);
+        all.forEach((el, k) => { el.style.transform = k === i ? `translateY(${dy}px)` : k > i && k <= to ? `translateY(${-step}px)` : k < i && k >= to ? `translateY(${step}px)` : ''; });
+        raf = requestAnimationFrame(lay);
+      };
+      const end = (ok: boolean) => { cancelAnimationFrame(raf); g.onpointermove = g.onpointerup = g.onpointercancel = null; this.sorting = false; if (ok && put(to)) this.changed(); else this.draw(); };
+      g.onpointermove = (q) => { y = q.clientY; }; g.onpointerup = (q) => { y = q.clientY; cancelAnimationFrame(raf); lay(); end(true); }; g.onpointercancel = () => end(false); lay();
+    } }, icon('grip', 20));
+    return g;
+  }
+  /** Bas de l'écran : presque rien. Une ligne seulement quand la sélection a quelque chose à dire, puis la languette du menu. */
+  private drawSmallDock() {
+    const v = this.v, sel = this.sel, free = !this.locked && !this.picking, low = this.tab && this.tab !== 'ordres' && this.tab !== 'joueurs' ? this.tab : null; let line: any = null;
+    if (this.picking) line = h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, CARDS[this.picking.card.type].name), h('p', {}, CARDS[this.picking.card.type].pick[this.picking.got.length])), h('button', { class: 'btn small', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler'));
+    else if (this.p.status === 'over') line = h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, v.winner === this.p.me ? 'Victoire !' : `${this.who(v.winner!)} l’emporte`)));
+    else if (free && !this.tab) {
+      if (this.region !== null) line = this.regionLine(this.region);
+      else if (this.phase === 'explorer') line = sel !== null && this.exploreDock();
+      else if (sel !== null && this.edit === null && this.dep === null) line = this.phase === 'ordres' ? this.orderDock(sel)[0] : v.owner[sel] !== this.p.me && this.info(sel);
+    }
+    const todo = free ? this.todo().length : 0, cards = v.cards.length - this.draft.cards.length;
+    const foot = h('div', { class: 'foot-bar' }, h('span', {}, todo > 0 && !low && h('button', { class: 'btn primary next', 'aria-label': `Prochaine unité sans ordre (${todo})`, title: 'Prochaine unité sans ordre', onclick: this.next }, icon('next', 17), h('em', {}, todo))),
+      !this.picking && h('button', { class: 'lang low', 'aria-expanded': String(!!low), 'aria-label': 'Zones, cartes et journal', onclick: () => this.toggleTab(low ?? this.low) }, h('span', {}, 'Menu'), cards > 0 && h('em', {}, cards), icon(low ? 'down' : 'up', 15)));
+    this.dock.replaceChildren(...[line && h('div', { class: 'strip' }, line), foot, low && h('div', { class: 'low-body' }, h('div', { class: 'tabs' }, this.tabBtn('zones', 'Zones'), this.tabBtn('cartes', 'Cartes', cards), this.tabBtn('journal', 'Journal')), h('div', { class: 'sheet' }, this.panel(low)))].filter((x) => !!x) as Node[]);
+  }
+
   private drawDock() {
+    if (!this.wide) return this.mode === 'replay' ? this.dock.replaceChildren() : this.drawSmallDock();
     const v = this.v, L = this.locked, kids: any[] = [], sel = this.sel;
-    const tabs = !this.wide && h('div', { class: 'tabs' }, this.tabBtn('zones', 'Zones'), this.tabBtn('cartes', 'Cartes', v.cards.length - this.draft.cards.length), this.tabBtn('ordres', 'Ordres', this.draft.moves.length), this.tabBtn('journal', 'Journal'));
     if (this.mode === 'replay') return this.drawReplayDock();
     if (this.picking) {
       const c = CARDS[this.picking.card.type];
       kids.push(h('div', { class: 'line' }, h('b', { class: 'cardic' }, icon(this.picking.card.type)), h('div', { class: 'grow' }, h('strong', {}, c.name), h('p', {}, c.pick[this.picking.got.length])), h('button', { class: 'btn', onclick: () => { this.picking = null; this.draw(); } }, 'Annuler')));
-    } else if (this.tab && !this.wide) {
-      kids.push(h('div', { class: 'sheet' }, h('div', { class: 'line' }, h('h2', { class: 'grow' }, { ordres: 'Ordres, dans l’ordre d’exécution', zones: 'Zones et bonus', cartes: 'Cartes', journal: 'Journal du dernier tour' }[this.tab]), this.ib('close', 'Fermer', () => { this.tab = null; this.draw(); })), this.panel(this.tab)));
     } else if (this.p.status === 'over') {
       const w = v.winner!; kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', { class: 'big' }, w === this.p.me ? 'Victoire !' : `${this.who(w)} l’emporte`), h('p', {}, v.winBy === 'collines' ? 'Les trois collines étaient tenues en fin de tour.' : 'Il ne reste plus personne en face.')), h('button', { class: 'btn primary', onclick: this.leave }, 'Accueil')));
     } else if (L) {
@@ -363,10 +433,10 @@ export class GameScreen {
     } else {
       if (this.region !== null) kids.push(this.regionLine(this.region));
       else if (this.phase === 'explorer') kids.push(this.exploreDock()); else if (this.phase === 'renforts') kids.push(...this.deployDock(sel)); else kids.push(...this.orderDock(sel));
-      const todo = this.todo().length, free = this.phase !== 'ordres' || this.sel === null || this.wide;
-      if (this.region === null && todo && (this.phase !== 'explorer' || this.sel === null)) (kids[0] as HTMLElement).append(h('button', { class: 'btn primary next', 'aria-label': 'Prochaine unité sans ordre', title: 'Prochaine unité sans ordre (touche N)', onclick: this.next }, icon('next', 18), free && 'Sans ordre', h('em', {}, todo)));
+      const todo = this.todo().length;
+      if (this.region === null && todo && (this.phase !== 'explorer' || this.sel === null)) (kids[0] as HTMLElement).append(h('button', { class: 'btn primary next', 'aria-label': 'Prochaine unité sans ordre', title: 'Prochaine unité sans ordre (touche N)', onclick: this.next }, icon('next', 18), 'Sans ordre', h('em', {}, todo)));
     }
-    this.dock.replaceChildren(...kids.filter(Boolean), ...(tabs && this.mode === 'plan' && !this.picking ? [tabs] : []));
+    this.dock.replaceChildren(...kids.filter(Boolean));
   }
   private exploreDock() {
     if (this.sel === null) return h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, 'Explorer la carte'), h('p', {}, 'Touche des régions pour voir leurs liens, ou un carré de bonus pour voir sa zone.')));
@@ -395,7 +465,7 @@ export class GameScreen {
     const R = this.map.regions[r], o = R.members.map((t) => this.v.owner[t]), mine = o.filter((x) => x === this.p.me).length;
     return h('div', { class: 'line' }, h('b', { class: 'zsq', style: { background: this.view.colorOf(r) } }, R.value), h('div', { class: 'grow' }, h('strong', {}, this.rn(r)), h('p', {}, mine === R.members.length ? `Zone complète : +${R.value} armées par tour.` : `${mine} territoire${mine > 1 ? 's' : ''} sur ${R.members.length}. Il manque ${R.members.filter((t) => this.v.owner[t] !== this.p.me).map((t) => this.tn(t)).join(', ')}.`)), this.ib('close', 'Fermer', () => this.showRegion(null)));
   }
-  private tabBtn(t: Tab, label: string, n = 0) { return h('button', { class: this.tab === t ? 'tab on' : 'tab', 'aria-pressed': String(this.tab === t), onclick: () => { this.tab = this.tab === t ? null : t; this.region = null; this.draw(); } }, glyph({ ordres: 'epees', zones: 'drapeau', cartes: 'cartes', journal: 'rouleau' }[t], { ordres: 'list', zones: 'zones', cartes: 'cards', journal: 'log' }[t]), h('span', {}, label), n > 0 && h('em', {}, n)); }
+  private tabBtn(t: 'zones' | 'cartes' | 'journal', label: string, n = 0) { return h('button', { class: this.tab === t ? 'tab on' : 'tab', 'aria-pressed': String(this.tab === t), onclick: () => { this.tab = null; this.toggleTab(t); } }, glyph({ zones: 'drapeau', cartes: 'cartes', journal: 'rouleau' }[t], { zones: 'zones', cartes: 'cards', journal: 'log' }[t]), h('span', {}, label), n > 0 && h('em', {}, n)); }
   private drawSide() {
     if (!this.wide) return this.side.replaceChildren();
     const y = this.side.scrollTop;
@@ -420,8 +490,9 @@ export class GameScreen {
     if (t === 'ordres') {
       if (!this.draft.moves.length) return h('p', { class: 'note' }, 'Aucun déplacement pour l’instant.');
       const mv = (i: number, d: number) => { const a = this.draft.moves; [a[i], a[i + d]] = [a[i + d], a[i]]; this.changed(); };
-      return h('ol', { class: 'olist' }, this.draft.moves.map((m, i) => h('li', { class: m === this.edit ? 'on' : '' }, h('button', { class: 'grow link', onclick: () => { this.phase = 'ordres'; this.region = null; this.sel = m.from; this.openOrder(m); this.tab = null; this.draw(); if (!this.view.inView(m.to)) this.view.center(m.to); } }, h('b', {}, m.n), `${this.tn(m.from)} vers ${this.tn(m.to)}`),
-        !this.locked && [h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tôt', disabled: i === 0, onclick: () => mv(i, -1) }, icon('up', 16)), h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tard', disabled: i === this.draft.moves.length - 1, onclick: () => mv(i, 1) }, icon('down', 16))])));
+      return h('ol', { class: 'olist' }, this.draft.moves.map((m, i) => h('li', { class: m === this.edit ? 'on' : '' }, h('button', { class: 'grow link', onclick: () => { this.phase = 'ordres'; this.region = null; this.sel = m.from; this.openOrder(m); this.tab = null; this.draw(); if (!this.view.inView(m.to)) this.view.center(m.to); } }, h('b', { class: this.v.owner[m.to] === this.p.me ? 'renf' : 'att' }, m.n), h('span', {}, `${this.tn(m.from)} vers ${this.tn(m.to)}`)),
+        !this.locked && !this.wide && this.draft.moves.length > 1 && this.grip(m),
+        !this.locked && this.wide && [h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tôt', disabled: i === 0, onclick: () => mv(i, -1) }, icon('up', 16)), h('button', { class: 'ib sm', 'aria-label': 'Exécuter plus tard', disabled: i === this.draft.moves.length - 1, onclick: () => mv(i, 1) }, icon('down', 16))])));
     }
     const ev = this.p.replay?.events.filter((e) => e.k !== 'vue' && e.k !== 'deploy') ?? [];
     return ev.length ? h('ol', { class: 'jlist' }, ev.map((e) => h('li', {}, h('i', { class: 'dot ' + ('p' in e && e.p >= 0 ? 'p' + e.p : 'neutral') }), this.say(e)))) : h('p', { class: 'note' }, 'Rien à raconter pour l’instant.');
