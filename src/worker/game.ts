@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, isMode, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, losersFirst, countIn, ranks, type Tally } from '../engine/results';
+import { filmOf, packTurn, startOf, type Film as FullFilm, type Packed, type Start } from '../engine/film';
 import { type Archive, BOT_NAMES, MAX_SEATS, MODE_NAMES, REMATCH_HOURS, TURN_HOURS, type NewGame, type Packet, type Rematch, type Replay, type Theme } from '../engine/protocol';
 import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
@@ -21,11 +22,13 @@ export class Game extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
-    const get = <T>(k: string): T | null => { const r = ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]; return r ? JSON.parse(r.v) : null; };
-    this.meta = get('meta'); this.state = get('state'); this.orders = get('orders') ?? {}; this.replays = get('replays'); this.film = get('film');
+    this.meta = this.read('meta'); this.state = this.read('state'); this.orders = this.read('orders') ?? {}; this.replays = this.read('replays'); this.film = this.read('film');
     // Salons d'avant l'adaptation aux présents : les places vides n'existent plus.
     if (this.meta?.status === 'lobby') this.meta.seats = this.meta.seats.filter((s) => s.uid || s.bot);
   }
+  private read<T>(k: string): T | null { const r = this.ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]; return r ? JSON.parse(r.v) : null; }
+  /** Tours résolus, pas encore écrits. */
+  private fresh: [number, Packed[]][] = [];
   private put(k: string, v: unknown) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO kv VALUES (?, ?)', k, JSON.stringify(v)); }
   /** La place d'un joueur. Une fois la partie finie, celui qui avait abandonné la retrouve, pour la revanche. */
   private seatOf(uid: string) {
@@ -161,7 +164,9 @@ export class Game extends DurableObject<Env> {
     const m = this.meta!, s = this.state!, r = { rng: rand32() }, rand = () => nextRandom(r); chooseMissing(s, rand);
     const before = s.players.map((_, p) => viewFor(s, p));
     const all = s.players.map((p, i) => (!p.alive ? null : this.orders[i] ?? sanitize(s, i, this.minds.orders(before[i], rand, m.seats.some((x, k) => !x.bot && s.players[k].alive)))));
-    const res = resolveTurn(s, all, watch);
+    // Le replay complet : un départ, puis un enregistrement par tour. Il reste ici jusqu'à la fin de la partie.
+    if (!this.fresh.length && !this.read<Start>('rec')) this.put('rec', startOf(s));
+    const res = resolveTurn(s, all, watch); if (watch) this.fresh.push([s.turn, packTurn(s, res)]);
     if (watch) this.replays = res.seen.map((events, p) => ({ turn: s.turn, owner: before[p].owner, armies: before[p].armies, creeps: before[p].creeps, events }));
     // Partie commencée avant l'historique : on garde ce qui reste à jouer, sans compteurs.
     this.film ??= { from: s.turn, frames: [frameOf(s)], tally: null };
@@ -176,7 +181,7 @@ export class Game extends DurableObject<Env> {
     if (this.state!.winner === null && !humans()) { const n = this.state!.players.map((_, p) => this.state!.owner.filter((o) => o === p).length); this.state!.winner = n.indexOf(Math.max(...n)); this.state!.winBy = 'elimination'; }
     if (this.state!.winner !== null) { m.status = 'over'; m.ended = Date.now(); m.rematch = { out: [], until: null }; this.reserveChoice(); }
     await this.arm();
-    this.ctx.storage.transactionSync(() => { this.put('state', this.state); this.put('orders', this.orders); this.put('replays', this.replays); this.put('film', this.film); this.put('meta', m); });
+    this.ctx.storage.transactionSync(() => { this.put('state', this.state); this.put('orders', this.orders); this.put('replays', this.replays); this.put('film', this.film); this.put('meta', m); for (const [t, x] of this.fresh.splice(0)) this.put('rec:' + t, x); });
     await this.record();
     await this.publish();
     const uids = m.seats.flatMap((s) => (s.uid && !s.bot ? [s.uid] : []));
@@ -272,6 +277,16 @@ export class Game extends DurableObject<Env> {
     const f = this.film ?? { from: this.state.turn, frames: [frameOf(this.state)], tally: null };
     return { map: this.state.settings.mapId, ...f };
   }
+  /** Cette partie finie a-t-elle été enregistrée action par action ? Les plus anciennes n'ont que leur film des territoires. */
+  hasReplay() { return this.over() && !!this.read<Start>('rec'); }
+  /** Le replay complet, sans brouillard : pour les joueurs de la partie, et seulement une fois qu'elle est finie. */
+  async replay(uid: string): Promise<Res<FullFilm>> {
+    const me = this.seatOf(uid), m = this.meta, s = this.state; if (me < 0) return err('Tu ne joues pas dans cette partie.', 403);
+    if (m!.status !== 'over' || !s) return err('Le replay s’ouvre à la fin de la partie.', 409);
+    const start = this.read<Start>('rec'); if (!start) return err('Cette partie a été jouée avant l’arrivée du replay.', 404);
+    const turns: Packed[][] = []; for (let t = start.from; t <= s.turn; t++) { const x = this.read<Packed[]>('rec:' + t); if (!x) break; turns.push(x); }
+    return { ok: filmOf(s, start, turns, m!.code, me, m!.seats.map((x) => ({ name: x.quit?.name ?? x.name, bot: x.bot && !x.quit }))) };
+  }
   /** Un joueur change de pseudo, ou ses places passent d'un invité à son compte. */
   async reseat(from: string, to: string, name: string) {
     const m = this.meta; if (!m) return;
@@ -290,7 +305,7 @@ export class Game extends DurableObject<Env> {
     const s = this.state, view = s ? viewFor(s, me) : null;
     return { ok: { code: m.code, status: m.status, theme: m.theme, me, host: m.host === uid, settings: view?.settings ?? ({ ...m.settings } as Settings),
       seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, committed: x.bot || !!this.orders[i] })), ...(m.status === 'lobby' ? { invited: (m.invited ?? []).map((x) => x.name) } : {}),
-      view, orders: this.orders[me] ?? null, replay: this.replays?.[me] ?? null, deadline: m.deadline, turnHours: m.turnHours, ...(m.status === 'over' ? { rematch: this.rematchInfo(me) } : {}) } };
+      view, orders: this.orders[me] ?? null, replay: this.replays?.[me] ?? null, deadline: m.deadline, turnHours: m.turnHours, ...(m.status === 'over' ? { rematch: this.rematchInfo(me), film: this.read<Start>('rec')?.from } : {}) } };
   }
   private async publish() {
     const m = this.meta!, r = m.rematch;

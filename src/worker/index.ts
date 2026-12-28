@@ -80,7 +80,8 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
   const past = path.match(/^\/history\/(\d{1,12})$/);
   if (past && M === 'GET') {
     const r = await hub.pastGame(user.id, Number(past[1])); if (!r) return json({ error: 'Partie introuvable dans ton historique.' }, 404);
-    return json({ game: r.game, archive: r.archive ?? (r.game.code ? await env.GAME.getByName(r.game.code).archive() : null) });
+    const game = r.game.code ? env.GAME.getByName(r.game.code) : null;
+    return json({ game: r.game, archive: r.archive ?? (await game?.archive()) ?? null, replay: !!(await game?.hasReplay()) });
   }
   if (path === '/inbox' && M === 'GET') return json(await hub.inbox(user.id));
   if (path === '/push/key' && M === 'GET') return json({ key: await hub.pushKey() });
@@ -106,6 +107,7 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
       const h = new Headers(req.headers); h.set('x-user', user.id);
       return game.fetch(new Request(req, { headers: h }));
     }
+    case 'GET replay': return reply(await game.replay(user.id));
     case 'POST join': return reply(await game.join(user));
     case 'POST invite': return reply(await game.invite(user, await hub.invitable(user.id, body.friends)));
     case 'DELETE invite': return reply(await game.decline(user));

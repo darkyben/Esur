@@ -11,6 +11,8 @@ export interface Packet {
   deadline: number | null; turnHours: number | null;
   /** Partie finie : où en est la revanche. */
   rematch?: Rematch;
+  /** Partie finie : le premier tour du replay complet. Absent si la partie n'a pas été enregistrée. */
+  film?: number;
   /** Dans le salon : ceux dont on attend la réponse. */
   invited?: string[];
 }

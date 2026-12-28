@@ -39,4 +39,6 @@ const FOLK_ART: Partial<Record<FactionId, [Icone, Icone, string]>> = {
 };
 const folk = (f: FactionId) => FOLK_ART[f] ?? (['etoile', 'etoile-eclat', 'hill'] as const);
 export const folkArt = (f: FactionId, size?: number) => art(folk(f)[0], folk(f)[2], size);
+/** Adresse de l'emblème, pour le dessiner dans une image. */
+export const folkIcon = (f: FactionId) => `/icones/${folk(f)[0]}.webp`;
 export const powerArt = (f: FactionId, size = 34) => art(folk(f)[1], folk(f)[2], size, 'power');
