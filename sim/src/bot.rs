@@ -32,8 +32,19 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
 
     let mut budget = v.income as f64;
     for k in &v.cards {
-        if k.kind == Kind::Renfort { out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget += cfg.reinforce_value as f64 }
-        if k.kind == Kind::Eclaireur { out.cards.push(Played { id: k.id, target: NO, target2: NO }) }
+        let go = match k.kind {
+            Kind::Renfort | Kind::Pacte | Kind::Eclaireur | Kind::Tresor => true,
+            Kind::Quitte => v.turn > 5 && v.income <= cfg.base_income + 2 && !v.cards.iter().any(|x| card_armies(cfg, x.kind) > 0),
+            Kind::Appel => called(map, &v.owner, &v.armies, me).len() >= 4,
+            _ => false,
+        };
+        if go { out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget += card_armies(cfg, k.kind) as f64; if k.kind == Kind::Appel { for t in called(map, &v.owner, &v.armies, me) { army[t] = 1.0 } } }
+    }
+    for k in &v.cards { if k.kind == Kind::Placement && budget >= data().save_cost as f64 * 2.0 { out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget -= data().save_cost as f64 } }
+    if let Some(k) = v.cards.iter().find(|k| v.turn <= 4 && k.kind == Kind::Colons) {
+        let (mut b, mut bs) = (None, u8::MAX as usize);
+        for t in 0..n { if v.owner[t] == UNKNOWN && !v.creeps.is_some_and(|x| x.has(t)) { for &o in &own { let d = map.d(t)[o] as usize; if d < bs { bs = d; b = Some(t) } } } }
+        if let Some(t) = b { out.cards.push(Played { id: k.id, target: t as i32, target2: NO }) }
     }
 
     // Menace sur chaque territoire possédé
@@ -43,6 +54,12 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
         for &a in &terr[t].adj { if enemy_at(a) { let x = army[a] - stay; m = m.max(x); sum += x } }
         if sum > 0.0 || m > 0.0 { threat[t] = (m + 0.4 * (sum - m)) + g.expect * 5.0 }
     }
+
+    for k in &v.cards { if k.kind == Kind::Assurance && budget >= data().cover_cost as f64 && own.iter().filter(|&&t| threat[t] > army[t]).count() >= 3 {
+        out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget -= data().cover_cost as f64;
+    } }
+    // Territoires rasés à la fin de ce tour : inutile d'y mourir
+    let doomed: Set = v.fuses.iter().filter(|x| x.until <= v.turn).map(|x| x.t).collect();
 
     // Valeur de chaque cible
     let mut hill_owner = [0i32; 8];
@@ -64,12 +81,13 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
         let r = terr[t].region;
         let mut x = g.territory + if o == NEUTRAL { g.neutral } else { g.enemy };
         x += per_gain * data().gain_worth;
-        if enemy_at(t) { x += (power.plunder as f64 - power.peace as f64 / 2.0) * data().gain_worth }
+        if enemy_at(t) { x += (power.plunder as f64 - power.peace as f64 / 2.0 + (v.players[me].potato.unwrap_or(0) * data().potato_cost) as f64) * data().gain_worth }
         if enemy_at(t) && v.players[o as usize].queen == Some(t as i32) { x += g.deny * faction(v.players[o as usize].faction).queen as f64 }
         if power.pilgrim != 0.0 && map.regions[r].members.iter().all(|&a| v.owner[a] != mei) { x += power.pilgrim * data().gain_worth }
         x += region[r].0;
         if region[r].1 { x += g.deny * map.regions[r].value as f64 }
         if v.creeps.is_some_and(|k| k.has(t)) { x += g.creep }
+        if doomed.has(t) { x *= 0.2 }
         let mut pull = 0.0f64;
         for &h in goals {
             if v.owner[h] == mei { continue }
@@ -103,7 +121,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
         let mut k = ((d / attack).floor() - 1.0).max(1.0);
         loop { let f = clash(k, d, attack, def, cfg.guard, foe); if f.captured { return (k, f.lost_a) } k += 1.0 }
     };
-    let wants = |t: usize| (if goal.has(t) || queen == Some(t as i32) { g.guard_hill } else { g.guard }) * threat[t];
+    let wants = |t: usize| if doomed.has(t) { 0.0 } else { (if goal.has(t) || queen == Some(t as i32) { g.guard_hill } else { g.guard }) * threat[t] };
 
     let idle = own.iter().fold(0.0, |a, &t| a + free[t]);
     let patience = jmax(0.0, 1.0 - idle / (v.income as f64 * 5.0));
@@ -142,7 +160,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     let urgency = |t: usize| (if goal.has(t) { 100.0 } else { 0.0 }) + threat[t];
     let mut def = jround(budget * g.defend_share);
     if def > 0.0 && budget > 0.0 {
-        let mut need2: Vec<usize> = own.iter().copied().filter(|&t| threat[t] > 0.0).collect();
+        let mut need2: Vec<usize> = own.iter().copied().filter(|&t| threat[t] > 0.0 && !doomed.has(t)).collect();
         need2.sort_by(|&a, &b| urgency(b).total_cmp(&urgency(a)));
         for t in need2 { let x = def.min(budget).min((wants(t) - stock[t]).ceil().max(0.0)); if x > 0.0 { deployed[t] += x; stock[t] += x; budget -= x; def -= x } }
     }
@@ -179,6 +197,10 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     for &t in &own {
         if free[t] <= 0.0 { continue }
         let spare = free[t].min(stock[t] - stay - wants(t).max(0.0)).floor(); let here = reach[t];
+        if doomed.has(t) {
+            if let Some(&a) = terr[t].adj.iter().find(|&&x| v.owner[x] == mei && !doomed.has(x)) { if spare > 0.0 { push(&mut out, t, a, spare); free[t] -= spare; stock[t] -= spare } }
+            continue
+        }
         if spare <= 0.0 || here == 0.0 { continue }
         let (mut b, mut bs) = (None, here * (1.0 + g.regroup * 0.2) + g.regroup);
         for &a in &terr[t].adj { if v.owner[a] == mei && reach[a] > bs { bs = reach[a]; b = Some(a) } }
@@ -199,10 +221,21 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
         if let Some(&step) = terr[t].adj.iter().filter(|&&a| v.owner[a] == mei).min_by_key(|&&a| map.d(a)[b]) { push(&mut out, t, step, free[t].floor()) }
     }
 
+    let mut lured: Set = v.lures.iter().map(|l| l.t).collect();
     for k in &v.cards {
-        if k.kind == Kind::Rempart {
+        if k.kind == Kind::Rempart || k.kind == Kind::Leurre {
             let (mut b, mut bs) = (None, g.rampart);
-            for &t in &own { let s = (threat[t] - stock[t] * 0.3) * if goal.has(t) { 2.0 } else { 0.6 }; if s > bs { bs = s; b = Some(t) } }
+            for &t in &own { if k.kind == Kind::Leurre && lured.has(t) { continue } let s = (threat[t] - stock[t] * 0.3) * if goal.has(t) { 2.0 } else { 0.6 }; if s > bs { bs = s; b = Some(t) } }
+            if let Some(b) = b { out.cards.push(Played { id: k.id, target: b as i32, target2: NO }); if k.kind == Kind::Leurre { lured.add(b) } }
+        }
+        if k.kind == Kind::Embuscade {
+            let (mut b, mut bs) = (None, 3.0);
+            for &t in &own { if threat[t] > 0.0 && !lured.has(t) && stock[t] > bs { bs = stock[t]; b = Some(t) } }
+            if let Some(b) = b { out.cards.push(Played { id: k.id, target: b as i32, target2: NO }); lured.add(b) }
+        }
+        if k.kind == Kind::Retard {
+            let (mut b, mut bs) = (None, 0.0);
+            for t in 0..n { if enemy_at(t) && !v.fuses.iter().any(|x| x.t == t) { let s = value[t] + army[t] * 0.3; if s > bs { bs = s; b = Some(t) } } }
             if let Some(b) = b { out.cards.push(Played { id: k.id, target: b as i32, target2: NO }) }
         }
         if k.kind == Kind::Echange && !out.moves.is_empty() {

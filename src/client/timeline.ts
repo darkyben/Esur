@@ -1,7 +1,9 @@
-import type { SeenEvent } from '../engine/engine';
+import { FUSE_TURNS, type SeenEvent } from '../engine/engine';
 import { unpack, type Film } from '../engine/film';
 import type { Effect } from './mapview';
 
+/** Ce qui change les coffres et les bombes : événement, nature, territoire, tour de l'explosion. */
+type Site = [number, 'coffre' | 'pris' | 'bombe' | 'boum', number, number];
 export interface Tally { armies: number; attacks: number; lost: number; gained: number }
 const FIELDS = 4, STEP = 64;
 
@@ -29,9 +31,15 @@ export class Story {
       if (e.k === 'deploy') add(e.p, 3, e.n!);
       if (e.k === 'move' && e.result !== 'transfert') { add(e.p, 1, 1); add(e.p, 2, e.lostA!); add(e.def, 2, e.lostD!); }
       if (e.k === 'renait') add(e.p, 3, e.n);
+      if (e.k === 'boum') add(owner[e.t], 2, armies[e.t]);
+      if (e.k === 'card' && e.type === 'colons' && e.won) add(e.p, 3, armies[e.t!]); // la garnison change de camp
+      if (e.k === 'tresor') this.sites.push(...e.ts.map((t): Site => [i, 'coffre', t, i]));
+      if (e.k === 'coffre') this.sites.push([i, 'pris', e.hill, i]);
+      if (e.k === 'card' && e.type === 'retard') this.sites.push([i, 'bombe', e.t!, this.turnOf[i] + FUSE_TURNS]);
+      if (e.k === 'boum') this.sites.push([i, 'boum', e.t, i]);
       for (const [t, o, a] of e.patch) {
         // Bombes, explosions, repousses : ce que la case gagne ou perd sans changer de main. Un échange, lui, ne tue personne.
-        if (o === owner[t] && (e.k === 'effet' || (e.k === 'card' && e.type === 'bombe'))) add(o, a! < armies[t] ? 2 : 3, Math.abs(a! - armies[t]));
+        if (o === owner[t] && (e.k === 'effet' || (e.k === 'card' && (e.type === 'bombe' || e.type === 'appel')))) add(o, a! < armies[t] ? 2 : 3, Math.abs(a! - armies[t]));
         add(owner[t], 0, -armies[t]); add(o, 0, a!); owner[t] = o; armies[t] = a!;
       }
       note(i + 1);
@@ -48,6 +56,13 @@ export class Story {
   armies(n: number, p: number) { return this.sums[(n * this.count + p) * FIELDS]; }
   stats(n: number): Tally[] { return Array.from({ length: this.count }, (_, p) => { const i = (n * this.count + p) * FIELDS, s = this.sums; return { armies: s[i], attacks: s[i + 1], lost: s[i + 2], gained: s[i + 3] }; }); }
   leader(n: number) { return this.lead[n]; }
+  private sites: Site[] = [];
+  /** Coffres encore fermés et bombes à retardement encore posées après `n` événements. */
+  marks(n: number): { creeps: Set<number>; fuses: Map<number, number> } {
+    const creeps = new Set(this.film.creeps), fuses = new Map<number, number>(), turn = this.turnOf[Math.min(n, this.turnOf.length - 1)];
+    for (const [i, k, t, x] of this.sites) { if (i >= n) break; if (k === 'coffre') creeps.add(t); else if (k === 'pris') creeps.delete(t); else if (k === 'bombe') { if (!fuses.has(t)) fuses.set(t, x); } else fuses.delete(t); }
+    for (const [t, until] of fuses) fuses.set(t, Math.max(1, until - turn + 1)); return { creeps, fuses };
+  }
 }
 
 export type Preset = 'resume' | 'detail';
@@ -63,6 +78,9 @@ function detailMs(e: SeenEvent): number {
     case 'card': return 800;
     case 'effet': return 600;
     case 'coffre': return 600;
+    case 'leurre': case 'embuscade': return 500;
+    case 'patate': return 700;
+    case 'boum': case 'tresor': return 900;
     case 'renait': case 'elimine': case 'demasque': return 900;
     case 'annule': return 400;
     default: return 0; // fragments, malédictions, victoire : rien à voir sur la carte
@@ -124,8 +142,10 @@ export class Timeline {
         if (e.lostD) out.push({ k: 'texte', t: e.to, text: '−' + e.lostD, who: e.def, u, dx: 20 });
       } else if (t < s.hit) continue;
       else if (e.k === 'deploy' || e.k === 'renait') { const at = e.t; if (at !== undefined) out.push({ k: 'eclat', t: at, who: e.p, u }, { k: 'texte', t: at, text: '+' + e.n, who: e.p, u, dx: 0 }); }
-      else if (e.k === 'card') { for (const at of [e.t, e.t2]) if (at !== undefined) out.push({ k: 'eclat', t: at, who: e.type === 'bombe' ? 'echec' : e.p, u }); if (e.type === 'bombe' && e.n && e.t !== undefined) out.push({ k: 'texte', t: e.t, text: '−' + e.n, who: -1, u, dx: 0 }); }
+      else if (e.k === 'card') { for (const at of [e.t, e.t2]) if (at !== undefined) out.push({ k: 'eclat', t: at, who: e.type === 'bombe' ? 'echec' : e.p, u }); if (e.type === 'bombe' && e.n && e.t !== undefined) out.push({ k: 'texte', t: e.t, text: '−' + e.n, who: -1, u, dx: 0 }); if (e.type === 'appel') for (const [at, o] of e.patch) out.push({ k: 'eclat', t: at, who: o, u }, { k: 'texte', t: at, text: '+1', who: o, u, dx: 0 }); }
       else if (e.k === 'effet') for (const [at, o] of e.patch) { const boom = e.type === 'explosion' || e.type === 'poignard' || e.type === 'peste'; out.push({ k: 'eclat', t: at, who: boom ? 'echec' : o, u }); if (boom || e.type === 'repousse') out.push({ k: 'texte', t: at, text: boom ? '−1' : '+1', who: o, u, dx: 0 }); }
+      else if (e.k === 'tresor') for (const at of e.ts) out.push({ k: 'eclat', t: at, who: e.p, u });
+      else if (e.k === 'leurre' || e.k === 'embuscade' || e.k === 'boum') out.push({ k: 'eclat', t: e.t, who: 'echec', u });
       else if (e.k === 'coffre') out.push({ k: 'eclat', t: e.hill, who: e.p, u });
       else if (e.k === 'demasque') this.story.state(n).owner.forEach((o, at) => { if (o === e.p) out.push({ k: 'eclat', t: at, who: e.p, u }); });
     }

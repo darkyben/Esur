@@ -13,8 +13,8 @@ const ZOOM = 1.35;
 export const mapOfFilm = (f: Film): MapDef => MAPS[f.settings.mapId];
 /** Ce que montre la carte après `n` événements. Les coffres disparaissent avec leurs gardiens neutres. */
 export function sceneOf(line: Timeline, t: number, me: number): Scene {
-  const f = line.story.film, { owner, armies } = line.story.state(line.at(t));
-  return { owner: owner.slice(), armies: armies.slice(), me, creeps: new Set(f.creeps.filter((x) => owner[x] < 0)), goals: new Set(f.winBy === 'mission' ? f.missions?.[f.winner] : []) };
+  const f = line.story.film, n = line.at(t), { owner, armies } = line.story.state(n), { creeps, fuses } = line.story.marks(n);
+  return { owner: owner.slice(), armies: armies.slice(), me, creeps: new Set([...creeps].filter((x) => owner[x] < 0)), fuses, goals: new Set(f.winBy === 'mission' ? f.missions?.[f.winner] : []) };
 }
 /** Le bandeau : tour, carte et mode. */
 export const headOf = (line: Timeline, t: number) => { const f = line.story.film, last = f.from + f.turns.length - 1; return { turn: `Tour ${f.from + line.turnAt(t)} sur ${last}`, map: `${mapOfFilm(f).name}, ${MODE_NAMES[f.settings.mode].toLowerCase()}` }; };

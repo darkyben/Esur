@@ -1,14 +1,17 @@
-import { FACTIONS, MAPS, NEUTRAL, OFFERED, OFFER_SIZE, PLAYABLE, isMap } from '../engine/engine';
-import { art, folkArt, powerArt } from './art';
+import { CARD_TYPES, DEFAULTS, FACTIONS, MAPS, NEUTRAL, OFFERED, OFFER_SIZE, PLAYABLE, isMap } from '../engine/engine';
+import { art, cardArt, folkArt, powerArt } from './art';
+import { FOLK_SHORT } from './courts';
+import { CARDS } from './game';
 import { MapView } from './mapview';
 import type { Host } from './profile';
 import { mapPicker } from './rematch';
 import { h, icon, plural, store } from './ui';
 
-/** Les deux boutons de l'accueil : parcourir les cartes et les peuples sans lancer de partie. */
-export const explorerButtons = (maps: () => void, folks: () => void) => h('div', { class: 'explore-links' },
+/** Les boutons de l'accueil : parcourir les cartes, les peuples et les coffres sans lancer de partie. */
+export const explorerButtons = (maps: () => void, folks: () => void, chests: () => void) => h('div', { class: 'explore-links' },
   h('button', { class: 'btn', onclick: maps }, art('carte-campagne', 'zones', 40), 'Voir les cartes'),
-  h('button', { class: 'btn', onclick: folks }, art('casque-etendards', 'user', 40), 'Voir les peuples'));
+  h('button', { class: 'btn', onclick: folks }, art('casque-etendards', 'user', 40), 'Voir les peuples'),
+  h('button', { class: 'btn', onclick: chests }, art('coffre', 'chest', 40), 'Voir les coffres'));
 
 const back = (host: Host) => h('button', { class: 'ib', 'aria-label': 'Retour', onclick: () => { host.go('/'); host.home(); } }, icon('back'));
 export const osmCredit = () => h('p', { class: 'note' }, 'Données : © les contributeurs d’', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL)');
@@ -48,9 +51,29 @@ export function mapsPage(host: Host, want: string | undefined, play: (id: string
   open();
 }
 
+interface Entry { pic: (size: number) => HTMLElement; name: string; desc: string; /** Quelques mots, pour la liste. */ short?: string; power?: HTMLElement; lore?: string }
+/** Une collection, en galerie ou en liste. La liste tient sur un écran, sans la barre de menu, pour une capture à envoyer. */
+function catalog(host: Host, o: { title: string; headline: string; intro: string; items: Entry[]; play: () => void }) {
+  const draw = (list: boolean) => {
+    const view = (label: string, on: boolean) => h('button', { type: 'button', class: on === list ? 'on' : '', 'aria-pressed': String(on === list), onclick: () => { if (on === list) return; store.set('liste', on || null); draw(on); scrollTo(0, 0); } }, label);
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Affichage' }, view('Galerie', false), view('Liste', true));
+    if (list) return host.page('folks-page as-list', h('div', { class: 'row' }, back(host), h('h1', { class: 'sub grow' }, o.headline), seg),
+      h('ul', { class: 'folk-lines', style: { '--n': o.items.length } }, o.items.map((x) => h('li', {}, x.pic(24), h('strong', {}, x.name), h('span', {}, x.short ?? x.desc)))));
+    host.page('folks-page', h('div', { class: 'row' }, back(host), h('h1', { class: 'sub grow' }, o.title), h('button', { class: 'btn primary small', onclick: o.play }, 'Jouer avec')), h('p', {}, o.intro), seg,
+      h('ul', { class: 'folk-grid' }, o.items.map((x) => h('li', { class: 'form' }, x.pic(72), h('div', { class: 'grow' }, h('h2', {}, x.name), h('p', { class: 'does' }, x.power, h('span', {}, x.desc)), x.lore && h('em', {}, x.lore))))));
+  };
+  draw(store.get('liste', false));
+}
+
 /** Les peuples ouverts aux joueurs, lus dans le moteur : un nouveau peuple apparaît ici tout seul. */
-export function folksPage(host: Host, play: () => void) {
-  host.page('folks-page', h('div', { class: 'row' }, back(host), h('h1', { class: 'sub grow' }, 'Peuples'), h('button', { class: 'btn primary small', onclick: play }, 'Jouer avec')),
-    h('p', {}, `${PLAYABLE.length} peuples, un pouvoir chacun. Dans une partie avec les peuples activés, tu en choisis un parmi ${OFFER_SIZE} tirés au sort au premier tour.`),
-    h('ul', { class: 'folk-grid' }, PLAYABLE.map((f) => { const d = FACTIONS[f]; return h('li', { class: 'form' }, folkArt(f, 72), h('div', { class: 'grow' }, h('h2', {}, d.name), h('p', { class: 'does' }, powerArt(f, 30), h('span', {}, d.desc)), d.lore && h('em', {}, d.lore))); })));
+export const folksPage = (host: Host, play: () => void) => catalog(host, { title: 'Peuples', headline: `ESUR : les ${PLAYABLE.length} peuples`, play,
+  intro: `${PLAYABLE.length} peuples, un pouvoir chacun. Dans une partie avec les peuples activés, tu en choisis un parmi ${OFFER_SIZE} tirés au sort au premier tour.`,
+  items: PLAYABLE.map((f) => ({ pic: (size) => folkArt(f, size), name: FACTIONS[f].name, desc: FACTIONS[f].desc, short: FOLK_SHORT[f], power: powerArt(f, 30), lore: FACTIONS[f].lore })) });
+
+/** Les cartes à jouer qu'un coffre peut contenir, lues dans le moteur elles aussi. */
+export function chestsPage(host: Host, play: () => void) {
+  const types = CARD_TYPES.filter((c) => DEFAULTS.chest[c] > 0);
+  catalog(host, { title: 'Coffres', headline: `ESUR : ${types.length} cartes de coffre`, play,
+    intro: `Avec les creeps activés, prendre un territoire gardé te donne son coffre : une carte au hasard parmi ces ${types.length}. Tu la gardes et tu la joues quand tu veux, sauf la Patate chaude, qui se déclenche aussitôt.`,
+    items: types.map((c) => ({ pic: (size) => cardArt(c, size), name: CARDS[c].name, desc: CARDS[c].desc })) });
 }

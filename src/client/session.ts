@@ -25,7 +25,7 @@ export interface Session {
   close(): void;
 }
 
-interface Saved { state: GameState; theme: Theme; names: string[]; replay: Replay | null; id: string; at: number; frames?: string[]; tally?: Tally[]; done?: boolean }
+interface Saved { state: GameState; theme: Theme; names: string[]; replay: Replay | null; id: string; at: number; frames?: string[]; tally?: Tally[]; done?: boolean; /** jouée d'un bout à l'autre par les IA */ sim?: true }
 /** Le replay d'une partie solo, rangé à part : s'il manque de place sur l'appareil, la partie elle-même n'est pas touchée. */
 interface Reel extends Start { turns: Packed[][] }
 const reel = (id: string) => store.get<Reel | null>('film:' + id, null);
@@ -33,14 +33,24 @@ export const localGames = (): Saved[] => store.get<Saved[]>('solo', []);
 
 export class LocalSession implements Session {
   local = true; onChange = () => {}; packet!: Packet; private minds = new Minds(); private reel: Reel;
-  constructor(private g: Saved) { 
+  constructor(private g: Saved, save = true) {
     // Un replay qui ne s'arrête pas juste avant le tour en cours a perdu des tours (mémoire pleine) : on repart d'ici.
-    const r = reel(g.id), next = g.state.turn + (g.state.winner !== null ? 1 : 0); this.reel = r && r.from + r.turns.length === next ? r : { ...startOf(g.state), turns: [] }; this.refresh();
+    const r = reel(g.id), next = g.state.turn + (g.state.winner !== null ? 1 : 0); this.reel = r && r.from + r.turns.length === next ? r : { ...startOf(g.state), turns: [] }; if (save) this.refresh();
   }
-  static create(n: NewGame, name: string) {
+  static create(n: NewGame, name: string) { return new LocalSession(LocalSession.draw(n, name)); }
+  private static draw(n: NewGame, name: string): Saved {
     const seed = crypto.getRandomValues(new Int32Array(1))[0], count = Math.min(5, Math.max(2, n.players ?? 4));
     const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: n.creep !== false });
-    return new LocalSession({ state, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now(), frames: [frameOf(state)], tally: newTally(count) });
+    return { state, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now(), frames: [frameOf(state)], tally: newTally(count) };
+  }
+  /** Une partie entière jouée par les IA, y compris à ma place, pour en voir le replay. Elle n'entre ni dans l'historique ni dans les statistiques. */
+  static async simulate(n: NewGame, name: string, tell: (turn: number) => void, stop: () => boolean): Promise<LocalSession | null> {
+    for (;;) { // une partie qui s'enlise n'a pas de fin à montrer : on en lance une autre
+      const g = LocalSession.draw(n, name); g.sim = true; g.done = true; const ses = new LocalSession(g, false);
+      while (g.state.winner === null && g.state.turn <= 60) { tell(g.state.turn); await new Promise((ok) => setTimeout(ok)); if (stop()) return null; ses.step(null, true); }
+      if (g.state.winner === null) continue;
+      g.replay = null; store.set('film:' + g.id, ses.reel); ses.refresh(); return ses;
+    }
   }
   static open(id: string) { const g = localGames().find((x) => x.id === id); return g ? new LocalSession(g) : null; }
   private refresh() {
@@ -51,12 +61,13 @@ export class LocalSession implements Session {
       view: viewFor(s, 0), orders: null, replay: this.g.replay, deadline: null, turnHours: null, ...(s.winner !== null && this.reel.turns.length ? { film: this.reel.from } : {}),
     };
     this.g.at = Date.now();
-    const all = [this.g, ...localGames().filter((x) => x.id !== this.g.id)];
-    all.slice(5).forEach((x) => store.set('film:' + x.id, null)); store.set('solo', all.slice(0, 5));
+    // Cinq parties, plus la dernière simulation : elle ne prend la place d'aucune partie jouée.
+    const all = [this.g, ...localGames().filter((x) => x.id !== this.g.id)], sims = all.filter((x) => x.sim), keep = new Set([...all.filter((x) => !x.sim).slice(0, 5), ...sims.slice(0, 1)]);
+    all.forEach((x) => { if (!keep.has(x)) store.set('film:' + x.id, null); }); store.set('solo', all.filter((x) => keep.has(x)));
   }
-  private step(mine: Orders | null) {
+  private step(mine: Orders | null, auto = false) {
     const s = this.g.state, r = { rng: s.rng ^ 0x2545f491 }, rand = () => nextRandom(r); chooseMissing(s, rand); const before = viewFor(s, 0);
-    const orders = s.players.map((p, i) => (!p.alive ? null : i === 0 ? sanitize(s, 0, mine) : sanitize(s, i, this.minds.orders(viewFor(s, i), rand, s.players[0].alive))));
+    const orders = s.players.map((p, i) => (!p.alive ? null : i === 0 && !auto ? sanitize(s, 0, mine) : sanitize(s, i, this.minds.orders(viewFor(s, i), rand, auto || s.players[0].alive))));
     const res = resolveTurn(s, orders); this.reel.turns.push(packTurn(s, res));
     this.g.state = res.state;
     this.g.frames?.push(frameOf(res.state)); if (this.g.tally) addTally(this.g.tally, res.all);
