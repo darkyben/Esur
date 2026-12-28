@@ -110,7 +110,7 @@ function create(solo: boolean) {
       solo && seg<number>('Adversaires IA', [1, 2, 3, 4].map((x) => [x, String(x)]), 3, (v) => { n.players = v + 1; }),
       h('label', { class: 'field' }, h('span', { class: 'label' }, 'Mode'), h('div', { class: 'pic' }, emblem, h('div', {}, mode, help))),
       !solo && seg<number>('Temps par tour', [...TURN_HOURS.map((x) => [x, x / 24 + ' j'] as [number, string]), [0, 'Sans limite']], 72, (v) => { n.turnHours = v || null; }),
-      check('Activer les peuples', 'Chacun en choisit un parmi trois au premier tour. Ils ne sont pas encore équilibrés.', n.factions, (v) => { n.factions = v; }),
+      check('Activer les peuples', 'Chacun en choisit un parmi trois au premier tour. Équilibrés par des simulations.', n.factions, (v) => { n.factions = v; }),
       h('details', { class: 'advanced' }, h('summary', {}, icon('right', 16), 'Avancé'), h('div', { class: 'stack' },
         check('Activer les creeps', `Des neutres à ${CREEP_ARMIES} défenseurs gardent un coffre.`, !!n.creep, (v) => { n.creep = v; }),
         seg<NewGame['fog']>('Brouillard de guerre', FOGS, n.fog, (v) => { n.fog = v; }))),

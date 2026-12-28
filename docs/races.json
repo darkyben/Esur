@@ -1722,6 +1722,66 @@
      "tremac": 20
     }
    }
+  },
+  "voile": {
+   "16,1,2": {
+    "victoires": 27.2,
+    "marge": 3.6,
+    "parties": 600,
+    "tours": 22.1,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 31,
+     "japon": 27,
+     "taiwan": 25,
+     "tremac": 26
+    }
+   }
+  },
+  "horde": {
+   "16,1,2": {
+    "victoires": 28.8,
+    "marge": 3.6,
+    "parties": 600,
+    "tours": 22.6,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 29,
+     "japon": 25,
+     "taiwan": 33,
+     "tremac": 28
+    }
+   }
+  },
+  "bastion": {
+   "16,1,2": {
+    "victoires": 26.7,
+    "marge": 3.5,
+    "parties": 600,
+    "tours": 22.5,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 28,
+     "japon": 32,
+     "taiwan": 25,
+     "tremac": 21
+    }
+   }
+  },
+  "moisson": {
+   "16,1,2": {
+    "victoires": 29.8,
+    "marge": 3.7,
+    "parties": 600,
+    "tours": 22.6,
+    "sansVainqueur": 0,
+    "cartes": {
+     "bretagne2": 30,
+     "japon": 30,
+     "taiwan": 28,
+     "tremac": 31
+    }
+   }
   }
  },
  "collines": {
