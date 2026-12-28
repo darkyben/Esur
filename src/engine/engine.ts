@@ -77,13 +77,20 @@ export const PACT_ARMIES = 10, PACT_DEBT = 12, PACT_DUE = 3;
 /** Placement : renforts mis de côté, renforts rendus, et au bout de combien de tours. */
 export const SAVE_COST = 6, SAVE_BACK = 10, SAVE_TURNS = 3;
 /** Assurance : prix, et renforts rendus au tour suivant pour chaque territoire perdu. */
-export const COVER_COST = 2, COVER_BACK = 3;
+export const COVER_COST = 2, COVER_BACK = 2;
 /** Patate chaude : renforts perdus à chaque tour par celui qui la tient. */
 export const POTATO_COST = 2;
 /** Bombe à retardement : nombre de tours où tout le monde la voit venir. */
 export const FUSE_TURNS = 3;
 /** Coffres d'une Chasse au trésor. */
 export const HUNT_CHESTS = 3;
+/** Appel aux armes : nombre de territoires vides qui reçoivent une armée, au plus. */
+export const CALL_MAX = 8;
+/** Les territoires vides de `p` qu'un Appel aux armes remplit : ceux du front d'abord. */
+export function called(map: MapDef, owner: number[], armies: (number | null)[], p: number): number[] {
+  const list = owner.flatMap((o, t) => (o === p && armies[t] === 0 ? [t] : [])), front = (t: number) => map.territories[t].adj.some((a) => owner[a] !== p);
+  return [...list.filter(front), ...list.filter((t) => !front(t))].slice(0, CALL_MAX);
+}
 /** Renforts qu'une carte ajoute ou coûte le tour où on la joue. */
 export const cardArmies = (cfg: Settings, type?: CardType) => (type === 'renfort' ? cfg.reinforceValue : type === 'pacte' ? PACT_ARMIES : type === 'placement' ? -SAVE_COST : type === 'assurance' ? -COVER_COST : 0);
 
@@ -396,6 +403,7 @@ export function sanitize(s: GameState, p: number, raw: unknown): Orders {
       if (!T(c.target) || s.settings.fog !== 'normal' || (s.settings.mode === 'collines' && map.territories[c.target].hill)) continue;
       const vis = visibleSet(s, p); if (vis[c.target] || knownChests(s, p, vis).includes(c.target)) continue;
     }
+    if ((card.type === 'retard' || card.type === 'colons') && out.cards.some((k) => k.target === c.target && me.cards.find((x) => x.id === k.id)!.type === card.type)) continue;
     const change = cardArmies(s.settings, card.type); if (budget + change < 0) continue;
     used.add(card.id); budget += change;
     out.cards.push({ id: card.id, ...(c.target !== undefined && T(c.target) ? { target: c.target } : {}), ...(card.type === 'echange' ? { target2: c.target2 } : {}) });
@@ -526,9 +534,9 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
     play(p, 'eclaireur', () => { scoutNext.push(p); emit({ k: 'card', p, type: 'eclaireur' }, [], 'acteur'); });
     play(p, 'rempart', (c) => { rampart.add(c.target!); emit({ k: 'card', p, type: 'rempart', t: c.target }, [c.target!]); });
     // Chacun de ses territoires vides à cet instant : les armées servent dès ce tour, comme des renforts.
-    play(p, 'appel', () => { const list = s.owner.flatMap((o, t) => (o === p && s.armies[t] === 0 ? [t] : [])); for (const t of list) s.armies[t]++; emit({ k: 'card', p, type: 'appel' }, list.filter((t) => !ambush(t))); });
+    play(p, 'appel', () => { const list = called(map, s.owner, s.armies, p); for (const t of list) s.armies[t]++; emit({ k: 'card', p, type: 'appel' }, list.filter((t) => !ambush(t))); });
     play(p, 'embuscade', (c) => { const t = c.target!; dropLure(t); (s.lures ??= []).push({ p, t, n: 0, until: s.turn + 999, zero: true }); emit({ k: 'card', p, type: 'embuscade', t }, [], 'acteur'); });
-    play(p, 'retard', (c) => { (s.fuses ??= []).push({ t: c.target!, until: s.turn + FUSE_TURNS }); emit({ k: 'card', p, type: 'retard', t: c.target }, [], 'tous'); });
+    play(p, 'retard', (c) => { if (!s.fuses?.some((x) => x.t === c.target)) (s.fuses ??= []).push({ t: c.target!, until: s.turn + FUSE_TURNS }); emit({ k: 'card', p, type: 'retard', t: c.target }, [], 'tous'); });
     play(p, 'placement', () => { promise(p, { turn: s.turn + SAVE_TURNS, n: SAVE_BACK, from: 'placement' }); emit({ k: 'card', p, type: 'placement' }, [], 'acteur'); });
     play(p, 'assurance', () => { covers[p]++; emit({ k: 'card', p, type: 'assurance' }, [], 'acteur'); });
     play(p, 'tresor', () => { hunts.push(p); emit({ k: 'card', p, type: 'tresor' }, [], 'acteur'); });

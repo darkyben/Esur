@@ -32,17 +32,18 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     for k in &v.cards {
         let go = match k.kind {
             Kind::Renfort | Kind::Pacte | Kind::Eclaireur | Kind::Tresor => true,
-            Kind::Quitte => !v.cards.iter().any(|x| card_armies(cfg, x.kind) > 0),
-            Kind::Appel => own.iter().filter(|&&t| v.armies[t] == 0).count() >= 4,
+            Kind::Quitte => v.turn > 5 && v.income <= cfg.base_income + 2 && !v.cards.iter().any(|x| card_armies(cfg, x.kind) > 0),
+            Kind::Appel => called(map, &v.owner, &v.armies, me).len() >= 4,
             _ => false,
         };
-        if go { out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget += card_armies(cfg, k.kind) as f64; if k.kind == Kind::Appel { for &t in &own { if army[t] == 0.0 { army[t] = 1.0 } } } }
+        if go { out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget += card_armies(cfg, k.kind) as f64; if k.kind == Kind::Appel { for t in called(map, &v.owner, &v.armies, me) { army[t] = 1.0 } } }
     }
     for k in &v.cards { if k.kind == Kind::Placement && budget >= data().save_cost as f64 * 2.0 { out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget -= data().save_cost as f64 } }
-    for k in &v.cards { if k.kind == Kind::Colons && v.turn <= 6 {
-        let dark: Vec<usize> = (0..n).filter(|&t| v.owner[t] == UNKNOWN && !v.creeps.is_some_and(|x| x.has(t))).collect();
-        if !dark.is_empty() { let t = dark[rand.below(dark.len())]; out.cards.push(Played { id: k.id, target: t as i32, target2: NO }) }
-    } }
+    if let Some(k) = v.cards.iter().find(|k| v.turn <= 4 && k.kind == Kind::Colons) {
+        let (mut b, mut bs) = (None, u8::MAX as usize);
+        for t in 0..n { if v.owner[t] == UNKNOWN && !v.creeps.is_some_and(|x| x.has(t)) { for &o in &own { let d = map.d(t)[o] as usize; if d < bs { bs = d; b = Some(t) } } } }
+        if let Some(t) = b { out.cards.push(Played { id: k.id, target: t as i32, target2: NO }) }
+    }
 
     // Menace sur chaque territoire possédé
     let mut threat = vec![0.0; n];

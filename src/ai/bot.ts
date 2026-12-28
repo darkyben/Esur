@@ -1,7 +1,7 @@
 // IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
 import { pow } from './calc';
-import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, SAVE_COST, COVER_COST, POTATO_COST, UNKNOWN, attackRate, cardArmies, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
+import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, SAVE_COST, COVER_COST, POTATO_COST, UNKNOWN, attackRate, called, cardArmies, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
   territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
@@ -37,15 +37,18 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
 
   let budget = v.income;
   for (const c of v.cards) {
-    // Quitte ou double ne se joue pas avec des renforts gagnés par une autre carte.
-    const go = c.type === 'renfort' || c.type === 'pacte' || c.type === 'eclaireur' || c.type === 'tresor' || (c.type === 'quitte' && !v.cards.some((k) => cardArmies(cfg, k.type) > 0))
-      || (c.type === 'appel' && own.filter((t) => v.armies[t] === 0).length >= 4);
-    if (go) { out.cards.push({ id: c.id }); budget += cardArmies(cfg, c.type); if (c.type === 'appel') for (const t of own) army[t] ||= 1; }
+    // Quitte ou double se tente quand on est à la traîne, et jamais avec des renforts gagnés par une autre carte.
+    const go = c.type === 'renfort' || c.type === 'pacte' || c.type === 'eclaireur' || c.type === 'tresor' || (c.type === 'quitte' && v.turn > 5 && v.income <= cfg.baseIncome + 2 && !v.cards.some((k) => cardArmies(cfg, k.type) > 0))
+      || (c.type === 'appel' && called(map, v.owner, v.armies, me).length >= 4);
+    if (go) { out.cards.push({ id: c.id }); budget += cardArmies(cfg, c.type); if (c.type === 'appel') for (const t of called(map, v.owner, v.armies, me)) army[t] = 1; }
   }
   for (const c of v.cards) if (c.type === 'placement' && budget >= SAVE_COST * 2) { out.cards.push({ id: c.id }); budget -= SAVE_COST; }
-  // Colons : tant que la carte est surtout neutre, un territoire inconnu au hasard.
-  for (const c of v.cards) if (c.type === 'colons' && v.turn <= 6) {
-    const dark = v.owner.flatMap((o, t) => (o === UNKNOWN && !v.creeps?.includes(t) ? [t] : [])); if (dark.length) out.cards.push({ id: c.id, target: dark[Math.floor(rand() * dark.length)] });
+  // Colons : tant que la carte est surtout neutre, le territoire inconnu le plus proche.
+  const bet = v.turn <= 4 && v.cards.find((c) => c.type === 'colons');
+  if (bet) {
+    const dark = v.owner.flatMap((o, t) => (o === UNKNOWN && !v.creeps?.includes(t) ? [t] : [])); let b = -1, bs = 1e9;
+    for (const t of dark) for (const o of own) if (dist[t][o] < bs) { bs = dist[t][o]; b = t; }
+    if (b >= 0) out.cards.push({ id: bet.id, target: b });
   }
 
   // Menace sur chaque territoire possédé

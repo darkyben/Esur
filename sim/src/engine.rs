@@ -281,6 +281,11 @@ fn masked(s: &State, who: i8, p: usize) -> bool { who >= 0 && who != p as i8 && 
 /// Armées imaginaires que `p` croit voir en plus sur `t`.
 fn swollen(s: &State, t: usize, p: usize) -> i32 { s.lures.iter().find(|l| l.t == t).map_or(0, |l| if s.owner[t] == l.p as i8 && fooled(s, p, &[l.p as u8]) { if l.zero { -s.armies[t] } else { l.n } } else { 0 }) }
 fn drop_lure(s: &mut State, t: usize) -> i32 { s.lures.iter().position(|l| l.t == t).map_or(0, |i| s.lures.remove(i).n) }
+/// Les territoires vides de `p` qu'un Appel aux armes remplit : ceux du front d'abord.
+pub fn called(map: &Map, owner: &[i8], armies: &[i32], p: usize) -> Vec<usize> {
+    let list = |edge: bool| (0..map.n).filter(move |&t| owner[t] == p as i8 && armies[t] == 0 && map.t[t].adj.iter().any(|&a| owner[a] != p as i8) == edge);
+    list(true).chain(list(false)).take(data().call_max).collect()
+}
 /// L'Embuscade de `t` se découvre.
 fn spring(s: &mut State, t: usize) { s.lures.retain(|l| l.t != t || !l.zero) }
 /// Un butin de coffre : une carte en main, sauf la Patate chaude.
@@ -377,6 +382,7 @@ pub fn sanitize(c: &Ctx, s: &State, p: usize, o: &Orders) -> Orders {
             Kind::Colons if !ok(a) || c.cfg.fog != Fog::Normal || (c.cfg.mode == Mode::Collines && map.t[a as usize].hill) || sees(c, s, p, a as usize) || known_chests(c, s, p).has(a as usize) => continue,
             _ => {}
         }
+        if matches!(card.kind, Kind::Retard | Kind::Colons) && out.cards.iter().any(|k| k.target == a && me.cards.iter().any(|x| x.id == k.id && x.kind == card.kind)) { continue }
         let change = card_armies(&c.cfg, card.kind); if budget + change < 0 { continue }
         budget += change;
         out.cards.push(Played { id: card.id, target: if ok(a) { a } else { NO }, target2: if card.kind == Kind::Echange { b } else { NO } });
@@ -446,9 +452,9 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
         play(&mut s, orders[p], p, Kind::Renfort, |_, _| {});
         play(&mut s, orders[p], p, Kind::Eclaireur, |_, _| scout_next.push(p as u8));
         play(&mut s, orders[p], p, Kind::Rempart, |_, x| rampart.add(x.target as usize));
-        play(&mut s, orders[p], p, Kind::Appel, |s, _| for t in 0..map.n { if s.owner[t] == p as i8 && s.armies[t] == 0 { s.armies[t] = 1 } });
+        play(&mut s, orders[p], p, Kind::Appel, |s, _| for t in called(map, &s.owner, &s.armies, p) { s.armies[t] = 1 });
         play(&mut s, orders[p], p, Kind::Embuscade, |s, x| { let t = x.target as usize; drop_lure(s, t); s.lures.push(Lure { p, t, n: 0, until: s.turn + 999, zero: true }) });
-        play(&mut s, orders[p], p, Kind::Retard, |s, x| s.fuses.push(Fuse { t: x.target as usize, until: s.turn + d.fuse_turns }));
+        play(&mut s, orders[p], p, Kind::Retard, |s, x| { let t = x.target as usize; if !s.fuses.iter().any(|f| f.t == t) { s.fuses.push(Fuse { t, until: s.turn + d.fuse_turns }) } });
         play(&mut s, orders[p], p, Kind::Placement, |s, _| { let turn = s.turn + d.save_turns; s.players[p].credit.push(Credit { turn, n: d.save_back, from: Kind::Placement }) });
         play(&mut s, orders[p], p, Kind::Assurance, |_, _| covers[p] += 1);
         play(&mut s, orders[p], p, Kind::Tresor, |_, _| hunts += 1);
