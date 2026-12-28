@@ -63,6 +63,8 @@ function shake(s: GameState) {
     let last = -1; s.owner.forEach((o, t) => { if (o === p) { if (last < 0) { last = t; s.armies[t] = int(2); } else s.owner[t] = -1; } });
     if (last >= 0 && maybe(0.6)) { const foe = (p + 1) % P; if (s.players[foe].alive) for (const a of T[last].adj) { s.owner[a] = foe; s.armies[a] = 5 + int(9); } }
   });
+  if (maybe(0.3)) { const old = new Set(s.lures?.map((l) => l.t)), more = s.owner.flatMap((o, t) => (o >= 0 && s.players[o].alive && !old.has(t) && maybe(0.15) ? [{ p: o, t, n: 1 + int(12), until: s.turn + int(4) }] : [])); if (more.length) s.lures = [...(s.lures ?? []), ...more]; }
+  if (maybe(0.2)) for (const p of s.players) if (p.alive && maybe(0.5)) p.debt = 1 + int(15);
   if (maybe(0.03)) { const p = int(P); s.owner.forEach((o, t) => { if (o < 0) s.owner[t] = p; }); }
   s.players.forEach((p, i) => { if (!p.alive) return; if (!s.owner.includes(i)) s.owner[int(n)] = i; while (maybe(0.55) && p.cards.length < 6) p.cards.push({ id: p.cards.reduce((a, c) => Math.max(a, c.id), 0) + 1, type: pick(CARD_TYPES), from: 'coffre', turn: s.turn }); });
 }
@@ -146,7 +148,7 @@ function games(N: number, brain: () => Budget | null, cap: number, kind: string,
 const FREE_FUNCTIONS = ['emit' /* journal montré aux joueurs */, 'isMap', 'isMode'];
 const FREE: [extrait: string, raison: string][] = [
   ['throw new Error', 'erreur de programmation'],
-  ['hillIncome ?? DEFAULTS', 'parties enregistrées avant ce réglage'], ['?.cards ?? []', 'spectateur'], ['x.mission ?? []', 'tous les joueurs ont une mission, ou aucun'],
+  ['hillIncome ?? DEFAULTS', 'parties enregistrées avant ce réglage'], ['chest[c] ?? DEFAULTS', 'parties enregistrées avant ces cartes'], ['?.cards ?? []', 'spectateur'], ['x.mission ?? []', 'tous les joueurs ont une mission, ou aucun'],
   ['return "renfort";', 'seulement si un arrondi épuise le tirage du coffre'],
   ['Date.now() - start > b.limit', 'limite de durée, absente des simulations'],
   ['if (b < 0) continue;', 'aucun front : le joueur possède toute la carte, la partie est finie'],

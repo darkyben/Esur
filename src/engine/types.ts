@@ -1,5 +1,5 @@
 /** `eclaireur` est la Longue-vue : l'ancien nom reste pour les parties déjà commencées. */
-export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart';
+export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart' | 'leurre' | 'pacte';
 export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete' | 'mission';
 export type WinBy = 'collines' | 'elimination' | 'mission';
@@ -83,6 +83,7 @@ export interface PlayerState { alive: boolean; /** Mode Mission : ses territoire
   /** Zones déjà complétées au moins une fois, pour les peuples qui en vivent. */ zones?: number[];
   /** Régions possédées au moins une fois, pour les peuples qui les voient toujours. */ been?: number[];
   /** Renforts à perdre ce tour-ci à cause du pouvoir d'un autre. */ owed?: number;
+  /** Armées encore dues pour un Pacte du diable. Secret, comme tout ce qui touche au pacte. */ debt?: number;
   /** A déjà utilisé sa renaissance. */ reborn?: boolean; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number;
@@ -96,12 +97,15 @@ export interface GameState {
   creeps?: number[];
   /** Ce que les autres croient voir là où un joueur déguisé est passé : effectif apparent, et ceux qui connaissent le vrai. */
   decoy?: Record<number, Decoy>;
+  /** Leurres en place, un par territoire au plus. Secret : les autres joueurs n'en voient que l'effet. */ lures?: Lure[];
   /** Armées bloquées ce tour-ci là où elles ont pris une région engluée. */ stuck?: Stuck[];
   /** Mondes imaginés par l'IA seulement : le ou les joueurs en tête, quand on le sait. */
   crown?: number[];
   winner: number | null; winBy?: WinBy;
 }
 export interface Stuck { t: number; n: number }
+/** `n` armées imaginaires sur `t`, tant que `p` le tient, jusqu'à la fin du tour `until`. */
+export interface Lure { p: number; t: number; n: number; until: number }
 export interface Decoy { n: number; who: number[] }
 
 export interface Move { from: number; to: number; n: number }
@@ -122,6 +126,8 @@ export type GameEvent =
   | { k: 'maudit'; p: number; n: number }
   /** Un joueur déguisé se révèle à tous. */
   | { k: 'demasque'; p: number }
+  /** Le leurre de `p` sur `t` disparaît : territoire pris, ou durée écoulée. */
+  | { k: 'leurre'; p: number; t: number; why: 'pris' | 'fini' }
   /** Renaissance. `t` : absent pour ceux qui ne voient pas la région. */
   | { k: 'renait'; p: number; t?: number; n: number }
   /** Un changement aperçu sans en connaître la cause (colline, brouillard léger). */
@@ -151,6 +157,8 @@ export interface View {
   /** Mes armées bloquées ce tour-ci. */ stuck?: Stuck[];
   /** Régions que j'ai possédées, si mon peuple les voit toujours. */ been?: number[];
   /** Renforts perdus ce tour-ci à cause du pouvoir d'un autre, déjà retirés de `income`. */ owed?: number;
+  /** Armées que je dois encore au diable, et celles qu'il prend ce tour-ci, déjà retirées de `income`. */ debt?: number; due?: number;
+  /** Mes leurres en place. */ lures?: Lure[];
   /** Je passe encore pour un neutre. */ disguised?: true;
   /** Régicides : les joueurs en tête, contre qui mon bonus compte. Vide si c'est moi. */ crown?: number[];
   /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */

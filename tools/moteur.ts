@@ -15,7 +15,7 @@ const without = (o: object, keys: string) => Object.fromEntries(Object.entries(o
 /** Ce qui ne sert qu'à l'affichage. */
 const LOOKS = { faction: 'name desc lore', map: 'name bbox seaLinks', territory: 'id name sci x y r d', region: 'id name sci x y d color' };
 /** Constantes exportées par le moteur. Une constante ajoutée doit être rangée ici, et envoyée à Rust si elle compte dans une règle. */
-const SENT = ['MAPS', 'FACTIONS', 'PLAYABLE', 'CARD_TYPES', 'GAME_MODES', 'CREEP_ARMIES', 'CREEP_SHARE', 'DEALT', 'MISSION_SIZE', 'OFFER_SIZE', 'RAMPART_DEFENSE'];
+const SENT = ['MAPS', 'FACTIONS', 'PLAYABLE', 'CARD_TYPES', 'GAME_MODES', 'CREEP_ARMIES', 'CREEP_SHARE', 'DEALT', 'MISSION_SIZE', 'OFFER_SIZE', 'RAMPART_DEFENSE', 'LURE_ARMIES', 'LURE_TURNS', 'PACT_ARMIES', 'PACT_DEBT', 'PACT_DUE'];
 const NOT_SENT = ['DEFAULTS' /* chaque partie envoie ses réglages complets */, 'OFFERED', 'NEUTRAL', 'UNKNOWN', 'chestOverride'];
 
 const vector = (g: Genome) => GENE_KEYS.map((k) => { if (typeof g[k] !== 'number') throw new Error(`Poids « ${k} » absent d'une IA : la compléter avec GENES.`); return g[k]; });
@@ -26,7 +26,7 @@ export function rulesData(): string {
     maps: Object.values(MAPS).map((m) => ({ ...without(m, LOOKS.map), territories: m.territories.map((t) => without(t, LOOKS.territory)), regions: m.regions.map((r) => without(r, LOOKS.region)) })),
     factions: Object.entries(FACTIONS).map(([id, f]) => ({ ...without(f, LOOKS.faction), id })),
     playable: engine.PLAYABLE, cardTypes: engine.CARD_TYPES, modes: engine.GAME_MODES,
-    creepArmies: engine.CREEP_ARMIES, creepShare: engine.CREEP_SHARE, dealt: engine.DEALT, missionSize: engine.MISSION_SIZE, offerSize: engine.OFFER_SIZE, rampartDefense: engine.RAMPART_DEFENSE,
+    creepArmies: engine.CREEP_ARMIES, creepShare: engine.CREEP_SHARE, dealt: engine.DEALT, missionSize: engine.MISSION_SIZE, offerSize: engine.OFFER_SIZE, rampartDefense: engine.RAMPART_DEFENSE, lureArmies: engine.LURE_ARMIES, lureTurns: engine.LURE_TURNS, pactArmies: engine.PACT_ARMIES, pactDebt: engine.PACT_DEBT, pactDue: engine.PACT_DUE,
     geneKeys: GENE_KEYS, genomes: byMode((m) => vector(genomeFor(m))), gainWorth: GAIN_WORTH, outlook: W, progress: PROGRESS, worlds: WORLDS, share: SHARE, armies: ARMIES,
   });
 }
