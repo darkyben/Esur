@@ -75,6 +75,7 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
     for (const code of await hub.unrecorded(user.id)) await env.GAME.getByName(code).record();
     return json(await hub.profile(user.id));
   }
+  if (path === '/ranking' && M === 'GET') return json({ players: await hub.ranking(user.id) });
   if (path === '/history' && M === 'GET') return json(await hub.history(user.id, url.searchParams.get('scope') ?? 'tous', url.searchParams.get('before') ?? ''));
   if (path === '/history' && M === 'POST') return reply(await hub.recordSolo(user.id, body as SoloReport));
   const past = path.match(/^\/history\/(\d{1,12})$/);

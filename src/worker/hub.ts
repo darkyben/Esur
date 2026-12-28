@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { isMode } from '../engine/engine';
 import { cleanName, type Archive, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
-import { statsOf, type ResultRow, type Tally } from '../engine/results';
+import { isTestName, rankPlayers, statsOf, type Ranked, type ResultRow, type Tally } from '../engine/results';
 import { hex, sha, type Env, type Res } from './index';
 
 export interface User { id: string; name: string; account: boolean }
@@ -251,6 +251,12 @@ export class Hub extends DurableObject<Env> {
       FROM results a JOIN results b ON b.code = a.code AND b.uid <> a.uid JOIN users u ON u.id = b.uid WHERE a.uid = ? GROUP BY b.uid ORDER BY games DESC, wins DESC LIMIT 30`, uid).toArray();
     return { me: { name: u.name, account: !!u.login }, since: u.created, recovery: !!u.recovery, rivals,
       stats: { tous: statsOf(rows), amis: statsOf(rows.filter((r) => r.humans > 1)), ia: statsOf(rows.filter((r) => r.humans === 1)) } };
+  }
+  /** Tous les comptes. Seules comptent les parties en ligne à plusieurs humains : le solo est déclaré par l'appareil, donc falsifiable. */
+  ranking(uid: string): Ranked[] {
+    const rows = this.sql.exec<{ id: string; name: string; games: number; wins: number }>(`SELECT u.id, u.name, COUNT(r.id) AS games, COALESCE(SUM(r.won), 0) AS wins
+      FROM users u LEFT JOIN results r ON r.uid = u.id AND r.solo = 0 AND r.humans > 1 WHERE u.login IS NOT NULL GROUP BY u.id`).toArray();
+    return rankPlayers(rows.filter((r) => !isTestName(r.name)).map((r) => ({ name: r.name, games: r.games, wins: r.wins, me: r.id === uid })));
   }
   private past(r: PastRow): PastGame {
     const seats: SeatResult[] = JSON.parse(r.seats); seats[r.seat].me = true;

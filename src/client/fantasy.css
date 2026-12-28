@@ -52,6 +52,7 @@
   .gl { width: 26px; height: 26px; background: center / contain no-repeat; } .gl .ic { display: none; }
   .gl-oeil { background-image: url(./fantasy/glyphe-oeil.webp); } .gl-tour { background-image: url(./fantasy/glyphe-tour.webp); } .gl-fleche { background-image: url(./fantasy/glyphe-fleche.webp); }
   .gl-drapeau { background-image: url(./fantasy/glyphe-drapeau.webp); } .gl-cartes { background-image: url(./fantasy/glyphe-cartes.webp); } .gl-epees { background-image: url(./fantasy/glyphe-epees.webp); }
+  .gl-couronne { background-image: url(./fantasy/glyphe-couronne.webp); }
   .gl-rouleau { background-image: url(./fantasy/glyphe-rouleau.webp); } .gl-cloche { background-image: url(./fantasy/glyphe-cloche.webp); } .gl-ecu { background-image: url(./fantasy/glyphe-ecu.webp); }
 
   /* Barre de menu et accueil */

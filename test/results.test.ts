@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, resolveTurn } from '../src/engine/engine';
 import { cleanName } from '../src/engine/protocol';
-import { addTally, countIn, frameOf, newTally, losersFirst, ranks, statsOf, type ResultRow } from '../src/engine/results';
+import { addTally, countIn, frameOf, newTally, losersFirst, isTestName, rankPlayers, ranks, statsOf, type ResultRow } from '../src/engine/results';
 
 const row = (r: Partial<ResultRow>): ResultRow => ({ ended: 0, humans: 2, players: 4, mode: 'collines', turns: 10, rank: 2, won: false, quit: false, conquests: 0, destroyed: 0, lost: 0, chests: 0, ...r });
 
@@ -39,4 +39,13 @@ describe('résultats', () => {
     expect(s.sizes).toEqual({ 4: { games: 4, wins: 2 }, 2: { games: 1, wins: 1 } });
   });
   it('nettoie un pseudo de façon stable', () => { for (const n of ['  Jean   Luc ', 'a'.repeat(19) + ' b', '<b>É</b>']) expect(cleanName(cleanName(n))).toBe(cleanName(n)); });
+});
+
+describe('classement', () => {
+  it('victoires, puis défaites, puis ceux qui n’ont pas joué ; même rang à égalité', () => {
+    const r = rankPlayers([{ name: 'Zoé', games: 0, wins: 0 }, { name: 'Bob', games: 5, wins: 2 }, { name: 'Ana', games: 9, wins: 4, me: true }, { name: 'Cy', games: 3, wins: 2 }, { name: 'Al', games: 5, wins: 2 }, { name: 'Eve', games: 1, wins: 0 }]);
+    expect(r.map((x) => [x.rank, x.name, x.wins, x.losses])).toEqual([[1, 'Ana', 4, 5], [2, 'Cy', 2, 1], [3, 'Al', 2, 3], [3, 'Bob', 2, 3], [5, 'Eve', 0, 1], [null, 'Zoé', 0, 0]]);
+    expect(r[0].me).toBe(true);
+  });
+  it('écarte les comptes d’essai sans toucher aux vrais noms', () => { expect(['Test auto', 'test', 'TEST2', 'Essai 1'].every(isTestName)).toBe(true); expect(['Testard', 'Tess', 'Contest', 'ben'].some(isTestName)).toBe(false); });
 });

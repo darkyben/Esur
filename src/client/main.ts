@@ -16,6 +16,7 @@ import { acceptLink, friendsPage, picker } from './friends';
 import { GameScreen, rules, shareGame } from './game';
 import { auth, past, profile, type Host } from './profile';
 import { mapPicker } from './rematch';
+import { rankingPage } from './ranking';
 import { LocalSession, OnlineSession, api, flushSolo, localGames, myGames, serverUp, type Session } from './session';
 import { glyph, h, icon, modal, plural, s, store, toast } from './ui';
 import { disablePush, enablePush, pushState } from './push';
@@ -28,9 +29,9 @@ const go = (path: string) => { if (up) history.pushState(null, '', path); };
 
 /** Barre de menu, en haut de toutes les pages hors partie. */
 function topbar() {
-  const item = (label: string, ic: string, gl: string, run: () => void, full = label, on = false) => h('button', { class: 'nav', 'aria-label': full, title: full, 'aria-current': on && 'page', onclick: run }, glyph(gl, ic, 22), h('span', {}, label));
+  const item = (label: string, ic: string, gl: string, run: () => void, full = label, on = false, short = label) => h('button', { class: 'nav', 'aria-label': full, title: full, 'aria-current': on && 'page', onclick: run }, glyph(gl, ic, 22), h('span', { class: 'long' }, label), h('span', { class: 'court' }, short));
   return h('header', { class: 'topbar' }, h('button', { class: 'brand', 'aria-label': 'ESUR, accueil', onclick: () => { go('/'); home(); } }, 'ESUR'),
-    h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), item('Statistiques', 'list', 'epees', () => openProfile(), 'Statistiques et historique', location.pathname.startsWith('/profil')), item('Notifications', 'bell', 'cloche', notif)]),
+    h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), item('Classement', 'couronne', 'couronne', openRanking, 'Classement', location.pathname === '/classement'), item('Statistiques', 'list', 'epees', () => openProfile(), 'Statistiques et historique', location.pathname.startsWith('/profil'), 'Stats'), item('Notifications', 'bell', 'cloche', notif, 'Notifications', false, 'Notifs')]),
     up && (me ? h('button', { class: 'btn small player', title: 'Mon compte', onclick: () => openProfile('compte') }, glyph('ecu', 'user', 18), h('span', {}, me.name))
       : h('div', { class: 'enter' }, h('button', { class: 'btn small', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn small primary', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))));
 }
@@ -49,6 +50,7 @@ const seg = <T extends string | number>(label: string, opts: [T, string][], val:
 };
 
 const host: Host = { shell, page, go, home: () => void home(), me: () => me, setMe: (m) => { me = m; if (!m) requests = 0; }, setRequests: (n) => { if (n === requests) return; requests = n; document.querySelector('.topbar')?.replaceWith(topbar()); } };
+const openRanking = () => { go('/classement'); rankingPage(host); };
 const openFriends = () => { go('/amis'); friendsPage(host); };
 /** Ces pages se lisent sans compte et sans serveur. */
 const showMaps = (id?: string) => { lobby?.close(); lobby = null; mapsPage(host, id, (m) => { store.set('map', m); go('/'); create(!up); }); };
@@ -190,6 +192,7 @@ function route() {
   if (location.pathname === '/coffres') return showChests();
   if (up && f) { home(); return identify(() => void acceptLink(host, f[1])); }
   if (up && me && location.pathname === '/amis') return void friendsPage(host);
+  if (up && me && location.pathname === '/classement') return void rankingPage(host);
   if (up && me && g) return void (g[1] ? past(host, Number(g[1])) : profile(host));
   if (up && m) openGame(m[1].toUpperCase()); else home();
 }

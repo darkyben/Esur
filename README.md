@@ -15,6 +15,7 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 ## Comptes et historique
 
 - L'accueil propose « Se connecter » et « Créer un compte » (identifiant et mot de passe). On peut aussi jouer avec un simple pseudo. Le compte (pseudo et mot de passe) est facultatif et garde tout ce qui a été joué en invité. Pas d'e-mail : un code de secours, montré une fois, permet de changer un mot de passe oublié.
+- `/classement` : tous les comptes, par victoires puis défaites. Seules comptent les parties en ligne terminées à plusieurs humains ; les comptes nommés « test… » ou « essai… » sont masqués (`isTestName`).
 - `/amis` : demandes par identifiant ou par lien d'ami, joueurs déjà croisés. À la création, on coche les amis à inviter ; ils reçoivent une notification et une invitation sur leur accueil.
 - Une partie en ligne n'a pas de nombre de joueurs à choisir : elle commence avec les présents et les IA ajoutées dans le salon, 5 au maximum.
 - `/profil` : statistiques (toutes, entre amis, contre l'IA), bilan face à chaque ami, historique, réglages du compte. `/profil/partie/N` : classement, courbe et carte rejouée tour par tour.
