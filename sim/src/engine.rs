@@ -257,7 +257,7 @@ pub fn fight(n: f64, d: f64, attack: f64, defense: f64, guard: bool) -> Fight {
 #[inline]
 pub fn clash(n: f64, d: f64, attack: f64, defense: f64, guard: bool, foe: Option<&Faction>) -> Fight {
     let Some(f) = foe else { return fight(n, d, attack, defense, guard) };
-    let pricked = n.min(f.thorn as f64); let mut r = fight(n - pricked, d, attack, defense, guard); r.lost_a += pricked;
+    let pricked = if n >= f.thicket as f64 { n.min(f.thorn as f64) } else { 0.0 }; let mut r = fight(n - pricked, d, attack, defense, guard); r.lost_a += pricked;
     if f.wall != 0 && n < f.wall as f64 { r.lost_d = 0.0; r.captured = false }
     if f.mend != 0.0 && !r.captured { r.lost_d -= (r.lost_d * f.mend + 1e-9).floor() }
     r
@@ -543,11 +543,13 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
         if f.plague != 0 { for &t in &prey { if s.armies[t] >= f.plague { s.armies[t] -= 1 } } }
     }
     for &p in &order {
-        let f = faction(s.players[p].faction); if !f.scavenge && f.convert == 0 { continue }
+        let f = faction(s.players[p].faction); if f.scavenge == 0 && f.convert == 0 { continue }
         let me = p as i8;
         let mine = |s: &State, t: usize| map.t[t].adj.iter().filter(|&&a| s.owner[a] == me).count() as i32; let wild = |s: &State, t: usize| s.owner[t] == NEUTRAL || disguised(s, s.owner[t]);
-        let empty: Vec<usize> = if f.scavenge { (0..map.n).filter(|&t| s.owner[t] != me && !wild(&s, t) && s.armies[t] == 0 && mine(&s, t) > 0).collect() } else { vec![] };
+        let some = |rng: &mut Rng, mut l: Vec<usize>, max: usize| { if l.len() > max { rng.shuffle(&mut l); l.truncate(max); l.sort() } l };
+        let empty: Vec<usize> = if f.scavenge != 0 { (0..map.n).filter(|&t| s.owner[t] != me && !wild(&s, t) && s.armies[t] == 0 && mine(&s, t) > 0).collect() } else { vec![] };
         let won: Vec<usize> = if f.convert != 0 { (0..map.n).filter(|&t| s.owner[t] != me && wild(&s, t) && !s.creeps.is_some_and(|k| k.has(t)) && mine(&s, t) >= f.convert).collect() } else { vec![] };
+        let empty = some(&mut s.rng, empty, f.scavenge); let won = some(&mut s.rng, won, f.flock.unwrap_or(99));
         for list in [empty, won] { if !list.is_empty() {
             for t in list { s.owner[t] = me; if let Some(d) = &mut s.decoy { d.remove(&(t as u16)); } caught.retain(|x| x.t != t) }
             note_chests(c, &mut s);

@@ -16,7 +16,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     let goals: &[usize] = v.mission.as_ref().map_or(hills, |m| &m[..]);
     let goal: Set = goals.iter().copied().collect(); let held = goals.iter().filter(|&&t| v.owner[t] == mei).count();
     let power = faction(mine); let (twice, flying, no_zones, per_gain) = (power.twice, power.flying, power.no_zones, power.per_gain);
-    let attack_on = |t: usize, strong: bool| attack_rate(cfg, mine, v.owner[t], v.crown.as_deref(), strong);
+    let attack_on = |t: usize| attack_rate(cfg, mine, v.owner[t], v.crown.as_deref(), false);
     let wild_defense = wild_defense_rate(cfg, mine);
     let enemy_at = |t: usize| v.owner[t] >= 0 && v.owner[t] != mei;
     let guess = g.guess + v.turn as f64 * g.guess_grow;
@@ -28,8 +28,6 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     let own_set: Set = own.iter().copied().collect();
     let def_rate = |t: usize| if enemy_at(t) { let f = faction(v.players[v.owner[t] as usize].faction); f.steady.or_else(|| f.oath.filter(|&x| x != 0.0 && map.regions[terr[t].region].members.iter().all(|&x| v.owner[x] == v.owner[t]))).or(f.defense).unwrap_or(cfg.defense) } else { wild_defense };
 
-    let top = if power.champion.is_some_and(|x| x != 0.0) { own.iter().fold(0.0f64, |a, &t| a.max(army[t])) } else { -1.0 };
-    let heroes: Set = own.iter().copied().filter(|&t| army[t] == top).collect();
     let queen = v.players[me].queen; let foe_of = |t: usize| if enemy_at(t) { Some(faction(v.players[v.owner[t] as usize].faction)) } else { None };
 
     let mut budget = v.income as f64;
@@ -100,8 +98,8 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     for x in v.stuck.iter().flatten() { free[x.t] -= x.n as f64 }
     let mut deployed = vec![0.0; n];
     let mut targets: Vec<Target> = vec![]; let mut aimed = Set::default();
-    let need = |t: usize, extra: f64, hero: bool| {
-        let d = jround(army[t] + extra).max(0.0); let (attack, def) = (attack_on(t, hero), def_rate(t)); let foe = foe_of(t);
+    let need = |t: usize, extra: f64| {
+        let d = jround(army[t] + extra).max(0.0); let (attack, def) = (attack_on(t), def_rate(t)); let foe = foe_of(t);
         let mut k = ((d / attack).floor() - 1.0).max(1.0);
         loop { let f = clash(k, d, attack, def, cfg.guard, foe); if f.captured { return (k, f.lost_a) } k += 1.0 }
     };
@@ -109,14 +107,13 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
 
     let idle = own.iter().fold(0.0, |a, &t| a + free[t]);
     let patience = jmax(0.0, 1.0 - idle / (v.income as f64 * 5.0));
-    let mut costs: Vec<(f64, f64)> = vec![(-1.0, 0.0); 2 * n];
+    let mut costs: Vec<(f64, f64)> = vec![(-1.0, 0.0); n];
     let mut best_from = |i: usize, aimed: &Set, stock: &[f64], free: &[f64], budget: f64| -> Option<Pick> {
-        let from = own[i]; let mut best: Option<Pick> = None; let w = wants(from); let hero = heroes.has(from);
+        let from = own[i]; let mut best: Option<Pick> = None; let w = wants(from);
         for &t in &terr[from].adj {
             if v.owner[t] == mei || aimed.has(t) { continue }
-            let at = if hero { t + n } else { t };
-            if costs[at].0 < 0.0 { let e = enemy_at(t); let nd = need(t, if e { g.expect * 5.0 } else { 0.0 }, hero); costs[at] = (nd.0 + if e { jround(g.margin * 2.0) } else { 0.0 }, nd.1) }
-            let (k, loss) = costs[at]; let add = (k - free[from]).max(0.0);
+            if costs[t].0 < 0.0 { let e = enemy_at(t); let nd = need(t, if e { g.expect * 5.0 } else { 0.0 }); costs[t] = (nd.0 + if e { jround(g.margin * 2.0) } else { 0.0 }, nd.1) }
+            let (k, loss) = costs[t]; let add = (k - free[from]).max(0.0);
             if add > budget { continue }
             let after = stock[from] + add - k;
             let risk = (w - after).max(0.0);
@@ -170,7 +167,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     if twice { for a in &attacks {
         let (mut b, mut bs) = (None, g.threshold + g.chain);
         for &t in &terr[a.to].adj { if v.owner[t] != mei && v.owner[t] != UNKNOWN && !aimed.has(t) {
-            let nd = need(t, if enemy_at(t) { g.expect * 5.0 } else { 0.0 }, false);
+            let nd = need(t, if enemy_at(t) { g.expect * 5.0 } else { 0.0 });
             let s = value[t] - g.cost * nd.1;
             if nd.0 <= a.left - stay && s > bs { bs = s; b = Some(t) }
         } }

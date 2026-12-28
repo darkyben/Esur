@@ -1,4 +1,4 @@
-import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, MISSION_SIZE, NEUTRAL, PLAYABLE, UNKNOWN, attackRate, fight, guardOf, mended, shardsOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, MISSION_SIZE, NEUTRAL, PLAYABLE, UNKNOWN, attackRate, clash, guardOf, shardsOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Film } from '../engine/film';
 import type { Packet } from '../engine/protocol';
 import { art, cardArt, modeArt, folkArt, powerArt } from './art';
@@ -117,8 +117,10 @@ export class GameScreen {
   private typeOf(id: number) { return this.v.cards.find((k) => k.id === id)?.type; }
   private defRate(t: number) { const o = this.v.owner[t]; const f = o >= 0 ? FACTIONS[this.v.players[o].faction] : null; return f ? (f.oath && this.map.regions[this.map.territories[t].region].members.every((x) => this.v.owner[x] === o) ? f.oath : f.defense) ?? this.p.settings.defense : wildDefenseRate(this.p.settings, this.v.players[this.p.me].faction); }
   /** Mon attaque contre `t` : elle dépend de mon peuple et de qui tient la région. */
-  private attRate(t: number) { return attackRate(this.p.settings, this.v.players[this.p.me].faction, this.v.owner[t], this.v.crown); }
-  private forecast(m: Move, att = this.attRate(m.to)) { const d = this.enemy(m.to), o = this.v.owner[m.to]; return d === null ? null : { d, ...mended(fight(m.n, d, att, this.defRate(m.to), this.p.settings.guard), o >= 0 ? FACTIONS[this.v.players[o].faction] : null) }; }
+  private attRate(t: number, from: number) { return attackRate(this.p.settings, this.v.players[this.p.me].faction, this.v.owner[t], this.v.crown, this.champion(from)); }
+  /** Ce territoire est-il mon mieux garni, une fois les renforts posés ? */
+  private champion(t: number) { return !!FACTIONS[this.v.players[this.p.me].faction].champion && this.mine().every((x) => this.strength(x) <= this.strength(t)); }
+  private forecast(m: Move, att = this.attRate(m.to, m.from)) { const d = this.enemy(m.to), o = this.v.owner[m.to]; return d === null ? null : { d, ...clash(m.n, d, att, this.defRate(m.to), this.p.settings.guard, o >= 0 ? FACTIONS[this.v.players[o].faction] : null) }; }
   /** Armées pouvant recevoir un ordre depuis t (conquête prévue comprise pour la Horde). */
   private movable(t: number): number {
     if (this.v.owner[t] === this.p.me) return this.strength(t) - this.guard - this.glued(t);
@@ -279,7 +281,7 @@ export class GameScreen {
     this.hud.replaceChildren(...[
       h('div', { class: 'hud-top' }, hills, mission, this.ib('menu', 'Menu de la partie', this.menu)),
       this.wide && h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
-        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'en tête', title: 'En tête : ton attaque est à 0,7 contre lui' }, icon('hill', 14)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13))))].filter((x) => !!x));
+        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui', title: 'Ton attaque est plus forte contre lui' }, icon('hill', 14)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13))))].filter((x) => !!x));
   }
   /** L'îlot : toujours en haut à gauche, il dit où on en est et porte les commandes du moment. */
   private drawIlot() {
@@ -375,7 +377,7 @@ export class GameScreen {
     const side = (t: number, n: string) => h('div', { class: 'end-pt' }, this.view.thumb(t), h('strong', {}, this.tn(t)), h('span', {}, n));
     if (m) {
       const max = m.n + this.avail(m.from), e = this.enemy(m.to), own = this.v.owner[m.to] === this.p.me, has = (n: number | null) => (n === null ? 'effectif inconnu' : plural(n, 'armée'));
-      let min = 0; if (e !== null && !own) { min = 1; while (min <= max && !fight(min, e, this.attRate(m.to), this.defRate(m.to), this.p.settings.guard).captured) min++; }
+      let min = 0; if (e !== null && !own) { min = 1; while (min <= max && !this.forecast({ ...m, n: min })?.captured) min++; }
       const fore = h('p', {}), tell = (n: number) => { const f = this.foreText({ ...m, n }); fore.className = 'fore ' + f[0]; fore.textContent = f[1]; }; tell(m.n);
       kids.push(h('div', { class: 'duel ' + (own ? 'blue' : 'red') }, side(m.from, has(this.v.owner[m.from] === this.p.me ? this.strength(m.from) : null)), icon('arrow', 44), side(m.to, has(own ? this.strength(m.to) : e))),
         this.slider(m.n, max, (n) => { m.n = n; this.trimChains(); this.changed(); }, (n) => { tell(n); m.n = n; this.drawMap(); }, min > 1 || e === 0 ? min : 0), fore, ...(this.reveals(m.to) ? [h('p', { class: 'fore mid' }, 'Cette attaque fera tomber ton déguisement.')] : []), buttons('OK'));
@@ -404,12 +406,18 @@ export class GameScreen {
   }
   /** Attaquer `t` révélerait-il mes territoires déguisés ? */
   private reveals(t: number) { return !!this.v.disguised && this.v.owner[t] !== this.p.me && (this.v.owner[t] >= 0 || (this.p.settings.mode === 'collines' && this.map.territories[t].hill)); }
+  /** Où se trouve la Reine d'un joueur : tout le monde le sait. */
+  private queenAt(p: number) { const t = this.v.players[p].queen; return t === undefined ? null : t < 0 ? 'Reine tombée' : `Reine à ${this.tn(t)}`; }
   /** Ce que mon peuple sait ou subit en ce moment, en une ligne. */
   private folkNow(): string | null {
     const v = this.v, f = FACTIONS[v.players[this.p.me].faction];
     if (v.disguised) return 'Déguisé : les autres te prennent pour des neutres.';
     if (f.disguise) return 'Démasqué : tout le monde te reconnaît.';
     if (f.regicide) return v.crown?.length ? `En tête, à abattre : ${v.crown.map((p) => this.who(p)).join(', ')}.` : 'Tu es en tête : pas de bonus d’attaque.';
+    if (f.duel) return v.crown?.length ? `Plus nombreux que toi, à défier : ${v.crown.map((p) => this.who(p)).join(', ')}.` : 'Personne n’a plus d’armées que toi : pas de bonus d’attaque.';
+    if (f.champion) return `Ton champion : ${this.mine().filter((t) => this.champion(t)).map((t) => this.tn(t)).join(', ')}.`;
+    if (f.queen) return this.queenAt(this.p.me) ?? 'Ta Reine choisira ton territoire le mieux gardé à la fin de ce tour.';
+    if (f.pilgrim) { const n = this.map.regions.filter((R) => R.members.some((t) => v.owner[t] === this.p.me)).length; return `Un pied dans ${plural(n, 'zone')} : +${Math.floor(n * f.pilgrim + 1e-9)}.`; }
     if (f.feast) return `${plural(v.gains ?? 0, 'combat')} entre les autres au dernier tour : +${v.gains ?? 0}.`;
     if (f.small) { const n = this.mine().length; return n < f.small.under ? `${plural(n, 'territoire')} : tu gardes tes +${f.small.income}.` : `${plural(n, 'territoire')} : plus de bonus à partir de ${f.small.under}.`; }
     if (f.guild) { const left = f.guild - ((v.zones ?? 0) % f.guild); return `${plural(v.zones ?? 0, 'zone complétée', 'zones complétées')} : encore ${left} avant le prochain coffre.`; }
@@ -445,7 +453,7 @@ export class GameScreen {
     const wait = this.ses.local || over ? 0 : this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).length;
     fill(this.flapJ, 'joueurs', small, wait ? 'Joueurs, en attente de' : 'Joueurs', glyph('ecu', 'user', 21), wait, () => [h('ul', { class: 'jl' }, this.p.seats.map((s, i) => {
       const f = v.players[i].faction, st = !v.players[i].alive ? ['close', 'Éliminé'] : over ? (v.winner === i ? ['hill', 'Gagnant'] : ['', '']) : this.ses.local ? ['', s.bot ? 'IA' : ''] : s.committed ? ['check', 'Validé'] : ['hourglass', 'Réfléchit'];
-      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, h('i', { class: 'dot' }), f !== 'aucun' && !v.players[i].hush && folkArt(f, 28), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name), i === this.p.me && this.folkNow() && h('small', {}, this.folkNow())), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'en tête' }, icon('hill', 15)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
+      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, h('i', { class: 'dot' }), f !== 'aucun' && !v.players[i].hush && folkArt(f, 28), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name), i === this.p.me ? this.folkNow() && h('small', {}, this.folkNow()) : this.queenAt(i) && h('small', {}, this.queenAt(i))), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui' }, icon('hill', 15)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
     }))]);
   }
   /** Ce qui se joue avant les déplacements, pour lire tout le tour au même endroit. */
@@ -630,7 +638,7 @@ export class GameScreen {
         this.view.pulse(e.to, e.result === 'echec' ? 'echec' : e.p, 700 / k);
       } else if (e.k === 'renait' && e.t !== undefined) { this.view.pulse(e.t, e.p, 1000 / k); this.view.float(e.t, '+' + e.n, e.p, 1200 / k);
       } else if (e.k === 'effet') {
-        const hit = e.type !== 'repousse'; if ((e.type === 'explosion' || e.type === 'poignard') && e.t !== undefined) this.view.pulse(e.t, 'echec', 700 / k);
+        const hit = e.type === 'explosion' || e.type === 'poignard' || e.type === 'peste'; if (e.type === 'reine' && e.t !== undefined) this.view.pulse(e.t, 'echec', 900 / k); if ((e.type === 'explosion' || e.type === 'poignard') && e.t !== undefined) this.view.pulse(e.t, 'echec', 700 / k);
         e.patch.forEach(([t, o, a]) => { if (o < 0) return; this.view.pulse(t, hit ? 'echec' : o, 900 / k); const d = a !== null && armies[t] !== null ? a - armies[t]! : 0; if (d) this.view.float(t, (d > 0 ? '+' : '−') + Math.abs(d), o, 1100 / k); });
       } else if (e.k === 'demasque') { e.patch.forEach(([t, o]) => { if (o === e.p) this.view.pulse(t, o, 1000 / k); });
       } else if (e.k === 'card' && e.t !== undefined) { this.view.pulse(e.t, e.type === 'bombe' ? 'echec' : e.p, 900 / k); if (e.n) this.view.float(e.t, '−' + e.n, -1, 1100 / k); }
@@ -692,6 +700,10 @@ export function tell(e: SeenEvent, at: { me: number; who: (p: number) => string;
     case 'annule': return `Ordre annulé, ${tn(e.from)} vers ${tn(e.to)} : ${e.why === 'perdu' ? 'territoire perdu' : 'plus d’armée disponible'}`;
     case 'effet': {
       const at = e.t !== undefined ? tn(e.t) : 'Un territoire';
+      if (e.type === 'reine') return me ? `Ta Reine tombe à ${at}` : `La Reine de ${W} tombe à ${at}`;
+      if (e.type === 'vautour') return `${at}, laissé vide, rejoint ${me ? 'tes Vautours' : W}`;
+      if (e.type === 'conversion') return `${at} se convertit et rejoint ${me ? 'tes Prêcheurs' : W}`;
+      if (e.type === 'squelette') return `Les morts ${me ? 'de tes territoires' : `de ${W}`} se relèvent ou se recouchent`;
       return e.type === 'explosion' ? `${at} explose à la figure des voisins` : e.type === 'repousse' ? `${at} tombe, un voisin repousse` : e.type === 'poignard' ? `${me ? 'Tes Assassins frappent' : 'Un assassin frappe'}${e.t !== undefined ? ' à ' + at : ''}` : e.type === 'peste' ? `La peste frappe ${e.t !== undefined ? at : 'les grandes armées'}` : 'Une malédiction ronge les terres prises'; // journaux d’avant le changement des Maudits
     }
     case 'maudit': return `${me ? 'Pouvoir adverse' : W} : ${plural(e.n, 'renfort')} en moins au prochain tour`;

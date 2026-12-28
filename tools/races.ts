@@ -29,6 +29,18 @@ export const RACES: Record<string, FactionDef> = {
   ...Object.fromEntries([6, 5, 4].map((d) => ['araignees_d' + d, { name: '', desc: '', web: true, defense: d / 10 }])),
   trolls_2: { name: '', desc: '', mend: 0.5 }, trolls_4: { name: '', desc: '', mend: 0.25 }, trolls_1: { name: '', desc: '', mend: 1 },
   rancuniers_1: { name: '', desc: '', grudge: 1 }, rancuniers_m1: { name: '', desc: '', grudge: 1, income: -1 }, rancuniers_d6: { name: '', desc: '', grudge: 1, defense: 0.6 }, rancuniers_d5: { name: '', desc: '', grudge: 1, defense: 0.5 },
+  // Réglages des douze peuples à l'essai.
+  ...Object.fromEntries([2, 3].map((n) => ['squelettes_' + n, { name: '', desc: '', tend: n }])),
+  ...Object.fromEntries(([[2, 1 / 2], [3, 1 / 3], [4, 1 / 4]] as const).map(([k, x]) => ['pelerins_' + k, { name: '', desc: '', pilgrim: x, noZones: true }])),
+  pelerins_1: { name: '', desc: '', pilgrim: 1, noZones: true }, fees_4: { name: '', desc: '', queen: 4 }, vautours_tous: { name: '', desc: '', scavenge: 99 }, precheurs_3: { name: '', desc: '', convert: 3 }, elfesnoirs_1: { name: '', desc: '', thorn: 1 },
+  ...Object.fromEntries([1, 2, 3].map((n) => ['vautours_' + n, { name: '', desc: '', scavenge: n }])), ...Object.fromEntries([1, 2].map((n) => ['precheurs_max' + n, { name: '', desc: '', convert: 3, flock: n }])),
+  ...Object.fromEntries([2, 3].map((n) => ['pelerins_x' + n, { name: '', desc: '', pilgrim: n, noZones: true }])), pelerins_x15: { name: '', desc: '', pilgrim: 1.5, noZones: true }, ...Object.fromEntries([2, 3, 4, 5, 6].map((n) => ['pelerins_zones_' + n, { name: '', desc: '', pilgrim: 1 / n }])),
+  champion_8_6: { name: '', desc: '', champion: 0.8 }, champion_9_5: { name: '', desc: '', champion: 0.9, attack: 0.5 }, champion_10_5: { name: '', desc: '', champion: 1, attack: 0.5 }, pandas_8: { name: '', desc: '', last: true, attack: 0.8 },
+  ...Object.fromEntries(([[2, 8], [2, 10], [3, 10], [2, 12], [3, 12], [3, 15]] as const).map(([k, n]) => [`elfesnoirs_${k}des${n}`, { name: '', desc: '', thorn: k, thicket: n }])), pandas_75: { name: '', desc: '', last: true, attack: 0.75 },
+  ...Object.fromEntries([4, 5, 6, 8, 10].map((n) => ['elfesnoirs_des' + n, { name: '', desc: '', thorn: 1, thicket: n }])), precheurs_4_max1: { name: '', desc: '', convert: 4, flock: 1 },
+  ...Object.fromEntries([6, 5, 4].map((d) => ['elfesnoirs_d' + d, { name: '', desc: '', thorn: 1, defense: d / 10 }])),
+  ...Object.fromEntries([2, 3, 5, 6].map((n) => ['fees_' + n, { name: '', desc: '', queen: n }])), ...Object.fromEntries([2, 4, 5].map((n) => ['precheurs_' + n, { name: '', desc: '', convert: n }])),
+  ...Object.fromEntries([2, 3, 5, 6].map((n) => ['geants_' + n, { name: '', desc: '', wall: n }])), elfesnoirs_2: { name: '', desc: '', thorn: 2 },
   // Témoins : leur force réelle est connue d'avance par construction.
   t_m2: { name: 'Témoin −2', desc: '', income: -2 }, t_m1: { name: 'Témoin −1', desc: '', income: -1 },
   t_p1: { name: 'Témoin +1', desc: '', income: 1 }, t_p2: { name: 'Témoin +2', desc: '', income: 2 },
