@@ -22,6 +22,12 @@ export function wary(m: Memory, v: View): View {
   if (!m.odd) return v;
   return { ...v, armies: v.armies.map((a, t) => { const x = m.odd![t]; return x && x.until > v.turn && v.owner[t] === NEUTRAL && a !== null ? Math.max(a, x.n) : a; }) };
 }
+/** Retire le mensonge moyen des effectifs qu'un peuple gonfle : comme un humain, l'IA sait qu'on lui ment, pas de combien. */
+export function sober(v: View): View {
+  const lie = (o: number) => (o >= 0 && o !== v.me ? Math.floor((FACTIONS[v.players[o].faction].bluff ?? 0) / 2) : 0);
+  if (v.turn === 1 || v.winner !== null || !v.owner.some(lie)) return v;
+  return { ...v, armies: v.armies.map((a, t) => (a === null ? a : Math.max(0, a - lie(v.owner[t])))) };
+}
 /** Part de la carte et armées d'un joueur moyen, relevées sur des parties d'IA. */
 export const SHARE = [0.022, 0.05, 0.088, 0.112, 0.135, 0.155, 0.172, 0.187, 0.2, 0.212, 0.222, 0.231], ARMIES = [20, 18, 18, 21, 24.5, 28, 33, 39, 46, 53, 60, 66];
 const at = (a: number[], t: number) => (t <= a.length ? a[t - 1] : a[a.length - 1] * (1 + (t - a.length) * (a === SHARE ? 0.04 : 0.16)));
@@ -70,15 +76,15 @@ export function imagine(v: View, m: Memory, rand: () => number): GameState {
     blur.forEach((t, k) => { armies[t] = Math.max(FACTIONS[v.players[p].faction].guard ? 1 : 0, Math.round((rest * w[k]) / sum)); });
   });
   for (let t = 0; t < n; t++) if (armies[t] < 0) armies[t] = 1;
-  const per = v.settings.piecesPerCard;
+  const per = v.settings.piecesPerCard, duel = !!FACTIONS[v.players[me].faction].duel;
   return {
     settings: v.settings, turn: v.turn, rng: Math.floor(rand() * 2 ** 31), owner, armies, cycle: v.players.map((_, i) => i), scouting: [],
-    creeps: v.creeps?.filter((t) => { if (owner[t] !== NEUTRAL) return false; armies[t] = CREEP_ARMIES; return true; }), winner: null, crown: v.crown, stuck: v.stuck,
+    creeps: v.creeps?.filter((t) => { if (owner[t] !== NEUTRAL) return false; armies[t] = CREEP_ARMIES; return true; }), winner: null, crown: duel ? undefined : v.crown, stuck: v.stuck,
     players: v.players.map((p, i) => {
       const f = FACTIONS[p.faction], gains = i === me ? v.gains : f.perGain ? Math.round(3 + rand() * 6) : f.feast ? Math.floor(rand() * (f.feast + 1)) : undefined;
       // Un peuple qu'on lit n'est plus déguisé ; s'il l'est, on lit autre chose et on n'en sait rien.
-      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains, bare: !v.disguised, reborn: p.reborn, zones: zonesOf(v), owed: v.owed, been: v.been, mission: v.mission }
-        : { alive: p.alive && owner.includes(i), faction: p.faction, bare: true, reborn: p.reborn, cards: p.alive && v.turn > per && rand() < 1 / per ? [{ id: 90000 + i, type: 'renfort' as const, from: 'fragments' as const, turn: v.turn }] : [], pieces: Math.floor(rand() * per), gains };
+      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains, bare: !v.disguised, reborn: p.reborn, queen: p.queen, marks: duel ? v.crown : undefined, zones: zonesOf(v), owed: v.owed, been: v.been, mission: v.mission }
+        : { alive: p.alive && owner.includes(i), faction: p.faction, bare: true, reborn: p.reborn, queen: p.queen, cards: p.alive && v.turn > per && rand() < 1 / per ? [{ id: 90000 + i, type: 'renfort' as const, from: 'fragments' as const, turn: v.turn }] : [], pieces: Math.floor(rand() * per), gains };
     }),
   };
 }
@@ -116,10 +122,10 @@ function correct(s: GameState, v: View, rand: () => number): number {
   // Ce qu'on voit fait foi ; dans le brouillard, un coffre connu a pu être pris, selon les mondes.
   if (v.creeps) { const had = s.creeps ?? []; s.creeps = v.creeps.filter((t) => v.owner[t] !== UNKNOWN || had.includes(t)); for (const p of s.players) p.chests = undefined; }
   s.players.forEach((p, i) => {
-    p.alive = v.players[i].alive; p.faction = v.players[i].faction; p.reborn = v.players[i].reborn; if (i !== me) p.bare = true; // les peuples ne sont révélés qu'après le premier tour
+    p.alive = v.players[i].alive; p.faction = v.players[i].faction; p.reborn = v.players[i].reborn; p.queen = v.players[i].queen; if (i !== me) p.bare = true; // les peuples ne sont révélés qu'après le premier tour
     if (p.alive && !s.owner.includes(i)) { const hid = v.owner.flatMap((o, t) => (o === UNKNOWN ? [t] : [])); if (hid.length) { const t = hid[Math.floor(rand() * hid.length)]; s.owner[t] = i; s.armies[t] = 2; } }
   });
-  s.players[me] = { ...s.players[me], cards: v.cards.slice(), pieces: v.pieces, gains: v.gains, bare: !v.disguised, zones: zonesOf(v), owed: v.owed, been: v.been }; s.crown = v.crown;
+  s.players[me] = { ...s.players[me], cards: v.cards.slice(), pieces: v.pieces, gains: v.gains, bare: !v.disguised, zones: zonesOf(v), owed: v.owed, been: v.been }; const duel = !!FACTIONS[v.players[me].faction].duel; s.crown = duel ? undefined : v.crown; s.players[me].marks = duel ? v.crown : undefined;
   s.stuck = [...(v.stuck ?? []), ...(s.stuck ?? []).filter((x) => s.owner[x.t] !== me)];
   return miss;
 }
