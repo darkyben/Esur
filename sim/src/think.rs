@@ -119,7 +119,7 @@ pub fn think_orders(c: &Ctx, view: &View, b: &Budget, rand: &mut Rng, memory: &m
     let mut orders = list[best].orders.clone();
     if b.edits > 0 {
         let mine: Vec<usize> = (0..map.n).filter(|&t| v.owner[t] == mei).collect();
-        let budget = v.income + v.cards.iter().filter(|k| k.kind == Kind::Renfort).count() as i32 * c.cfg.reinforce_value;
+        let budget = v.income + v.cards.iter().map(|k| match k.kind { Kind::Renfort => c.cfg.reinforce_value, Kind::Pacte => data().pact_armies, _ => 0 }).sum::<i32>();
         let tests: Vec<World> = (0..(b.worlds * 3).max(4)).map(|_| imagined(rand)).collect();
         let mut reference: Vec<f64> = tests.iter().map(|w| play(w, &orders, &list[best].p)).collect();
         let mut ranked: Vec<usize> = (0..list.len()).collect(); ranked.sort_by(|&x, &y| list[y].sum.total_cmp(&list[x].sum));

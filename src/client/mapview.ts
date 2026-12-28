@@ -5,7 +5,7 @@ import { NS, motion, s as svg } from './ui';
 export interface Arrow { from: number; to: number; /** null : ordre possible, pas encore donné. */ n: number | null; kind: 'transfert' | 'attaque'; active?: boolean }
 export interface Scene {
   owner: number[]; armies: (number | null)[]; me: number;
-  added?: Map<number, number>; todo?: Set<number>; /** Territoires avec un coffre à prendre. */ creeps?: Set<number>; /** Territoires de la mission secrète. */ goals?: Set<number>; selected?: Set<number>; targets?: Set<number>; arrows?: Arrow[]; region?: number | null;
+  added?: Map<number, number>; /** Effectif que les autres croient voir, sur mes territoires où j'ai posé un leurre. */ fake?: Map<number, number>; todo?: Set<number>; /** Territoires avec un coffre à prendre. */ creeps?: Set<number>; /** Territoires de la mission secrète. */ goals?: Set<number>; selected?: Set<number>; targets?: Set<number>; arrows?: Arrow[]; region?: number | null;
   /** Mode exploration : liens à montrer depuis ces territoires. */
   links?: Set<number>;
 }
@@ -356,6 +356,7 @@ export class MapView {
       if (sc.todo?.has(t)) { c.beginPath(); c.arc(x, y, s * 1.42, 0, 7); c.setLineDash([s * 0.42, s * 0.32]); c.lineDashOffset = calm() ? 0 : -now / 60; c.lineWidth = 2.2; c.strokeStyle = '#fff'; c.stroke(); c.setLineDash([]); if (!calm()) live = true; }
       c.globalAlpha = dim ? 0.6 : 1; c.drawImage(spr, x - spr.width / 2 / this.dpr, y - spr.height / 2 / this.dpr, spr.width / this.dpr, spr.height / this.dpr); c.globalAlpha = 1;
       const add = sc.added?.get(t); if (add) this.text(c, '+' + add, x + s * 1.5, y - s * 0.95, Math.max(12, s * 0.95), '#9dff7a');
+      const lie = sc.fake?.get(t); if (lie && !far) this.text(c, `vu ${lie}`, x, y + s * 1.75, Math.max(11, s * 0.8), '#d9a8ff');
     }
     for (const a of arrows) if (a.n !== null) this.plate(c, a, !!a.active);
     for (const f of this.fxs) f.draw(c, clamp((now - f.t0) / f.ms, 0, 1));
