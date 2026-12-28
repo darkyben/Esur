@@ -1,3 +1,4 @@
+import type { Look } from './look';
 import type { GameState, Resolution } from './engine';
 import type { FactionId, Patch, SeenEvent, Settings, WinBy } from './types';
 
@@ -10,7 +11,7 @@ export interface Start { from: number; owner: number[]; armies: number[]; creeps
 /** Un événement serré : [lettre, nombres...] pour les plus fréquents, l'événement entier pour les autres. */
 export type Packed = (string | number)[] | SeenEvent;
 export interface Film extends Start {
-  code: string; settings: Settings; seats: { name: string; bot: boolean; faction: FactionId }[]; me: number;
+  code: string; settings: Settings; seats: (Look & { name: string; bot: boolean; faction: FactionId })[]; me: number;
   /** Un élément par tour, à partir du tour `from`. */
   turns: Packed[][];
   missions?: number[][]; winner: number; winBy?: WinBy;
@@ -63,6 +64,6 @@ export function unpack(f: Pick<Film, 'owner' | 'armies' | 'turns'>): SeenEvent[]
   }));
 }
 /** Assemble le film d'une partie finie. */
-export function filmOf(s: GameState, start: Start, turns: Packed[][], code: string, me: number, seats: { name: string; bot: boolean }[]): Film {
+export function filmOf(s: GameState, start: Start, turns: Packed[][], code: string, me: number, seats: (Look & { name: string; bot: boolean })[]): Film {
   return { ...start, turns, code, me, settings: s.settings, seats: seats.map((x, i) => ({ ...x, faction: s.players[i].faction })), winner: s.winner!, winBy: s.winBy, ...(s.settings.mode === 'mission' ? { missions: s.players.map((p) => p.mission ?? []) } : {}) };
 }

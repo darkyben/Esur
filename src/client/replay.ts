@@ -5,6 +5,7 @@ import type { Theme } from '../engine/protocol';
 import { Poster, finished, headOf, mapOfFilm, sceneOf } from './affiche';
 import { folkArt } from './art';
 import { tell } from './game';
+import { crest, paint } from './crest';
 import { MapView } from './mapview';
 import { Story, Timeline, type Preset } from './timeline';
 import { h, icon, modal, plural, store, toast } from './ui';
@@ -23,11 +24,11 @@ export class ReplayScreen {
 
   constructor(private film: Film) {
     this.story = new Story(film); this.line = new Timeline(this.story, store.get<Preset>('film:rythme', 'resume'));
-    const stage = h('div', { class: 'cine-stage' }), b = (ic: string, label: string, run: () => void, cls = '') => h('button', { class: 'ib ' + cls, 'aria-label': label, title: label, onclick: run }, icon(ic));
+    paint(film.seats); const stage = h('div', { class: 'cine-stage' }), b = (ic: string, label: string, run: () => void, cls = '') => h('button', { class: 'ib ' + cls, 'aria-label': label, title: label, onclick: run }, icon(ic));
     this.rows = film.seats.map((s, p) => {
       const armies = h('b', {}), bar = h('i', {}), crown = h('span', { class: 'lead', role: 'img', 'aria-label': 'le plus d’armées', title: 'Le plus d’armées' }, icon('hill', 17)), nums = [0, 1, 2].map(() => h('b', {}));
       const el = h('li', { class: 'p' + p }, s.faction !== 'aucun' && folkArt(s.faction, 38), h('div', { class: 'grow' },
-        h('div', { class: 'cine-who' }, h('strong', {}, s.name), p === film.me && h('small', {}, 'toi'), s.faction !== 'aucun' && h('small', { class: 'cine-folk' }, FACTIONS[s.faction].name), crown, armies),
+        h('div', { class: 'cine-who' }, crest(s, 24), h('strong', {}, s.name), p === film.me && h('small', {}, 'toi'), s.faction !== 'aucun' && h('small', { class: 'cine-folk' }, FACTIONS[s.faction].name), crown, armies),
         h('div', { class: 'cine-bar' }, bar), h('div', { class: 'cine-nums' }, ['Attaques', 'Pertes', 'Renforts'].map((l, i) => h('span', {}, l, ' ', nums[i])))));
       return { el, armies, bar, crown, nums };
     });

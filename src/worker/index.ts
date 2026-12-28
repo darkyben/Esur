@@ -1,3 +1,4 @@
+import { cleanLook, type Look } from '../engine/look';
 import type { NewGame, SoloReport } from '../engine/protocol';
 import type { Game } from './game';
 import type { Hub, User } from './hub';
@@ -47,26 +48,30 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
   const adopt = async (h: string) => {
     // Le joueur jouait en invité sur cet appareil : ses parties et son historique rejoignent son compte.
     const guest = body.adopt === true && th ? await hub.auth(th) : null, to = guest && !guest.account ? await hub.auth(h) : null;
-    if (guest && to) for (const code of await hub.absorb(guest.id, to.id)) await env.GAME.getByName(code).reseat(guest.id, to.id, to.name).catch((e) => console.error(JSON.stringify({ rattachement: code, erreur: String(e) })));
+    if (guest && to) for (const code of await hub.absorb(guest.id, to.id)) await env.GAME.getByName(code).reseat(guest.id, to.id, to.name, to.look).catch((e) => console.error(JSON.stringify({ rattachement: code, erreur: String(e) })));
   };
   if (path === '/login' && M === 'POST') return signIn(async (h) => { const r = await hub.login(String(body.name ?? ''), String(body.key ?? ''), h, ip); if ('ok' in r) await adopt(h); return r; });
   if (path === '/reset' && M === 'POST') return signIn(async (h) => { const r = await hub.reset(String(body.name ?? ''), String(body.code ?? ''), String(body.key ?? ''), h, ip); if ('ok' in r) await adopt(h); return r; });
   if (path === '/logout' && M === 'POST') { if (th) await hub.logout(th); return json({}, 200, { 'set-cookie': cookie('', 0) }); }
   const user: User | null = th ? await hub.auth(th) : null;
-  if (path === '/me' && M === 'GET') return json({ me: user && { name: user.name, account: user.account } });
-  /** Les parties en cours affichent le nouveau nom. */
-  const renamed = async (u: User, name: string) => { if (name !== u.name) for (const code of await hub.activeOf(u.id)) await env.GAME.getByName(code).reseat(u.id, u.id, name).catch((e) => console.error(JSON.stringify({ pseudo: code, erreur: String(e) }))); };
+  if (path === '/me' && M === 'GET') return json({ me: user && { name: user.name, account: user.account, ...user.look } });
+  /** Les parties en cours affichent le nouveau nom, le nouveau blason et la nouvelle couleur. */
+  const refresh = async (u: User, name: string, look: Look) => { if (name !== u.name || look.crest !== u.look.crest || look.color !== u.look.color) for (const code of await hub.activeOf(u.id)) await env.GAME.getByName(code).reseat(u.id, u.id, name, look).catch((e) => console.error(JSON.stringify({ pseudo: code, erreur: String(e) }))); };
   if (path === '/register' && M === 'POST') {
-    if (!user) return signIn((h) => hub.register(null, String(body.name ?? ''), String(body.key ?? ''), h, ip));
-    const r = await hub.register(user.id, String(body.name ?? user.name), String(body.key ?? ''), th!, ip); if ('ok' in r) await renamed(user, r.ok.me.name);
+    if (!user) return signIn((h) => hub.register(null, String(body.name ?? ''), String(body.key ?? ''), cleanLook(body), h, ip));
+    const r = await hub.register(user.id, String(body.name ?? user.name), String(body.key ?? ''), cleanLook(body), th!, ip); if ('ok' in r) await refresh(user, r.ok.me.name, cleanLook(r.ok.me));
     return reply(r);
   }
   if (!user) return json({ error: 'Choisis d’abord un pseudo.' }, 401);
 
   if (path === '/me' && M === 'PUT') {
     const r = await hub.edit(user.id, th!, { name: String(body.name ?? ''), key: String(body.key ?? ''), newKey: String(body.newKey ?? '') });
-    if ('ok' in r) await renamed(user, r.ok.me.name);
+    if ('ok' in r) await refresh(user, r.ok.me.name, user.look);
     return reply(r);
+  }
+  if (path === '/look' && M === 'PUT') {
+    const look = await hub.setLook(user.id, cleanLook(body)); await refresh(user, user.name, look);
+    return json({ me: { name: user.name, account: user.account, ...look } });
   }
   if (path === '/recovery' && M === 'POST') return reply(await hub.renewRecovery(user.id, String(body.key ?? '')));
   if (path === '/logout-others' && M === 'POST') return json({ count: await hub.logoutOthers(user.id, th!) });

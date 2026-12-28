@@ -9,6 +9,8 @@ import './carte.css';
 import './fantasy.css';
 import './explorer.css';
 import { modeArt } from './art';
+import { crest, paint } from './crest';
+import { cleanLook } from '../engine/look';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
 import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
@@ -25,23 +27,26 @@ let up = false, requests = 0, me: Me | null = null, screen: GameScreen | null = 
 /** Le choix de l'univers est masqué : on reste en fantasy. Le thème spatial sert encore aux parties déjà lancées avec lui. */
 const theme = (): Theme => 'fantastique';
 const setTheme = (t: Theme) => { document.documentElement.dataset.theme = t; };
+/** Le joueur de cet appareil. Son apparence est gardée ici pour les parties solo, même sans réseau. */
+const meet = (m: Me | null) => { me = m; store.set('look', m && cleanLook(m)); };
 const go = (path: string) => { if (up) history.pushState(null, '', path); };
 
 /** Barre de menu, en haut de toutes les pages hors partie. */
 function topbar() {
   const item = (label: string, ic: string, gl: string, run: () => void, full = label, on = false, short = label) => h('button', { class: 'nav', 'aria-label': full, title: full, 'aria-current': on && 'page', onclick: run }, glyph(gl, ic, 22), h('span', { class: 'long' }, label), h('span', { class: 'court' }, short));
   return h('header', { class: 'topbar' }, h('button', { class: 'brand', 'aria-label': 'ESUR, accueil', onclick: () => { go('/'); home(); } }, 'ESUR'),
-    h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), item('Classement', 'couronne', 'couronne', openRanking, 'Classement', location.pathname === '/classement'), item('Statistiques', 'list', 'epees', () => openProfile(), 'Statistiques et historique', location.pathname.startsWith('/profil'), 'Stats'), item('Notifications', 'bell', 'cloche', notif, 'Notifications', false, 'Notifs')]),
-    up && (me ? h('button', { class: 'btn small player', title: 'Mon compte', onclick: () => openProfile('compte') }, glyph('ecu', 'user', 18), h('span', {}, me.name))
+    h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), item('Classement', 'couronne', 'couronne', openRanking, 'Classement', location.pathname === '/classement'), item('Statistiques', 'list', 'epees', () => openProfile('stats'), 'Statistiques et historique', location.pathname.startsWith('/profil'), 'Stats'), item('Notifications', 'bell', 'cloche', notif, 'Notifications', false, 'Notifs')]),
+    up && (me ? h('button', { class: 'btn small player', title: 'Mon profil', onclick: () => openProfile() }, crest(me, 26, true), h('span', {}, me.name))
       : h('div', { class: 'enter' }, h('button', { class: 'btn small', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn small primary', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))));
 }
 function shell(...kids: any[]) {
+  paint();
   const m = MAPS.bretagne2, [x0, y0, x1, y1] = m.bbox;
   document.documentElement.dataset.theme = theme();
   document.body.replaceChildren(topbar(), h('main', { class: 'home' }, h('div', { class: 'backdrop', 'aria-hidden': 'true' }, s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: 'xMidYMid slice' }, s('path', { d: m.territories.map((t) => t.d).join(''), class: 'bd-land' }), s('path', { d: m.regions.map((r) => r.d).join(''), class: 'bd-line' }))), h('div', { class: 'column' }, kids)));
 }
 /** Page qui occupe toute la largeur, sous la barre de menu. */
-function page(cls: string, ...kids: any[]) { document.documentElement.dataset.theme = theme(); document.body.replaceChildren(topbar(), h('main', { class: cls }, kids)); }
+function page(cls: string, ...kids: any[]) { paint(); document.documentElement.dataset.theme = theme(); document.body.replaceChildren(topbar(), h('main', { class: cls }, kids)); }
 const fail = (e: unknown) => toast((e as Error).message);
 const seg = <T extends string | number>(label: string, opts: [T, string][], val: T, set: (v: T) => void) => {
   const box = h('div', { class: 'seg', role: 'group', 'aria-label': label });
@@ -49,14 +54,14 @@ const seg = <T extends string | number>(label: string, opts: [T, string][], val:
   draw(); return h('div', { class: 'field' }, h('span', { class: 'label' }, label), box);
 };
 
-const host: Host = { shell, page, go, home: () => void home(), me: () => me, setMe: (m) => { me = m; if (!m) requests = 0; }, setRequests: (n) => { if (n === requests) return; requests = n; document.querySelector('.topbar')?.replaceWith(topbar()); } };
+const host: Host = { shell, page, go, home: () => void home(), me: () => me, setMe: (m) => { meet(m); if (!m) requests = 0; }, setRequests: (n) => { if (n === requests) return; requests = n; document.querySelector('.topbar')?.replaceWith(topbar()); } };
 const openRanking = () => { go('/classement'); rankingPage(host); };
 const openFriends = () => { go('/amis'); friendsPage(host); };
 /** Ces pages se lisent sans compte et sans serveur. */
 const showMaps = (id?: string) => { lobby?.close(); lobby = null; mapsPage(host, id, (m) => { store.set('map', m); go('/'); create(!up); }); };
 const showFolks = () => { lobby?.close(); lobby = null; folksPage(host, () => { go('/'); create(!up, true); }); };
 const showChests = () => { lobby?.close(); lobby = null; chestsPage(host, () => { go('/'); create(!up); }); };
-const openProfile = (at?: 'compte') => { go('/profil'); profile(host, undefined, at); };
+const openProfile = (at?: 'stats') => { go('/profil'); profile(host, undefined, at); };
 
 function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }, (to) => { screen = null; if (typeof to === 'string') openGame(to); else play(to); }); }
 
@@ -88,7 +93,7 @@ async function home() {
 function identify(then: () => void) {
   if (me) return then();
   const inp = h('input', { type: 'text', maxlength: 20, autocomplete: 'nickname', 'aria-label': 'Ton pseudo', placeholder: 'Ton pseudo' }) as HTMLInputElement;
-  const run = async () => { try { me = (await api<{ me: Me }>('/guest', 'POST', { name: inp.value })).me; void flushSolo(); close(); then(); } catch (e) { fail(e); } };
+  const run = async () => { try { meet((await api<{ me: Me }>('/guest', 'POST', { name: inp.value })).me); void flushSolo(); close(); then(); } catch (e) { fail(e); } };
   const close = modal('Jouer sans compte', h('form', { class: 'stack', onsubmit: (e: Event) => { e.preventDefault(); run(); } }, inp, h('button', { class: 'btn primary' }, 'Continuer en invité'), h('button', { class: 'btn', type: 'button', onclick: () => { close(); auth(host, then); } }, 'Se connecter ou créer un compte')), []);
   inp.focus();
 }
@@ -162,12 +167,13 @@ function showLobby(ses: OnlineSession) {
     setTheme(p.theme); const n = p.seats.length, wait = p.invited ?? [], alone = p.seats.filter((x) => !x.bot).length === 1;
     shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: quit }, icon('back')), h('h1', { class: 'sub' }, 'Partie ' + p.code)),
       h('div', { class: 'form' }, h('div', { class: 'pic' }, modeArt(p.settings.mode), h('p', { class: 'note' }, [MAPS[p.settings.mapId].name, MODES[p.settings.mode], p.settings.creep && 'Creeps', p.settings.factions && 'Peuples', p.settings.fog !== 'normal' && 'Brouillard : ' + FOGS.find(([k]) => k === p.settings.fog)![1].toLowerCase(), p.turnHours ? `${p.turnHours / 24} j par tour` : 'Sans limite de temps'].filter(Boolean).join(' · '))),
-        h('ol', { class: 'lobby' }, p.seats.map((x, i) => h('li', { class: 'p' + i }, h('i', {}), h('span', { class: 'grow' }, x.name), x.bot && h('small', {}, 'IA'), i === p.me && h('small', {}, 'toi'), p.host && i !== p.me && h('button', { class: 'ib sm', 'aria-label': `Retirer ${x.name}`, onclick: () => act('/remove', 'POST', { seat: i, name: x.name }) }, icon('close', 16)))),
+        h('ol', { class: 'lobby' }, p.seats.map((x, i) => h('li', { class: 'p' + i }, crest(x, 36), h('span', { class: 'grow' }, x.name), x.bot && h('small', {}, 'IA'), i === p.me && h('small', {}, 'toi'), p.host && i !== p.me && h('button', { class: 'ib sm', 'aria-label': `Retirer ${x.name}`, onclick: () => act('/remove', 'POST', { seat: i, name: x.name }) }, icon('close', 16)))),
           wait.map((x) => h('li', { class: 'asked' }, h('i', {}), h('span', { class: 'grow' }, x), h('small', {}, 'invité, en attente')))),
         n < MAX_SEATS && h('div', { class: 'row wrap adds' }, h('button', { class: 'btn', onclick: invite }, icon('user'), 'Inviter un ami'), h('button', { class: 'btn', onclick: () => shareGame(p.code) }, icon('share'), 'Partager le lien'), p.host && h('button', { class: 'btn', onclick: () => act('/bot') }, icon('bot'), 'Ajouter une IA')),
         p.host ? [h('button', { class: 'btn big primary', disabled: n < 2, onclick: () => ses.start().catch(fail) }, n < 2 ? 'Commencer' : `Commencer à ${n}`), h('p', { class: 'note' }, n < 2 ? 'Invite un ami ou ajoute une IA pour commencer.' : wait.length ? 'Tu peux commencer sans attendre les invités : ils ne pourront plus rejoindre.' : `La partie s’adapte aux joueurs présents, ${MAX_SEATS} au maximum.`)]
           : h('p', { class: 'note' }, `La partie commence quand son créateur la lance. ${MAX_SEATS} joueurs au maximum.`),
         h('button', { class: 'btn link', onclick: () => leave(alone) }, alone ? 'Annuler la partie' : 'Quitter le salon')));
+    paint(p.seats); // après la page, qui rétablit les couleurs du thème
   };
   ses.onGone = () => { toast('Tu n’es plus dans cette partie'); quit(); };
   ses.onChange = draw; draw();
@@ -197,7 +203,7 @@ function route() {
   if (up && m) openGame(m[1].toUpperCase()); else home();
 }
 (async () => {
-  setTheme(theme()); ({ up, me } = await serverUp());
+  setTheme(theme()); const s = await serverUp(); up = s.up; if (up) meet(s.me);
   if (up && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (up) addEventListener('popstate', route);
   // De retour sur l'accueil : invitations et tours ont pu arriver entre-temps.

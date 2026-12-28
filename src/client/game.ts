@@ -2,6 +2,7 @@ import { CALL_MAX, CARD_TYPES, COVER_BACK, COVER_COST, CREEP_ARMIES, DEFAULTS, F
 import type { Film } from '../engine/film';
 import type { Packet } from '../engine/protocol';
 import { art, cardArt, modeArt, folkArt, powerArt } from './art';
+import { crest, paint } from './crest';
 import { MapView, type Arrow } from './mapview';
 import { RematchBox, rematchLine } from './rematch';
 import type { Session } from './session';
@@ -55,7 +56,7 @@ export class GameScreen {
       h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.flapO, this.flapJ, this.dock, this.bubble);
     document.documentElement.dataset.theme = p.theme;
     document.body.replaceChildren(this.root);
-    this.view = new MapView(stage, this.map, p.theme); this.view.showHills = p.settings.mode === 'collines';
+    paint(p.seats); this.view = new MapView(stage, this.map, p.theme); this.view.showHills = p.settings.mode === 'collines';
     if (location.hash === '#test') (window as any).esur = this;
     this.view.onTap = (t) => this.tap(t); this.view.onRegion = (r) => { if (this.mode === 'plan' && !this.picking) this.showRegion(r === this.region ? null : r); };
     this.view.onHold = (t) => this.hold(t); this.view.onFrame = () => this.placeBubble(false);
@@ -82,6 +83,7 @@ export class GameScreen {
 
   // ---------- Synchronisation avec la partie ----------
   private sync(first = false) {
+    paint(this.p.seats); this.view.recolor();
     this.end?.box.draw();
     if (this.p.status === 'lobby' || !this.p.view) return;
     const key = this.p.code + ':' + this.v.turn + ':' + this.p.status;
@@ -322,7 +324,7 @@ export class GameScreen {
     this.hud.replaceChildren(...[
       h('div', { class: 'hud-top' }, hills, mission, this.ib('menu', 'Menu de la partie', this.menu)),
       this.wide && h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
-        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui', title: 'Ton attaque est plus forte contre lui' }, icon('hill', 14)), v.players[i].potato && h('span', { class: 'lead', role: 'img', 'aria-label': 'a la Patate chaude', title: 'A la Patate chaude' }, icon('patate', 15)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13))))].filter((x) => !!x));
+        crest(s, 24), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui', title: 'Ton attaque est plus forte contre lui' }, icon('hill', 14)), v.players[i].potato && h('span', { class: 'lead', role: 'img', 'aria-label': 'a la Patate chaude', title: 'A la Patate chaude' }, icon('patate', 15)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13))))].filter((x) => !!x));
   }
   /** L'îlot : toujours en haut à gauche, il dit où on en est et porte les commandes du moment. */
   private drawIlot() {
@@ -507,7 +509,7 @@ export class GameScreen {
     const wait = this.ses.local || over ? 0 : this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).length;
     fill(this.flapJ, 'joueurs', small, wait ? 'Joueurs, en attente de' : 'Joueurs', glyph('ecu', 'user', 21), wait, () => [h('ul', { class: 'jl' }, this.p.seats.map((s, i) => {
       const f = v.players[i].faction, st = !v.players[i].alive ? ['close', 'Éliminé'] : over ? (v.winner === i ? ['hill', 'Gagnant'] : ['', '']) : this.ses.local ? ['', s.bot ? 'IA' : ''] : s.committed ? ['check', 'Validé'] : ['hourglass', 'Réfléchit'];
-      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, h('i', { class: 'dot' }), f !== 'aucun' && !v.players[i].hush && folkArt(f, 28), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name), i === this.p.me ? this.folkNow() && h('small', {}, this.folkNow()) : this.queenAt(i) && h('small', {}, this.queenAt(i))), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui' }, icon('hill', 15)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
+      return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, crest(s, 28), f !== 'aucun' && !v.players[i].hush && folkArt(f, 28), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name), i === this.p.me ? this.folkNow() && h('small', {}, this.folkNow()) : this.queenAt(i) && h('small', {}, this.queenAt(i))), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui' }, icon('hill', 15)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
     }))]);
   }
   /** Ce qui se joue avant les déplacements, pour lire tout le tour au même endroit. */
@@ -595,7 +597,7 @@ export class GameScreen {
   }
   private info(t: number) {
     const o = this.v.owner[t], a = this.v.armies[t], r = this.map.territories[t].region;
-    return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${o === this.p.me && this.glued(t) ? ` dont ${plural(this.glued(t), 'bloquée')} ce tour-ci` : ''}${o === this.p.me && this.shown(t) !== null ? ` (${this.lureSays(t)})` : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.queens().has(t) ? ' · Reine des Fées' : ''}${this.fuseSays(t) && ` · Bombe : ${this.fuseSays(t)}`}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)));
+    return h('div', { class: 'line' }, o < 0 ? h('i', { class: 'dot neutral' }) : h('span', { class: 'p' + o }, crest(this.p.seats[o], 30)), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${o === this.p.me && this.glued(t) ? ` dont ${plural(this.glued(t), 'bloquée')} ce tour-ci` : ''}${o === this.p.me && this.shown(t) !== null ? ` (${this.lureSays(t)})` : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.queens().has(t) ? ' · Reine des Fées' : ''}${this.fuseSays(t) && ` · Bombe : ${this.fuseSays(t)}`}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)));
   }
   private deployDock(sel: number | null) {
     const left = this.left(), touch = matchMedia('(pointer: coarse)').matches;

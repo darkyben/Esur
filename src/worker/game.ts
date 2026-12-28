@@ -2,13 +2,14 @@ import { DurableObject } from 'cloudflare:workers';
 import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, isMode, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, losersFirst, countIn, ranks, type Tally } from '../engine/results';
 import { filmOf, packTurn, startOf, type Film as FullFilm, type Packed, type Start } from '../engine/film';
+import { assignColors, recolor, type ColorId, type Look } from '../engine/look';
 import { type Archive, BOT_NAMES, MAX_SEATS, MODE_NAMES, REMATCH_HOURS, TURN_HOURS, type NewGame, type Packet, type Rematch, type Replay, type Theme } from '../engine/protocol';
 import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
 import { newCode, type Env, type Res } from './index';
 import type { User } from './hub';
 
-interface SeatRow { uid: string | null; name: string; bot: boolean; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string; /** tour du départ ; la décimale garde l'ordre des départs d'un même tour */ turn?: number } }
+interface SeatRow { uid: string | null; name: string; bot: boolean; /** blason et couleur préférés */ look?: Look; /** couleur donnée pour la partie, fixée au départ */ color?: ColorId; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string; /** tour du départ ; la décimale garde l'ordre des départs d'un même tour */ turn?: number } }
 /** La revanche : places qui ne rejouent pas, fin du choix réservé au perdant, puis la partie lancée. */
 interface Next { out: number[]; until: number | null; code?: string; map?: string }
 interface Film { from: number; frames: string[]; tally: Tally[] | null }
@@ -38,11 +39,14 @@ export class Game extends DurableObject<Env> {
   /** Humains encore en jeu qui n'ont pas validé. */
   private waiting() { return this.meta!.seats.flatMap((s, i) => (!s.bot && this.state?.players[i].alive && !this.orders[i] ? [i] : [])); }
 
+  /** La couleur de chaque place : fixée au départ, provisoire dans le salon. */
+  private colors(): ColorId[] { const s = this.meta!.seats; return s.every((x) => x.color) ? s.map((x) => x.color!) : assignColors(s.map((x) => x.look?.color)); }
+
   // ---------- Avant la partie ----------
   async create(code: string, user: User, n: NewGame, site: string, friends: { uid: string; name: string }[] = []): Promise<Res<Packet>> {
     if (this.meta) return err('Réessaie.', 409);
     const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: isMode(n.mode) ? n.mode : 'conquete', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: n.creep !== false } as const;
-    this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats: [{ uid: user.id, name: user.name, bot: false }], deadline: null, nudged: 0 };
+    this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats: [{ uid: user.id, name: user.name, bot: false, look: user.look }], deadline: null, nudged: 0 };
     for (let k = Math.min(MAX_SEATS - 1, Number(n.bots) || 0); k > 0; k--) this.pushBot();
     this.ask(user, friends);
     this.put('meta', this.meta); await this.publish(); return this.packet(user.id);
@@ -94,7 +98,7 @@ export class Game extends DurableObject<Env> {
     if (m.status !== 'lobby') return err('Cette partie a déjà commencé.', 409);
     // Un joueur passe avant une IA quand la partie est pleine.
     if (m.seats.length >= MAX_SEATS) { const b = m.seats.map((s) => s.bot).lastIndexOf(true); if (b < 0) return err('Cette partie est complète.', 409); m.seats.splice(b, 1); }
-    const at = m.seats.findIndex((s) => s.bot); m.seats.splice(at < 0 ? m.seats.length : at, 0, { uid: user.id, name: user.name, bot: false });
+    const at = m.seats.findIndex((s) => s.bot); m.seats.splice(at < 0 ? m.seats.length : at, 0, { uid: user.id, name: user.name, bot: false, look: user.look });
     m.invited = m.invited?.filter((x) => x.uid !== user.id);
     this.put('meta', m); await this.publish();
     if (m.host !== user.id) this.tell([m.host], `${user.name} a rejoint ta partie`, m.invited?.length ? `En attente : ${m.invited.map((x) => x.name).join(', ')}.` : 'Tout le monde est là, tu peux la lancer.');
@@ -110,7 +114,7 @@ export class Game extends DurableObject<Env> {
   }
   /** Distribue la carte et ouvre le premier tour. */
   private async begin() {
-    const m = this.meta!; m.invited = [];
+    const m = this.meta!; m.invited = []; this.colors().forEach((c, i) => { m.seats[i].color = c; });
     this.state = createGame(m.seats.length, rand32(), m.settings);
     this.film = { from: 1, frames: [frameOf(this.state)], tally: newTally(m.seats.length) }; this.put('film', this.film);
     m.status = 'playing'; await this.arm();
@@ -243,7 +247,7 @@ export class Game extends DurableObject<Env> {
       const ids = m!.seats.map((_, k) => this.uidOf(k)), known = await hub.people(ids.flatMap((x) => (x ? [x] : [])));
       let at = 0; const seats = m!.seats.flatMap((x, k): SeatRow[] => {
         if (!ids[k]) return [{ uid: null, name: x.name, bot: true }];
-        const u = known[at++]; return r.out.includes(k) || !u ? [] : [{ uid: u.id, name: u.name, bot: false }];
+        const u = known[at++]; return r.out.includes(k) || !u ? [] : [{ uid: u.id, name: u.name, bot: false, look: u.look }];
       });
       // Une place laissée libre disparaît, sauf s'il faut une IA pour avoir un adversaire.
       if (seats.length < 2) seats.push({ uid: null, name: BOT_NAMES[0], bot: true });
@@ -264,7 +268,7 @@ export class Game extends DurableObject<Env> {
   async record() {
     const m = this.meta, s = this.state; if (!m || !s || m.status !== 'over' || m.recorded) return;
     const rank = ranks(s), who = m.seats.map((x) => (x.bot ? x.quit?.uid ?? null : x.uid));
-    const seats = m.seats.map((x, i) => ({ name: x.quit?.name ?? x.name, bot: x.bot && !x.quit, rank: rank[i], ...(x.quit ? { quit: true } : {}) }));
+    const seats = m.seats.map((x, i) => ({ name: x.quit?.name ?? x.name, bot: x.bot && !x.quit, rank: rank[i], ...(x.look?.crest ? { crest: x.look.crest } : {}), color: x.color, ...(x.quit ? { quit: true } : {}) }));
     try {
       await this.env.HUB.getByName('hub').record({ code: m.code, solo: false, ended: m.ended ?? null, mode: m.settings.mode, map: s.settings.mapId, theme: m.theme, turns: s.turn, by: s.winBy ?? null, seats },
         who.flatMap((uid, i) => (uid ? [{ uid, seat: i, tally: this.film?.tally?.[i] ?? null }] : [])));
@@ -285,13 +289,19 @@ export class Game extends DurableObject<Env> {
     if (m!.status !== 'over' || !s) return err('Le replay s’ouvre à la fin de la partie.', 409);
     const start = this.read<Start>('rec'); if (!start) return err('Cette partie a été jouée avant l’arrivée du replay.', 404);
     const turns: Packed[][] = []; for (let t = start.from; t <= s.turn; t++) { const x = this.read<Packed[]>('rec:' + t); if (!x) break; turns.push(x); }
-    return { ok: filmOf(s, start, turns, m!.code, me, m!.seats.map((x) => ({ name: x.quit?.name ?? x.name, bot: x.bot && !x.quit }))) };
+    return { ok: filmOf(s, start, turns, m!.code, me, m!.seats.map((x) => ({ name: x.quit?.name ?? x.name, bot: x.bot && !x.quit, crest: x.look?.crest, color: x.color }))) };
   }
-  /** Un joueur change de pseudo, ou ses places passent d'un invité à son compte. */
-  async reseat(from: string, to: string, name: string) {
+  /** Un joueur change de pseudo, de blason ou de couleur, ou ses places passent d'un invité à son compte. */
+  async reseat(from: string, to: string, name: string, look: Look) {
     const m = this.meta; if (!m) return;
     const taken = from !== to && m.seats.some((x) => x.uid === to || x.quit?.uid === to); if (taken) return;
-    for (const x of m.seats) { if (x.uid === from) { x.uid = to; if (m.status !== 'over') x.name = name; } if (x.quit?.uid === from) x.quit.uid = to; }
+    const i = m.seats.findIndex((x) => x.uid === from && !x.bot);
+    if (i >= 0 && m.status !== 'over') {
+      // Partie d'avant les couleurs : chacun garde celle de sa place, puis on applique le changement.
+      if (m.status === 'playing') recolor(m.seats.every((x) => x.color) ? this.colors() : assignColors(m.seats.map(() => undefined)), i, look.color, (k) => m.seats[k].bot).forEach((c, k) => { m.seats[k].color = c; });
+      m.seats[i].name = name; m.seats[i].look = look;
+    }
+    for (const x of m.seats) { if (x.uid === from) x.uid = to; if (x.quit?.uid === from) x.quit.uid = to; }
     for (const x of m.invited ?? []) if (x.uid === from) { x.uid = to; x.name = name; }
     if (m.host === from) m.host = to;
     this.put('meta', m); await this.publish();
@@ -302,9 +312,9 @@ export class Game extends DurableObject<Env> {
     const m = this.meta, me = this.seatOf(uid); if (!m) return err('Aucune partie avec ce code.', 404);
     if (m.status === 'over' && !m.recorded) await this.record();
     if (me < 0) return err('Tu ne joues pas dans cette partie.', 403);
-    const s = this.state, view = s ? viewFor(s, me) : null;
+    const s = this.state, view = s ? viewFor(s, me) : null, dressed = m.status === 'lobby' || m.seats.every((x) => x.color), colors = this.colors();
     return { ok: { code: m.code, status: m.status, theme: m.theme, me, host: m.host === uid, settings: view?.settings ?? ({ ...m.settings } as Settings),
-      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, committed: x.bot || !!this.orders[i] })), ...(m.status === 'lobby' ? { invited: (m.invited ?? []).map((x) => x.name) } : {}),
+      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, committed: x.bot || !!this.orders[i], crest: x.look?.crest, ...(dressed ? { color: colors[i] } : {}) })), ...(m.status === 'lobby' ? { invited: (m.invited ?? []).map((x) => x.name) } : {}),
       view, orders: this.orders[me] ?? null, replay: this.replays?.[me] ?? null, deadline: m.deadline, turnHours: m.turnHours, ...(m.status === 'over' ? { rematch: this.rematchInfo(me), film: this.read<Start>('rec')?.from } : {}) } };
   }
   private async publish() {
