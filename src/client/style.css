@@ -184,5 +184,5 @@ input[type='range']::-moz-range-track { height: 8px; border-radius: 4px; backgro
 /* Banque d'icônes : au trait par défaut, en image dans le thème fantastique (fantasy.css). */
 .art img { display: none; } .cardic.art { width: var(--art); height: var(--art); }
 .pic { display: flex; align-items: center; gap: 12px; } .pic > :last-child { flex: 1; min-width: 0; } .pic select { width: 100%; } .pic small { display: block; margin-top: 6px; }
-.folk small { display: flex; align-items: center; gap: 9px; text-align: left; } .folk-rule { display: flex; align-items: center; gap: 10px; } .chest .art { background: none; color: inherit; } .chest .art svg { width: 74px; height: 74px; }
+.folk small { display: flex; align-items: center; gap: 9px; text-align: left; } .folk em, .folk-rule em { color: var(--dim); font-size: 13px; line-height: 1.35; } @media (max-width: 640px) { .folk em { grid-column: 2; } } .folk-rule { display: flex; align-items: center; gap: 10px; } .chest .art { background: none; color: inherit; } .chest .art svg { width: 74px; height: 74px; }
 .power { display: none; }

@@ -2,14 +2,17 @@
 export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart';
 export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete';
-export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson';
+export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque';
 
 /** Pouvoirs passifs d'un peuple. Aucun ne demande de choix pendant le tour. */
 export interface FactionDef {
   name: string; desc: string;
+  /** Une phrase d'ambiance, montrée au choix du peuple. */ lore?: string;
   /** Effectifs affichés « ? ». */ hidden?: boolean;
   /** Une conquête peut réattaquer une fois. */ twice?: boolean;
   attack?: number; defense?: number; income?: number;
+  /** Attaque contre les neutres, creeps compris, à la place de `attack`. */ wild?: number;
+  /** Défense que lui opposent les neutres. */ wildDefense?: number;
   /** Défense d'une région dont aucune armée n'est partie ce tour. */ steady?: number;
   /** Renforts par conquête du tour précédent. */ perGain?: number;
   /** Ne touche pas les bonus de zone. */ noZones?: boolean;

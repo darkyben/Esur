@@ -1,6 +1,6 @@
 // IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
-import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
+import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, attackRate, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
   territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
@@ -23,13 +23,14 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   const out: Orders = { cards: [], deploy: [], moves: [] };
   if (!v.players[me]?.alive) return out;
   const dist = distances(map), hills = cfg.mode === 'collines' ? map.hills : [];
-  const { twice, flying, noZones, perGain = 0, attack = cfg.attack } = FACTIONS[v.players[me].faction];
+  const { twice, flying, noZones, perGain = 0 } = FACTIONS[v.players[me].faction];
+  const attackOn = (t: number) => attackRate(cfg, v.players[me].faction, v.owner[t]), wildDefense = wildDefenseRate(cfg, v.players[me].faction);
   const enemyAt = (t: number) => v.owner[t] >= 0 && v.owner[t] !== me;
   const guess = g.guess + v.turn * g.guessGrow;
   const army = v.armies.map((a, t) => a ?? (v.owner[t] >= 0 ? guess * (FACTIONS[v.players[v.owner[t]].faction].hidden ? g.hidden : 1) : terr[t].neutral));
   const own: number[] = [];
   for (let t = 0; t < n; t++) if (v.owner[t] === me) own.push(t);
-  const defRate = (t: number) => (enemyAt(t) ? foeDefense(FACTIONS[v.players[v.owner[t]].faction]) ?? cfg.defense : cfg.defense);
+  const defRate = (t: number) => (enemyAt(t) ? foeDefense(FACTIONS[v.players[v.owner[t]].faction]) ?? cfg.defense : wildDefense);
 
   let budget = v.income;
   for (const c of v.cards) {
@@ -88,7 +89,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   const deployed = new Array<number>(n).fill(0);
   const targets = new Map<number, { from: number; n: number; left: number }>();
   const need = (t: number, extra: number) => {
-    const d = Math.max(0, Math.round(army[t] + extra));
+    const d = Math.max(0, Math.round(army[t] + extra)), attack = attackOn(t);
     let k = Math.max(1, Math.floor(d / attack) - 1);
     while (!fight(k, d, attack, defRate(t), cfg.guard).captured) k++;
     return { k, loss: fight(k, d, attack, defRate(t), cfg.guard).lostA };

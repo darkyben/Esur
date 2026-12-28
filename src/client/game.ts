@@ -1,4 +1,4 @@
-import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, PLAYABLE, UNKNOWN, fight, guardOf, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, PLAYABLE, UNKNOWN, attackRate, fight, guardOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
 import { art, cardArt, folkArt, powerArt } from './art';
 import { MapView, type Arrow } from './mapview';
@@ -114,8 +114,10 @@ export class GameScreen {
   }
   private enemy(t: number) { const a = this.v.armies[t]; if (a === null) return null; return this.draft.cards.some((c) => c.target === t && this.typeOf(c.id) === 'bombe') ? Math.floor(a / 2) : a; }
   private typeOf(id: number) { return this.v.cards.find((k) => k.id === id)?.type; }
-  private defRate(t: number) { const o = this.v.owner[t]; return o >= 0 ? FACTIONS[this.v.players[o].faction].defense ?? this.p.settings.defense : this.p.settings.defense; }
-  private forecast(m: Move) { const d = this.enemy(m.to); return d === null ? null : { d, ...fight(m.n, d, this.p.settings.attack, this.defRate(m.to), this.p.settings.guard) }; }
+  private defRate(t: number) { const o = this.v.owner[t]; return o >= 0 ? FACTIONS[this.v.players[o].faction].defense ?? this.p.settings.defense : wildDefenseRate(this.p.settings, this.v.players[this.p.me].faction); }
+  /** Mon attaque contre `t` : elle dépend de mon peuple et de qui tient la région. */
+  private attRate(t: number) { return attackRate(this.p.settings, this.v.players[this.p.me].faction, this.v.owner[t]); }
+  private forecast(m: Move) { const d = this.enemy(m.to); return d === null ? null : { d, ...fight(m.n, d, this.attRate(m.to), this.defRate(m.to), this.p.settings.guard) }; }
   /** Armées pouvant recevoir un ordre depuis t (conquête prévue comprise pour la Horde). */
   private movable(t: number): number {
     if (this.v.owner[t] === this.p.me) return this.strength(t) - this.guard;
@@ -304,7 +306,7 @@ export class GameScreen {
     } }, 'Choisir ce peuple');
     const cards = offer.map((f) => h('button', { class: 'folk', 'aria-pressed': 'false', onclick: () => {
       got = f; ok.disabled = false; cards.forEach((c, i) => { const on = offer[i] === f; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
-    } }, folkArt(f, 72), h('strong', {}, FACTIONS[f].name), h('small', {}, powerArt(f), h('span', {}, FACTIONS[f].desc))));
+    } }, folkArt(f, 72), h('strong', {}, FACTIONS[f].name), h('small', {}, powerArt(f), h('span', {}, FACTIONS[f].desc)), FACTIONS[f].lore && h('em', {}, FACTIONS[f].lore)));
     this.folk = h('div', { class: 'veil' }, h('div', { class: 'modal folks', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Choisis ton peuple' }, h('h2', {}, 'Choisis ton peuple'),
       h('p', {}, 'Pour toute la partie. Tes adversaires le découvriront à la fin du premier tour.'), h('div', { class: 'folk-list' }, cards), ok, h('button', { class: 'btn', onclick: () => this.fold() }, 'Voir la carte d’abord')));
     document.body.append(this.folk); cards[0].focus({ preventScroll: true });
@@ -355,7 +357,7 @@ export class GameScreen {
     const side = (t: number, n: string) => h('div', { class: 'end-pt' }, this.view.thumb(t), h('strong', {}, this.tn(t)), h('span', {}, n));
     if (m) {
       const max = m.n + this.avail(m.from), e = this.enemy(m.to), own = this.v.owner[m.to] === this.p.me, has = (n: number | null) => (n === null ? 'effectif inconnu' : plural(n, 'armée'));
-      let min = 0; if (e !== null && !own) { min = 1; while (min <= max && !fight(min, e, this.p.settings.attack, this.defRate(m.to), this.p.settings.guard).captured) min++; }
+      let min = 0; if (e !== null && !own) { min = 1; while (min <= max && !fight(min, e, this.attRate(m.to), this.defRate(m.to), this.p.settings.guard).captured) min++; }
       const fore = h('p', {}), tell = (n: number) => { const f = this.foreText({ ...m, n }); fore.className = 'fore ' + f[0]; fore.textContent = f[1]; }; tell(m.n);
       kids.push(h('div', { class: 'duel ' + (own ? 'blue' : 'red') }, side(m.from, has(this.v.owner[m.from] === this.p.me ? this.strength(m.from) : null)), icon('arrow', 44), side(m.to, has(own ? this.strength(m.to) : e))),
         this.slider(m.n, max, (n) => { m.n = n; this.trimChains(); this.changed(); }, (n) => { tell(n); m.n = n; this.drawMap(); }, min > 1 || e === 0 ? min : 0), fore, buttons('OK'));
@@ -662,5 +664,5 @@ export function rules(p?: Packet) {
     s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),
     s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre. Tout le monde connaît leur place dès le départ, même dans le brouillard. Si un coffre est pris hors de ta vue, il reste affiché jusqu’à ce que tu revoies la région. Celui qui prend la région gagne une carte au hasard, une seule fois.`),
     s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), 'Au premier tour, chacun choisit entre trois peuples tirés au hasard. Ils restent secrets jusqu’à la fin de ce tour.'),
-    s?.factions && PLAYABLE.map((f) => h('p', { class: 'folk-rule' }, folkArt(f, 40), h('span', {}, h('b', {}, FACTIONS[f].name + '. '), FACTIONS[f].desc)))));
+    s?.factions && PLAYABLE.map((f) => h('p', { class: 'folk-rule' }, folkArt(f, 40), h('span', {}, h('b', {}, FACTIONS[f].name + '. '), FACTIONS[f].desc, FACTIONS[f].lore && h('em', {}, ' ' + FACTIONS[f].lore))))));
 }

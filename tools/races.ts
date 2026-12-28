@@ -10,6 +10,8 @@ export const RACES: Record<string, FactionDef> = {
   ...Object.fromEntries([1.5, 2, 2.5, 3, 4].map((x) => ['nuee' + x, { name: `Nuée +${x}`, desc: '', perGain: x, noZones: true, defense: 0.35 }])),
   ...Object.fromEntries([1.5, 2, 3].map((x) => ['nueed' + x, { name: `Nuée +${x}, défense normale`, desc: '', perGain: x, noZones: true }])),
   aeriens1: { name: 'Aériens +1', desc: '', flying: true, guard: true, income: 1 }, aeriens2: { name: 'Aériens +2', desc: '', flying: true, guard: true, income: 2 }, aeriens3: { name: 'Aériens +3', desc: '', flying: true, guard: true, income: 3 },
+  // La Traque : bonus contre les neutres et les creeps, malus contre les joueurs (w = attaque contre les neutres, d = défense des neutres, a = attaque contre les joueurs, g = sa défense)
+  ...Object.fromEntries(([[0.8, 0.7, 0.6, 0.7], [0.8, 0.7, 0.5, 0.7], [1, 0.7, 0.5, 0.7], [0.8, 0.7, 0.5, 0.6], [0.8, 0.2, 0.6, 0.7], [0.8, 0.2, 0.5, 0.7], [0.8, 0.2, 0.5, 0.6], [0.8, 0.2, 0.4, 0.7], [0.8, 0.2, 0.5, 0.5], [0.6, 0.2, 0.5, 0.7]] as const).map(([w, d, a, g]) => [`traque_w${w}_d${d}_a${a}_g${g}`, { name: 'Traque', desc: '', wild: w, wildDefense: d, attack: a, defense: g }])),
   // Témoins : leur force réelle est connue d'avance par construction.
   t_m2: { name: 'Témoin −2', desc: '', income: -2 }, t_m1: { name: 'Témoin −1', desc: '', income: -1 },
   t_p1: { name: 'Témoin +1', desc: '', income: 1 }, t_p2: { name: 'Témoin +2', desc: '', income: 2 },

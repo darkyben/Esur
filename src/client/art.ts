@@ -23,6 +23,7 @@ const FOLK_ART: Partial<Record<FactionId, [Icone, Icone, string]>> = {
   horde: ['orc', 'haches-croisees', 'ordre'],
   bastion: ['fort-bouclier', 'bouclier-a-pointes', 'rempart'],
   moisson: ['epis', 'plus-1', 'renfort'],
+  traque: ['patte', 'piege', 'chest'],
 };
 const folk = (f: FactionId) => FOLK_ART[f] ?? (['etoile', 'etoile-eclat', 'hill'] as const);
 export const folkArt = (f: FactionId, size?: number) => art(folk(f)[0], folk(f)[2], size);

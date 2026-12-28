@@ -236,3 +236,17 @@ describe('choix du peuple au premier tour', () => {
     expect(s.players[0].faction).toBe(mine); for (const p of s.players) expect(p.offer).toContain(p.faction);
   });
 });
+
+describe('la Traque', () => {
+  /** Attaque depuis `rennes` vers une région voisine, tenue par `owner` avec `d` armées. */
+  const hit = (faction: 'traque' | 'aucun', n: number, owner: number, d: number, creep = false) => {
+    const s = createGame(2, 1, { mapId: 'bretagne', order: 'cyclique', factions: true, mode: 'conquete' }, [faction, 'aucun']), T = MAPS.bretagne.territories, a = T.findIndex((t) => t.id === 'rennes'), b = T.findIndex((t) => t.id === 'vitre');
+    s.owner.fill(NEUTRAL); s.armies.fill(2); s.owner[T.findIndex((t) => t.id === 'brest')] = 1; s.owner[a] = 0; s.armies[a] = n; s.owner[b] = owner; s.armies[b] = d; if (creep) s.creeps = [b];
+    const r = resolveTurn(s, [sanitize(s, 0, { ...none, moves: [{ from: a, to: b, n }] }), none]).state; return { taken: r.owner[b] === 0, left: r.armies[b], cards: r.players[0].cards.length };
+  };
+  it('prend un neutre avec 2 armées et un creep avec 4, là où il en faut 3 et 6', () => {
+    expect(hit('traque', 2, NEUTRAL, 2)).toMatchObject({ taken: true, left: 1 }); expect(hit('aucun', 2, NEUTRAL, 2).taken).toBe(false); expect(hit('aucun', 3, NEUTRAL, 2).taken).toBe(true);
+    expect(hit('traque', 4, NEUTRAL, CREEP_ARMIES, true)).toEqual({ taken: true, left: 1, cards: 1 }); expect(hit('aucun', 5, NEUTRAL, CREEP_ARMIES, true).taken).toBe(false); expect(hit('aucun', 6, NEUTRAL, CREEP_ARMIES, true).taken).toBe(true);
+  });
+  it('frappe moins fort les joueurs', () => { expect(hit('traque', 10, 1, 10).left).toBe(5); expect(hit('aucun', 10, 1, 10).left).toBe(4); });
+});

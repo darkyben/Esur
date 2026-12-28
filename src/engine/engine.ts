@@ -32,9 +32,10 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
   horde: { name: 'La Horde', desc: 'Les armées qui prennent un territoire peuvent réattaquer une fois dans le même tour.', twice: true },
   bastion: { name: 'Le Bastion', desc: 'Tes défenseurs tuent 0,8 attaquant au lieu de 0,7.', defense: 0.8 },
   moisson: { name: 'La Moisson', desc: '+1 armée par tour.', income: 1 },
+  traque: { name: 'La Traque', desc: 'Chaque attaquant tue 1 neutre ou creep au lieu de 0,6, mais seulement 0,5 défenseur d’un joueur.', lore: 'Ils lisent la moindre piste et prennent toute bête au piège. Face à une armée en rang, leurs lames courtes ne suffisent plus.', wild: 1, attack: 0.5 },
 };
 /** Peuples proposés aux joueurs. Les autres peuples de FACTIONS ne servent qu'aux simulations. */
-export const PLAYABLE: FactionId[] = ['voile', 'horde', 'bastion', 'moisson'];
+export const PLAYABLE: FactionId[] = ['voile', 'horde', 'bastion', 'moisson', 'traque'];
 export const OFFER_SIZE = 3;
 export const RAMPART_DEFENSE = 1;
 
@@ -161,6 +162,11 @@ export function flightPath(map: MapDef, owner: number[], p: number, from: number
   while (q.length) for (const a of map.territories[q.pop()!].adj) if (owner[a] === p && !seen[a]) { if (a === to) return true; seen[a] = 1; q.push(a); }
   return false;
 }
+
+/** Facteur d'attaque d'un peuple contre une région tenue par `owner` : les neutres peuvent avoir le leur. */
+export const attackRate = (cfg: Settings, faction: FactionId, owner: number) => { const f = FACTIONS[faction]; return (owner === NEUTRAL ? f.wild : undefined) ?? f.attack ?? cfg.attack; };
+/** Facteur de défense des neutres face à un peuple. */
+export const wildDefenseRate = (cfg: Settings, faction: FactionId) => FACTIONS[faction].wildDefense ?? cfg.defense;
 
 /** Issue d'un combat, sans hasard. */
 export function fight(n: number, d: number, attack: number, defense: number, guard = false): { lostA: number; lostD: number; captured: boolean } {
@@ -336,8 +342,8 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       }
       const d = s.armies[m.to];
       const foe = def >= 0 ? FACTIONS[s.players[def].faction] : null;
-      const rate = rampart.has(m.to) ? RAMPART_DEFENSE : (!left.has(m.to) && foe?.steady) || (foe?.defense ?? cfg.defense);
-      const r = fight(n, d, power.attack ?? cfg.attack, rate, cfg.guard);
+      const rate = rampart.has(m.to) ? RAMPART_DEFENSE : (!left.has(m.to) && foe?.steady) || (foe ? foe.defense ?? cfg.defense : wildDefenseRate(cfg, s.players[p].faction));
+      const r = fight(n, d, attackRate(cfg, s.players[p].faction, def), rate, cfg.guard);
       if (r.captured) {
         s.armies[m.from] -= n; s.owner[m.to] = p; s.armies[m.to] = n - r.lostA;
         fresh[m.to] = 0; again[m.to] = FACTIONS[s.players[p].faction].twice && !useAgain ? n - r.lostA : 0;
