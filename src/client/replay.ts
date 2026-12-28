@@ -117,7 +117,7 @@ export class ReplayScreen {
     else if (L.preset === 'detail' && e) this.caption(tell(e, { me: this.film.me, who: this.who, tn: this.tn }), 'p' in e ? e.p : -1);
     else this.caption('', -1);
     if (this.follow && L.preset === 'detail' && e && i !== this.aimed) {
-      this.aimed = i; const at = e.k === 'move' ? [e.from!, e.to] : e.k === 'annule' ? [e.from, e.to] : e.k === 'deploy' ? [e.t] : e.k === 'coffre' ? [e.hill] : (e.k === 'card' || e.k === 'renait' || e.k === 'effet' || e.k === 'leurre') && e.t !== undefined ? [e.t] : [];
+      this.aimed = i; const at = e.k === 'move' ? [e.from!, e.to] : e.k === 'annule' ? [e.from, e.to] : e.k === 'deploy' ? [e.t] : e.k === 'coffre' ? [e.hill] : e.k === 'tresor' ? e.ts : (e.k === 'card' || e.k === 'renait' || e.k === 'effet' || e.k === 'leurre' || e.k === 'embuscade' || e.k === 'boum') && e.t !== undefined ? [e.t] : [];
       if (at.length) this.view.frameOn(at, 380 / Math.max(1, this.speed));
     }
   }

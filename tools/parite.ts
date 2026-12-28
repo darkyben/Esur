@@ -56,7 +56,7 @@ function shake(s: GameState) {
   const n = s.owner.length, P = s.players.length, T = MAPS[s.settings.mapId].territories, spread = maybe(0.5);
   if (maybe(0.5)) for (let t = 0; t < n; t++) if (maybe(0.6)) { let o = int(P + 1) - 1; if (spread) { const a = s.owner[pick(T[t].adj)]; if (a >= 0) o = a; } if (o < 0 || s.players[o].alive) { s.owner[t] = o; s.armies[t] = int(maybe(0.1) ? 40 : 8); if (o >= 0 && s.creeps?.includes(t)) s.creeps = s.creeps.filter((x) => x !== t); } }
   if (maybe(0.25)) { const p = int(P); let left = 1 + int(2); s.owner.forEach((o, t) => { if (o === p && left-- <= 0) s.owner[t] = maybe(0.7) ? (p + 1) % P : -1; }); }
-  if (maybe(0.2)) { const goals = s.players[0].mission ?? MAPS[s.settings.mapId].hills, p = int(P); if (s.players[p].alive) for (const t of s.players[p].mission ?? goals) if (maybe(0.9)) { s.owner[t] = p; s.armies[t] = 9; } }
+  if (maybe(0.2)) { const goals = s.players[0].mission ?? MAPS[s.settings.mapId].hills, first = int(P), two = !!s.players[0].mission && maybe(0.4); for (const p of two ? [first, (first + 1) % P] : [first]) if (s.players[p].alive) for (const t of s.players[p].mission ?? goals) if (maybe(0.9)) { s.owner[t] = p; s.armies[t] = 9; } }
   s.players.forEach((q, p) => { // au bord de l'élimination ou de la renaissance, avec parfois des traces de déguisement
     const f = FACTIONS[q.faction]; if (!q.alive || !(f.rebirth || f.disguise) || maybe(0.5)) return;
     if (f.disguise && !q.bare) for (let k = int(4); k > 0; k--) { const t = int(n); if (s.owner[t] === -1) (s.decoy ??= {})[t] = { n: int(5), who: [p] }; }
@@ -208,7 +208,7 @@ let holes: string[] = [];
 try {
   numbers(); await campaign(SCALE); holes = await uncovered();
   // Les situations rares dépendent du hasard : on insiste avant de conclure qu'une règle n'est pas éprouvée.
-  for (let k = 0; k < 4 && holes.length && !failed; k++) { console.log(`  ${holes.length} morceau(x) de règle pas encore atteint(s), essais supplémentaires`); await campaign(1); holes = await uncovered(); }
+  for (let k = 0; k < 4 && holes.length && !failed; k++) { console.log(`  ${holes.length} morceau(x) de règle pas encore atteint(s), essais supplémentaires`); for (const h of holes) console.log('    ' + h.slice(0, 300)); await campaign(1); holes = await uncovered(); }
 } catch (e: any) { console.error('✗ Le moteur Rust refuse une demande : ' + e.message); failed++; }
 rust.close(); session.disconnect();
 if (!failed && holes.length) { console.error(`✗ ${holes.length} morceau(x) de règle que les essais n'atteignent jamais : la parité n'y est pas prouvée. Enrichir tools/parite.ts.`); for (const h of holes) console.error('    ' + h); }

@@ -300,7 +300,7 @@ fn set_lure(s: &mut State, played: &mut [Lure], p: usize, t: usize) {
 /// Tue `n` armées hors combat ; s'il n'y en a pas assez de vraies, les imaginaires tombent.
 fn cull(s: &mut State, t: usize, n: i32) {
     let k = n.min(s.armies[t]); s.armies[t] -= k;
-    if let Some(l) = s.lures.iter_mut().find(|l| l.t == t) { l.n -= n - k; if l.n <= 0 { drop_lure(s, t); } }
+    if let Some(l) = s.lures.iter_mut().find(|l| l.t == t && !l.zero) { l.n -= n - k; if l.n <= 0 { drop_lure(s, t); } }
 }
 fn project(c: &Ctx, s: &State, p: usize, vis: &Set, hush: bool) -> (Vec<i8>, Vec<i32>) {
     let (map, light) = (c.map, c.cfg.fog == Fog::Leger); let hills = c.cfg.mode == Mode::Collines;

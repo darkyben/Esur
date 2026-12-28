@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FACTIONS, MAPS, UNKNOWN, createGame, flightPath, nextRandom, resolveTurn, sanitize, viewFor, type Orders } from '../src/engine/engine';
+import { cardArmies, FACTIONS, MAPS, UNKNOWN, createGame, flightPath, nextRandom, resolveTurn, sanitize, viewFor, type Orders } from '../src/engine/engine';
 import { Minds } from '../src/ai/minds';
 import { follow, newMemory } from '../src/ai/memory';
 import { GENES } from '../src/ai/bot';
@@ -14,7 +14,8 @@ describe('IA qui réfléchit', () => {
     let s = createGame(4, 5, { mode: 'conquete', creep: true }); const m = new Minds(), rand = seeded(1);
     for (let k = 0; k < 5; k++) {
       const o = s.players.map((_, p) => m.orders(viewFor(s, p), rand));
-      o.forEach((x, p) => { expect(sanitize(s, p, x)).toEqual(x); expect(x.deploy.reduce((a, d) => a + d.n, 0)).toBeGreaterThanOrEqual(viewFor(s, p).income); });
+      o.forEach((x, p) => { const v = viewFor(s, p), sorted = (y: Orders) => ({ ...y, cards: y.cards.slice().sort((a, b) => a.id - b.id) }); // les cartes payantes passent en dernier
+        expect(sorted(sanitize(s, p, x))).toEqual(sorted(x)); expect(x.deploy.reduce((a, d) => a + d.n, 0)).toBe(x.cards.reduce((a, c) => a + cardArmies(s.settings, v.cards.find((k) => k.id === c.id)!.type), v.income)); });
       s = resolveTurn(s, o, false).state;
     }
   });

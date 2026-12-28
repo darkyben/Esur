@@ -505,7 +505,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   /** Tue `n` armées hors combat ; s'il n'y en a pas assez de vraies, les imaginaires tombent. */
   const cull = (t: number, n: number) => {
     const k = Math.min(n, s.armies[t]), l = s.lures?.find((x) => x.t === t); s.armies[t] -= k;
-    if (l) { l.n -= n - k; if (l.n <= 0) dropLure(t); }
+    if (l && !l.zero) { l.n -= n - k; if (l.n <= 0) dropLure(t); }
   };
 
   /** Le piège se découvre : on attaque la région, ou ses armées en sortent. */
