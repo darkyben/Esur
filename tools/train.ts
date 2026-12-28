@@ -1,5 +1,5 @@
 // Entraîne l'IA par auto-jeu : stratégie d'évolution (CEM à covariance diagonale) contre un vivier d'anciennes versions.
-// npm run train -- [générations] [collines|conquete]
+// npm run train -- [générations] [collines|conquete|mission]
 import { isMainThread } from 'node:worker_threads';
 import fs from 'node:fs';
 import { GENES, GENE_KEYS, type Genome } from '../src/ai/bot';

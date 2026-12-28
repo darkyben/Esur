@@ -9,7 +9,7 @@ import './carte.css';
 import './fantasy.css';
 import { modeArt } from './art';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
-import { MAX_SEATS, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
+import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { acceptLink, friendsPage, picker } from './friends';
 import { GameScreen, rules, shareGame } from './game';
 import { auth, past, profile, type Host } from './profile';
@@ -82,8 +82,8 @@ function identify(then: () => void) {
   inp.focus();
 }
 
-const MODES: Record<NewGame['mode'], string> = { conquete: 'Conquête', collines: 'Trois collines' };
-const MODE_HELP: Record<NewGame['mode'], string> = { conquete: 'Le dernier en jeu gagne.', collines: 'Tenir les trois collines en fin de tour donne la victoire. Chacune coûte 2 renforts par tour.' };
+const MODES = MODE_NAMES;
+const MODE_HELP: Record<NewGame['mode'], string> = { conquete: 'Le dernier en jeu gagne.', collines: 'Tenir les trois collines en fin de tour donne la victoire. Chacune coûte 2 renforts par tour.', mission: 'Chacun reçoit quatre territoires éparpillés, connus de lui seul. Les tenir tous en fin de tour donne la victoire.' };
 const FOGS: [NewGame['fog'], string][] = [['normal', 'Normal'], ['leger', 'Léger'], ['aucun', 'Aucun']];
 const check = (label: string, help: string, on: boolean, set: (v: boolean) => void) => {
   const i = h('input', { type: 'checkbox', checked: on, onchange: () => set(i.checked) }) as HTMLInputElement;

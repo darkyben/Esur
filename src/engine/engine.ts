@@ -3,13 +3,15 @@ import { bretagne2 } from './maps/bretagne2';
 import { japon } from './maps/japon';
 import { taiwan } from './maps/taiwan';
 import { tremac } from './maps/tremac';
-import type { CardType, Decoy, FactionDef, FactionId, GameEvent, GameState, MapDef, Orders, Patch, PlayerState, SeenEvent, Settings, View } from './types';
+import type { CardType, Decoy, FactionDef, FactionId, GameEvent, GameMode, GameState, MapDef, Orders, Patch, PlayerState, SeenEvent, Settings, View } from './types';
 export * from './types';
 
 export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan, tremac };
 /** Cartes proposées à la création. La première Bretagne reste dans MAPS pour relire les anciennes parties. */
 export const OFFERED = ['bretagne2', 'japon', 'taiwan', 'tremac'];
 export const isMap = (id: unknown): id is string => typeof id === 'string' && OFFERED.includes(id);
+export const GAME_MODES: GameMode[] = ['conquete', 'collines', 'mission'];
+export const isMode = (m: unknown): m is GameMode => GAME_MODES.includes(m as GameMode);
 export const NEUTRAL = -1, UNKNOWN = -2;
 export const CARD_TYPES: CardType[] = ['renfort', 'echange', 'bombe', 'eclaireur', 'rempart'];
 
@@ -128,9 +130,45 @@ export function createGame(count: number, seed: number, opts: Partial<Settings> 
   order.forEach((slot, p) => starts[slot].forEach((t) => { s.owner[t] = p; s.armies[t] = settings.startArmies; }));
   s.cycle = shuffle(s.players.map((_, i) => i), s);
   if (settings.creep) { s.creeps = placeCreeps(map, starts, s); for (const t of s.creeps) s.armies[t] = CREEP_ARMIES; for (const p of s.players) p.chests = s.creeps; }
+  if (settings.mode === 'mission') dealMissions(map, order.map((slot) => starts[slot]), s).forEach((m, p) => { s.players[p].mission = m; });
   // Tirages indépendants : deux joueurs peuvent recevoir les mêmes peuples.
   if (settings.factions && !factions) for (const p of s.players) p.offer = shuffle(offered(settings), s).slice(0, OFFER_SIZE);
   return s;
+}
+/** Territoires à tenir par joueur en mode Mission. */
+export const MISSION_SIZE = 4;
+/**
+ * Tire la mission de chacun : des territoires éparpillés, dans des zones différentes, hors des départs et des creeps, jamais communs à deux joueurs.
+ * Parmi plusieurs tirages, on garde celui où les missions sont les plus proches en difficulté.
+ */
+function dealMissions(map: MapDef, homes: number[][], s: { rng: number; creeps?: number[] }): number[][] {
+  const D = distances(map), T = map.territories, starts = new Set(homes.flat()), span = Math.max(...D.map((r) => Math.max(...r)));
+  const pool = T.map((_, t) => t).filter((t) => !starts.has(t) && !s.creeps?.includes(t)), to = (h: number[], t: number) => Math.min(...h.map((u) => D[t][u]));
+  // Aller loin coûte, et plus encore quand un adversaire est mieux placé.
+  const effort = (p: number, m: number[]) => m.reduce((a, t) => { const d = to(homes[p], t); return a + d + Math.max(0, d - Math.min(...homes.filter((_, q) => q !== p).map((h) => to(h, t)))) * 0.5; }, 0);
+  let best: number[][] = [], bs = Infinity;
+  for (let k = 0; k < 60; k++) {
+    const used = new Set<number>(), out: number[][] = [];
+    for (const home of homes) {
+      const m: number[] = [];
+      // L'écart voulu baisse seulement si la carte est trop petite pour le tenir.
+      for (let gap = Math.max(2, Math.round(span * 0.35)), miss = 0; m.length < MISSION_SIZE; miss++) {
+        if (miss > 60 && gap > 0) { gap--; miss = 0; }
+        const t = pool[Math.floor(nextRandom(s) * pool.length)];
+        if (used.has(t) || (gap > 0 && (to(home, t) < 2 || m.some((u) => D[t][u] < gap || T[u].region === T[t].region)))) continue;
+        m.push(t); used.add(t);
+      }
+      out.push(m.sort((a, b) => a - b));
+    }
+    const e = out.map((m, p) => effort(p, m)), score = Math.max(...e) - Math.min(...e);
+    if (score < bs) { bs = score; best = out; }
+  }
+  return best;
+}
+/** Ceux qui tiennent toute leur mission, le mieux placé d'abord : à égalité au même tour, le plus de territoires, puis d'armées, puis l'ordre de passage. */
+function missionWinner(s: GameState, order: number[]): number {
+  const size = (p: number) => { let land = 0, arm = 0; s.owner.forEach((o, t) => { if (o === p) { land++; arm += s.armies[t]; } }); return land * 1e6 + arm; };
+  return order.filter((p) => s.players[p].alive && s.players[p].mission?.every((t) => s.owner[t] === p)).sort((a, b) => size(b) - size(a))[0] ?? -1;
 }
 /** Ce joueur doit-il encore choisir son peuple ? */
 export const mustChoose = (s: GameState, p: number) => s.turn === 1 && s.winner === null && !!s.players[p]?.alive && !!s.players[p].offer && s.players[p].faction === 'aucun';
@@ -271,6 +309,8 @@ export function viewFor(s: GameState, p: number): View {
     ...(me?.zones ? { zones: me.zones.length } : {}), ...(s.curses?.some((c) => vis[c.t]) ? { curses: s.curses.filter((c) => vis[c.t]) } : {}), ...brokenFor(s, p),
     ...(me?.gains !== undefined ? { gains: me.gains } : {}), ...(disguised(s, p) ? { disguised: true as const } : {}), ...(me && FACTIONS[me.faction].regicide ? { crown: crownFor(leaders(s), p) } : {}),
     creeps: knownChests(s, p, vis),
+    ...(me?.mission ? { mission: me.mission } : {}),
+    ...(me?.mission && s.winner !== null ? { missions: s.players.map((x) => x.mission ?? []) } : {}),
     winner: s.winner, winBy: s.winBy,
   };
 }
@@ -484,8 +524,9 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   // Le faux peuple lu par les autres : tiré une fois, quand les peuples sont révélés.
   for (const pl of s.players) if (FACTIONS[pl.faction].disguise && !pl.guise) { const l = PLAYABLE.filter((f) => !FACTIONS[f].disguise); pl.guise = l[Math.floor(nextRandom(s) * l.length)]; }
   const alive = s.players.flatMap((pl, p) => (pl.alive ? [p] : []));
-  const h = map.hills, king = s.owner[h[0]];
+  const h = map.hills, king = s.owner[h[0]], done = cfg.mode === 'mission' ? missionWinner(s, order) : -1;
   if (cfg.mode === 'collines' && king >= 0 && h.every((t) => s.owner[t] === king)) { s.winner = king; s.winBy = 'collines'; }
+  else if (done >= 0) { s.winner = done; s.winBy = 'mission'; }
   else if (alive.length === 1) { s.winner = alive[0]; s.winBy = 'elimination'; }
   if (s.winner === null) {
     for (const p of alive) if (captured.has(p)) {

@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { isMode } from '../engine/engine';
 import { cleanName, type Archive, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
 import { statsOf, type ResultRow, type Tally } from '../engine/results';
 import { hex, sha, type Env, type Res } from './index';
@@ -235,7 +236,7 @@ export class Hub extends DurableObject<Env> {
     const seats = r.seats.map((x, i): SeatResult => ({ name: cleanName(String(x?.name ?? '')) || 'Joueur', bot: i > 0, rank: Math.max(1, int(x?.rank, n)), ...(i === 0 && x?.quit ? { quit: true } : {}) }));
     const tally = a.tally.map((t): Tally => ({ conquests: int(t?.conquests, 1e5), destroyed: int(t?.destroyed, 1e7), lost: int(t?.lost, 1e7), chests: int(t?.chests, 1e4) }));
     const map = String(a.map).replace(/[^a-z0-9-]/gi, '').slice(0, 40), code = `solo:${uid}:${r.id}`, now = Date.now(), ended = int(r.ended, now) || now;
-    this.record({ code, solo: true, ended, mode: r.mode === 'conquete' ? 'conquete' : 'collines', map, theme: r.theme === 'spatial' ? 'spatial' : 'fantastique', turns: int(r.turns, 1000), by: r.by === 'collines' || r.by === 'elimination' ? r.by : null, seats }, [{ uid, seat: 0, tally: tally[0] }]);
+    this.record({ code, solo: true, ended, mode: isMode(r.mode) ? r.mode : 'conquete', map, theme: r.theme === 'spatial' ? 'spatial' : 'fantastique', turns: int(r.turns, 1000), by: r.by === 'collines' || r.by === 'elimination' || r.by === 'mission' ? r.by : null, seats }, [{ uid, seat: 0, tally: tally[0] }]);
     this.sql.exec('INSERT OR IGNORE INTO archives VALUES (?, ?)', code, JSON.stringify({ map, from: Math.max(1, int(a.from, 1000)), frames: a.frames, tally } satisfies Archive));
     return { ok: true };
   }

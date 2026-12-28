@@ -1,7 +1,8 @@
 /** `eclaireur` est la Longue-vue : l'ancien nom reste pour les parties déjà commencées. */
 export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart';
 export type FogMode = 'normal' | 'leger' | 'aucun';
-export type GameMode = 'collines' | 'conquete';
+export type GameMode = 'collines' | 'conquete' | 'mission';
+export type WinBy = 'collines' | 'elimination' | 'mission';
 export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque' | 'corbeaux' | 'regicides' | 'ermites' | 'changelins' | 'phenix'
   | 'berserkers' | 'volatils' | 'hydre' | 'maudits' | 'parasites' | 'marchands' | 'fangeux';
 
@@ -62,7 +63,7 @@ export interface Settings {
 }
 
 export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
-export interface PlayerState { alive: boolean; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes ou combats du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number;
+export interface PlayerState { alive: boolean; /** Mode Mission : ses territoires à tenir. Secret, voir `viewFor`. */ mission?: number[]; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes ou combats du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number;
   /** Déguisement : le peuple que les autres lisent à la place du vrai, et s'il est tombé. */ guise?: FactionId; bare?: boolean;
   /** Zones déjà complétées au moins une fois, pour les peuples qui en vivent. */ zones?: number[];
   /** A déjà utilisé sa renaissance. */ reborn?: boolean; /** tour d'élimination */ out?: number }
@@ -81,7 +82,7 @@ export interface GameState {
   /** Régions maudites. */ curses?: Curse[];
   /** Mondes imaginés par l'IA seulement : le ou les joueurs en tête, quand on le sait. */
   crown?: number[];
-  winner: number | null; winBy?: 'collines' | 'elimination';
+  winner: number | null; winBy?: WinBy;
 }
 /** `by` a perdu la région `t`, qui ronge encore `left` tours celui qui la tient. */
 export interface Curse { t: number; by: number; left: number }
@@ -110,7 +111,7 @@ export type GameEvent =
   /** `hill` : territoire du coffre (une colline dans les anciennes parties, un creep sinon). */
   | { k: 'coffre'; p: number; hill: number; type: CardType | null }
   | { k: 'fragment'; p: number; complete: boolean }
-  | { k: 'victoire'; p: number; by: 'collines' | 'elimination' };
+  | { k: 'victoire'; p: number; by: WinBy };
 export type SeenEvent = GameEvent & { patch: Patch[] };
 
 /** Ce qu'un joueur a le droit de savoir. C'est la seule chose envoyée aux clients et aux IA. */
@@ -122,6 +123,10 @@ export interface View {
   /** Peuples proposés, tant que je n'ai pas choisi. */
   offer?: FactionId[];
   cards: Card[]; pieces: number; income: number;
+  /** Mode Mission : mes territoires à tenir. */
+  mission?: number[];
+  /** Partie finie : la mission de chacun est révélée. */
+  missions?: number[][];
   /** Mon compteur du tour précédent, si mon peuple en vit. */ gains?: number;
   /** Zones que j'ai complétées, si mon peuple en vit. */ zones?: number;
   /** Mes zones complètes dont le bonus est cassé. */ broken?: number[];
@@ -130,5 +135,5 @@ export interface View {
   /** Régicides : les joueurs en tête, contre qui mon bonus compte. Vide si c'est moi. */ crown?: number[];
   /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */
   creeps?: number[];
-  winner: number | null; winBy?: 'collines' | 'elimination';
+  winner: number | null; winBy?: WinBy;
 }

@@ -23,6 +23,8 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   const out: Orders = { cards: [], deploy: [], moves: [] };
   if (!v.players[me]?.alive) return out;
   const dist = distances(map), hills = cfg.mode === 'collines' ? map.hills : [];
+  // Ce qu'il faut tenir pour gagner : les collines pour tous, ou ma mission, que les autres ignorent comme j'ignore la leur.
+  const goals = v.mission ?? hills, goal = new Set(goals), held = goals.filter((t) => v.owner[t] === me).length;
   const { twice, flying, noZones, perGain = 0 } = FACTIONS[v.players[me].faction];
   const attackOn = (t: number) => attackRate(cfg, v.players[me].faction, v.owner[t], v.crown), wildDefense = wildDefenseRate(cfg, v.players[me].faction);
   const enemyAt = (t: number) => v.owner[t] >= 0 && v.owner[t] !== me;
@@ -62,14 +64,14 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     if (regionHeld[r]) x += g.deny * rv;
     if (v.creeps?.includes(t)) x += g.creep;
     let pull = 0;
-    for (const h of hills) {
+    for (const h of goals) {
       if (v.owner[h] === me) continue;
-      const heat = v.owner[h] >= 0 && hillOwner.get(v.owner[h])! >= 2 ? 2 : 1;
+      const heat = (hillOwner.get(v.owner[h]) ?? 0) >= 2 ? 2 : 1;
       pull = Math.max(pull, (g.hillPull * heat) / (1 + dist[t][h]));
       if (h === t) {
         x += g.hill;
-        if ((hillOwner.get(me) ?? 0) === hills.length - 1) x += g.hillFinish;
-        const k = v.owner[h] >= 0 ? hillOwner.get(v.owner[h])! : 0;
+        if (held === goals.length - 1) x += g.hillFinish;
+        const k = hillOwner.get(v.owner[h]) ?? 0;
         if (k >= 2) x += g.hillBlock * (k - 1);
       }
     }
@@ -94,7 +96,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     while (!fight(k, d, attack, defRate(t), cfg.guard).captured) k++;
     return { k, loss: fight(k, d, attack, defRate(t), cfg.guard).lostA };
   };
-  const wants = (t: number) => (terr[t].hill && hills.length ? g.guardHill : g.guard) * threat[t];
+  const wants = (t: number) => (goal.has(t) ? g.guardHill : g.guard) * threat[t];
 
   // Plus les armées s'accumulent sans servir, plus l'IA accepte de prendre des risques (évite les parties figées).
   const idle = own.reduce((a, t) => a + free[t], 0), patience = Math.max(0, 1 - idle / (v.income * 5));
@@ -133,7 +135,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   }
 
   // Défense puis poussée avec le reste du déploiement
-  const need2 = own.filter((t) => threat[t] > 0).sort((a, b) => (terr[b].hill ? 100 : 0) + threat[b] - (terr[a].hill ? 100 : 0) - threat[a]);
+  const need2 = own.filter((t) => threat[t] > 0).sort((a, b) => (goal.has(b) ? 100 : 0) + threat[b] - (goal.has(a) ? 100 : 0) - threat[a]);
   let def = Math.round(budget * g.defendShare);
   for (const t of need2) { const x = Math.min(def, budget, Math.max(0, Math.ceil(wants(t) - stock[t]))); if (x > 0) { deployed[t] += x; stock[t] += x; budget -= x; def -= x; } }
   if (budget > 0) {
@@ -194,7 +196,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   for (const c of v.cards) {
     if (c.type === 'rempart') {
       let b = -1, bs = g.rampart;
-      for (const t of own) { const s = (threat[t] - stock[t] * 0.3) * (terr[t].hill && hills.length ? 2 : 0.6); if (s > bs) { bs = s; b = t; } }
+      for (const t of own) { const s = (threat[t] - stock[t] * 0.3) * (goal.has(t) ? 2 : 0.6); if (s > bs) { bs = s; b = t; } }
       if (b >= 0) out.cards.push({ id: c.id, target: b });
     }
     if (c.type === 'echange' && out.moves.length) {

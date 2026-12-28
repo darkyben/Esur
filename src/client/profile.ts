@@ -1,5 +1,5 @@
 import { MAPS } from '../engine/engine';
-import { cleanName, type Archive, type Me, type PastGame, type Profile, type StatScope } from '../engine/protocol';
+import { MODE_NAMES, cleanName, type Archive, type Me, type PastGame, type Profile, type StatScope } from '../engine/protocol';
 import { countIn, type Stats } from '../engine/results';
 import { disablePush } from './push';
 import { api, deriveKey, flushSolo } from './session';
@@ -8,7 +8,7 @@ import { h, icon, modal, plural, s, store, toast } from './ui';
 /** Ce que l'accueil prête à ces pages. */
 export interface Host { shell(...kids: any[]): void; go(path: string): void; home(): void; me(): Me | null; setMe(m: Me | null): void; setRequests(n: number): void }
 const fail = (e: unknown) => toast((e as Error).message);
-const MODES: Record<string, string> = { collines: 'Trois collines', conquete: 'Conquête' };
+const MODES: Record<string, string> = MODE_NAMES;
 const num = (n: number) => n.toLocaleString('fr-FR');
 const nth = (n: number) => (n === 1 ? '1er' : n + 'e');
 const day = (t: number) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
@@ -157,7 +157,7 @@ export async function past(host: Host, id: number) {
   let game: PastGame, archive: Archive | null;
   try { ({ game, archive } = await api<{ game: PastGame; archive: Archive | null }>('/history/' + id)); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message)); return; }
   const order = game.seats.map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank), winner = order[0], tally = archive?.tally;
-  const why = game.by === 'collines' ? 'en tenant les trois collines' : game.by === 'elimination' ? 'en éliminant tout le monde' : '';
+  const why = game.by === 'collines' ? 'en tenant les trois collines' : game.by === 'mission' ? 'en remplissant sa mission secrète' : game.by === 'elimination' ? 'en éliminant tout le monde' : '';
   root.replaceChildren(
     h('section', { class: 'form' }, h('div', {}, h('strong', { class: 'big' }, outcome(game)), h('p', { class: 'note' }, `${winner.me && !game.quit ? 'Tu l’emportes' : winner.rank === 1 && game.by ? `${winner.name}${winner.quit ? ' (repris par l’IA)' : ''} l’emporte` : 'Partie arrêtée'}${game.by && why ? ' ' + why : ''}. ${MODES[game.mode] ?? game.mode}, ${plural(game.turns, 'tour')}, ${day(game.ended)}.`)),
       h('div', { class: 'scroll' }, h('table', { class: 'tbl board' }, h('thead', {}, h('tr', {}, ['Joueur', ...(tally ? ['Prises', 'Tuées', 'Pertes', 'Coffres'] : [])].map((x) => h('th', { scope: 'col' }, x)))),

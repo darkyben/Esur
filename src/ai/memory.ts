@@ -76,7 +76,7 @@ export function imagine(v: View, m: Memory, rand: () => number): GameState {
     players: v.players.map((p, i) => {
       const f = FACTIONS[p.faction], gains = i === me ? v.gains : f.perGain ? Math.round(3 + rand() * 6) : f.feast ? Math.floor(rand() * (f.feast + 1)) : undefined;
       // Un peuple qu'on lit n'est plus déguisé ; s'il l'est, on lit autre chose et on n'en sait rien.
-      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains, bare: !v.disguised, reborn: p.reborn, zones: zonesOf(v) }
+      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains, bare: !v.disguised, reborn: p.reborn, zones: zonesOf(v), mission: v.mission }
         : { alive: p.alive && owner.includes(i), faction: p.faction, bare: true, reborn: p.reborn, cards: p.alive && v.turn > per && rand() < 1 / per ? [{ id: 90000 + i, type: 'renfort' as const, from: 'fragments' as const, turn: v.turn }] : [], pieces: Math.floor(rand() * per), gains };
     }),
   };

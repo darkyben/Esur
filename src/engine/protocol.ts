@@ -1,5 +1,5 @@
 import type { Stats, Tally } from './results';
-import type { Orders, SeenEvent, Settings, View } from './types';
+import type { GameMode, Orders, SeenEvent, Settings, View, WinBy } from './types';
 export type Theme = 'fantastique' | 'spatial';
 export interface Seat { name: string; bot: boolean; committed: boolean }
 export interface Replay { turn: number; owner: number[]; armies: (number | null)[]; /** coffres connus avant la résolution */ creeps?: number[]; events: SeenEvent[] }
@@ -26,6 +26,7 @@ export interface Rematch {
   /** La revanche lancée. */
   code: string | null; map: string | null;
 }
+export const MODE_NAMES: Record<GameMode, string> = { conquete: 'Conquête', collines: 'Trois collines', mission: 'Mission secrète' };
 export const MAX_SEATS = 5;
 export interface GameSummary { code: string; status: Packet['status']; theme: Theme; turn: number; names: string[]; myTurn: boolean; deadline: number | null; /** absents des anciennes parties */ map?: string; mode?: Settings['mode'] }
 /** Une invitation reçue, tant que la partie n'a pas commencé. */
@@ -37,7 +38,7 @@ export interface Me { name: string; account: boolean }
 /** Un joueur dans une partie finie. `me` désigne celui qui lit. */
 export interface SeatResult { name: string; bot: boolean; rank: number; quit?: boolean; me?: boolean }
 /** Une ligne d'historique. */
-export interface PastGame { id: number; ended: number; solo: boolean; code: string | null; mode: Settings['mode']; map: string; theme: Theme; turns: number; rank: number; won: boolean; quit: boolean; by: 'collines' | 'elimination' | null; seats: SeatResult[] }
+export interface PastGame { id: number; ended: number; solo: boolean; code: string | null; mode: Settings['mode']; map: string; theme: Theme; turns: number; rank: number; won: boolean; quit: boolean; by: WinBy | null; seats: SeatResult[] }
 /** Le film d'une partie finie : un cliché par tour à partir du tour `from`, et les compteurs de chaque joueur (null si la partie date d'avant les statistiques). */
 export interface Archive { map: string; from: number; frames: string[]; tally: Tally[] | null }
 export interface Rival { name: string; games: number; wins: number; losses: number }

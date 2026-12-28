@@ -1,6 +1,6 @@
-import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, PLAYABLE, UNKNOWN, attackRate, fight, guardOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, MISSION_SIZE, PLAYABLE, UNKNOWN, attackRate, fight, guardOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
-import { art, cardArt, folkArt, powerArt } from './art';
+import { art, cardArt, modeArt, folkArt, powerArt } from './art';
 import { MapView, type Arrow } from './mapview';
 import { RematchBox, rematchLine } from './rematch';
 import type { Session } from './session';
@@ -84,7 +84,7 @@ export class GameScreen {
       }
       this.mode = 'plan'; this.draw();
       if (first) requestAnimationFrame(() => { this.home(false); if (this.p.status === 'over' && !this.p.rematch?.out.includes(this.p.me)) { this.view.fit(false); this.openEnd(); } });
-      if (this.v.offer) this.askFaction(); else this.fold();
+      if (this.v.offer) this.askFaction(); else { this.fold(); this.brief(); }
       return;
     }
     if (this.mode === 'plan') this.draw(); else this.drawHud();
@@ -256,19 +256,25 @@ export class GameScreen {
   }
   /** Petit écran : le mode d'emploi passe une seule fois par mode, puis laisse la place à la carte. */
   private hint() {
-    if (this.wide || this.locked || this.mode !== 'plan' || store.get('aide:' + this.phase, false)) return; store.set('aide:' + this.phase, true);
+    if (this.wide || this.locked || this.mode !== 'plan' || document.querySelector('.veil') || store.get('aide:' + this.phase, false)) return; store.set('aide:' + this.phase, true);
     toast({ renforts: 'Touche tes régions : +1 armée. Appui long : choisir le nombre.', ordres: 'Touche une de tes régions, puis une flèche.', explorer: 'Touche des régions pour voir leurs liens.' }[this.phase]);
   }
   private draw() { if (this.sorting) return; this.drawFlaps(); this.drawHud(); this.drawIlot(); this.drawMap(); this.drawDock(); this.drawSide(); this.drawBubble(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); this.placeBubble(true); }
 
   private hillOwners: number[] | null = null;
+  /** Les territoires de ma mission. Partie finie : ceux du vainqueur, pour comprendre sa victoire. */
+  private get goals(): number[] { const v = this.v; return v.missions && v.winBy === 'mission' && this.mode === 'plan' ? v.missions[v.winner!] : v.players[this.p.me]?.alive || this.mode === 'replay' ? v.mission ?? [] : []; }
   private drawHud() {
     const v = this.v, over = this.p.status === 'over', owner = this.hillOwners ?? (this.mode === 'replay' ? this.view.scene?.owner ?? v.owner : v.owner);
     const hills = this.p.settings.mode === 'collines' ? h('div', { class: 'hills', title: `Tenir les trois collines en fin de tour donne la victoire. Chaque colline tenue : ${this.hillCost()} par tour` }, this.map.hills.map((t) => {
       const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.dep = null; this.draw(); } } }, icon('hill', 17));
     })) : null;
+    const goals = this.goals, mine = goals === v.mission ? 'Ta mission secrète' : `La mission de ${this.who(v.winner!)}`;
+    const mission = goals.length ? h('div', { class: 'hills goals', title: `${mine} : tenir ces ${goals.length} territoires à la fin d’un tour donne la victoire` }, goals.map((t) => {
+      const o = owner[t], me = o === this.p.me; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), title: `${mine} : ${this.tn(t)}`, 'aria-label': `${mine}, ${this.tn(t)} : ${o === UNKNOWN ? 'dans le brouillard' : this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.dep = null; this.region = null; this.draw(); } } }, icon(me ? 'check' : 'cible', 17));
+    })) : null;
     this.hud.replaceChildren(...[
-      h('div', { class: 'hud-top' }, hills, this.ib('menu', 'Menu de la partie', this.menu)),
+      h('div', { class: 'hud-top' }, hills, mission, this.ib('menu', 'Menu de la partie', this.menu)),
       this.wide && h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
         h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'en tête', title: 'En tête : ton attaque est à 0,7 contre lui' }, icon('hill', 14)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13))))].filter((x) => !!x));
   }
@@ -302,7 +308,7 @@ export class GameScreen {
     const ok = h('button', { class: 'btn primary big', disabled: true, onclick: async () => {
       if (!got || this.busy) return; this.busy = true; ok.disabled = true;
       try { await this.ses.choose(got); } catch (e) { toast((e as Error).message); ok.disabled = false; }
-      this.busy = false; if (!this.v.offer) { this.fold(); this.draw(); this.hint(); }
+      this.busy = false; if (!this.v.offer) { this.fold(); this.draw(); this.hint(); this.brief(); }
     } }, 'Choisir ce peuple');
     const cards = offer.map((f) => h('button', { class: 'folk', 'aria-pressed': 'false', onclick: () => {
       got = f; ok.disabled = false; cards.forEach((c, i) => { const on = offer[i] === f; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
@@ -311,9 +317,18 @@ export class GameScreen {
       h('p', {}, 'Pour toute la partie. Tes adversaires le découvriront à la fin du premier tour.'), h('div', { class: 'folk-list' }, cards), ok, h('button', { class: 'btn', onclick: () => this.fold() }, 'Voir la carte d’abord')));
     document.body.append(this.folk); cards[0].focus({ preventScroll: true });
   };
+  /** Annonce la mission à la première ouverture de la partie ; le menu la remontre à la demande. */
+  private brief(again = false) {
+    const m = this.v.mission, k = 'mission:' + this.p.code; if (!m || this.p.status === 'over' || (!again && (store.get(k, false) || !this.v.players[this.p.me]?.alive))) return;
+    store.set(k, true); const got = m.filter((t) => this.v.owner[t] === this.p.me).length;
+    modal('Ta mission secrète', h('div', { class: 'stack center' }, modeArt('mission', 72), h('p', {}, `Tiens ces ${m.length} territoires à la fin d’un même tour et tu gagnes. Toi seul les connais.`),
+      h('div', { class: 'targets' }, m.map((t) => h('div', { class: 'end-pt' }, this.view.thumb(t), h('strong', {}, this.tn(t))))), again && h('p', { class: 'note' }, `${got} sur ${m.length} pour l’instant.`)),
+    [{ label: 'Voir sur la carte', primary: true, run: () => { this.measure(); this.view.fit(true, [...m, ...this.mine()]); this.hint(); } }]);
+  }
   private menu = () => {
     const p = this.p, list = [
       !this.wide && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.view.fit(); } }, icon('fit'), 'Voir toute la carte'),
+      this.v.mission && p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.brief(true); } }, icon('cible'), 'Ma mission secrète'),
       p.replay && this.mode === 'plan' && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.replay(); } }, icon('play'), `Revoir le tour ${p.replay.turn}`),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); rules(p); } }, icon('log'), 'Règles'),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); motion.set(!motion.calm); toast(motion.calm ? 'Animations réduites' : 'Animations activées'); this.draw(); } }, icon('step'), motion.calm ? 'Activer les animations' : 'Réduire les animations'),
@@ -335,7 +350,7 @@ export class GameScreen {
       targets = new Set(this.map.territories[sel].adj);
       if (!this.edit) for (const t of targets) if (!d.moves.some((m) => m.from === sel && m.to === t)) arrows.unshift({ from: sel, to: t, n: null, kind: kind(t) });
     }
-    this.view.render({ owner: v.owner, armies, me: this.p.me, added, todo: !this.locked && this.phase === 'ordres' ? new Set(this.todo()) : undefined, creeps: new Set(v.creeps), selected: this.phase === 'explorer' ? this.links : sel !== null ? new Set([sel]) : undefined, targets, arrows, region: this.region, links: this.phase === 'explorer' ? this.links : undefined });
+    this.view.render({ owner: v.owner, armies, me: this.p.me, added, todo: !this.locked && this.phase === 'ordres' ? new Set(this.todo()) : undefined, creeps: new Set(v.creeps), goals: new Set(this.goals), selected: this.phase === 'explorer' ? this.links : sel !== null ? new Set([sel]) : undefined, targets, arrows, region: this.region, links: this.phase === 'explorer' ? this.links : undefined });
   }
 
   /** Curseur de la bulle. `mark` : effectif minimal pour prendre la région, surligné comme sur war.app. */
@@ -495,7 +510,7 @@ export class GameScreen {
   private hillCost() { const n = this.p.settings.hillIncome ?? DEFAULTS.hillIncome; return `${n < 0 ? '−' : '+'}${plural(Math.abs(n), 'renfort')}`; }
   private info(t: number) {
     const o = this.v.owner[t], a = this.v.armies[t], r = this.map.territories[t].region;
-    return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${this.v.curses?.some((c) => c.t === t && o !== c.by) ? ', maudit : −1 par tour' : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}`)));
+    return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${this.v.curses?.some((c) => c.t === t && o !== c.by) ? ', maudit : −1 par tour' : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)));
   }
   private deployDock(sel: number | null) {
     const left = this.left(), touch = matchMedia('(pointer: coarse)').matches;
@@ -571,7 +586,7 @@ export class GameScreen {
   }
   private renderReplay(owner: number[], armies: (number | null)[]) {
     const arrows = this.rp.all ? this.p.replay!.events.flatMap((e): Arrow[] => (e.k === 'move' && e.from !== null ? [{ from: e.from, to: e.to, n: e.n, kind: e.result === 'transfert' ? 'transfert' : 'attaque' }] : [])) : undefined;
-    this.view.render({ owner, armies, me: this.p.me, arrows, creeps: this.replayChests }); this.hillOwners = null;
+    this.view.render({ owner, armies, me: this.p.me, arrows, creeps: this.replayChests, goals: new Set(this.goals) }); this.hillOwners = null;
   }
   /** Pendant la résolution : les coffres pas encore ouverts à ce stade. */
   private replayChests: Set<number> | undefined;
@@ -658,7 +673,7 @@ export class GameScreen {
   private closeEnd() { this.end?.close(); this.end = null; }
   private openEnd = () => {
     this.closeEnd(); const box = new RematchBox(this.ses, this.follow);
-    this.end = { box, close: modal(this.verdict(), h('div', { class: 'stack' }, h('p', {}, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : 'Il ne reste plus personne en face.'), box.el), [{ label: 'Regarder la carte' }]) };
+    this.end = { box, close: modal(this.verdict(), h('div', { class: 'stack' }, h('p', {}, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : this.v.winBy === 'mission' ? `Mission secrète remplie : ${this.v.winner === this.p.me ? 'tes' : 'ses'} quatre territoires sont marqués en or sur la carte.` : 'Il ne reste plus personne en face.'), box.el), [{ label: 'Regarder la carte' }]) };
   };
   private rematchBtn(cls = '') {
     const r = this.p.rematch, { button } = rematchLine(this.p, this.ses.local); if (!button) return null;
@@ -686,7 +701,8 @@ export function rules(p?: Packet) {
     h('p', {}, h('b', {}, 'Le combat. '), `Sans hasard : chaque attaquant tue ${a} défenseur, chaque défenseur tue ${d} attaquant, arrondi au plus proche. Une armée ne se déplace qu’une fois par tour. ${s?.guard ? 'Une armée reste toujours en garde.' : 'Tu peux tout envoyer : la région vide reste à toi, mais n’importe qui peut la prendre sans perte.'}`),
     h('p', {}, h('b', {}, 'Les zones. '), `Tu reçois ${s?.baseIncome ?? 5} armées par tour, plus le bonus de chaque zone que tu tiens en entier. C’est la clé de la partie.`),
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
-    s?.mode !== 'conquete' && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),
+    (!s || s.mode === 'mission') && h('p', {}, h('b', {}, 'La mission secrète. '), `Chaque joueur reçoit ${MISSION_SIZE} territoires éparpillés, différents de ceux des autres et connus de lui seul. Tenir les siens à la fin d’un tour donne la victoire, comme éliminer tout le monde. Si deux joueurs réussissent au même tour, celui qui a le plus de territoires gagne, puis le plus d’armées.`),
+    (!s || s.mode === 'collines') && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),
     s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre. Tout le monde connaît leur place dès le départ, même dans le brouillard. Si un coffre est pris hors de ta vue, il reste affiché jusqu’à ce que tu revoies la région. Celui qui prend la région gagne une carte au hasard, une seule fois.`),
     s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), 'Au premier tour, chacun choisit entre trois peuples tirés au hasard. Ils restent secrets jusqu’à la fin de ce tour.'),
     s?.factions && PLAYABLE.map((f) => h('p', { class: 'folk-rule' }, folkArt(f, 40), h('span', {}, h('b', {}, FACTIONS[f].name + '. '), FACTIONS[f].desc, FACTIONS[f].lore && h('em', {}, ' ' + FACTIONS[f].lore))))));

@@ -71,6 +71,41 @@ describe('collines', () => {
   it('ne coûtent rien en mode conquête', () => expect(viewFor(board({ arree: [0, 3], brest: [1, 5] }, { mode: 'conquete' }), 0).income).toBe(5));
   it('n’existent pas en mode conquête', () => expect(run(board({ arree: [0, 3], guerledan: [0, 3], broceliande: [0, 3], brest: [1, 5] }, { mode: 'conquete' }), {}).state.winner).toBeNull());
 });
+describe('mission secrète', () => {
+  const goals = [['arree', 'vitre', 'brest', 'rennes'], ['guerledan', 'bain', 'fougeres', 'broceliande']].map((m) => m.map(at));
+  const duel = (p: Record<string, [number, number]>) => { const s = board(p, { mode: 'mission' }); s.players.forEach((x, i) => { x.mission = goals[i]; }); return s; };
+  it('donne à chacun quatre territoires éparpillés, à lui seul, hors des départs et des creeps', () => {
+    for (const mapId of OFFERED) for (const count of [2, 5]) for (let seed = 1; seed < 6; seed++) {
+      const s = createGame(count, seed, { mapId, mode: 'mission', creep: true }), D = distances(MAPS[mapId]), all = s.players.flatMap((p) => p.mission!);
+      expect(all).toHaveLength(4 * count); expect(new Set(all).size).toBe(all.length);
+      for (const t of all) expect([s.owner[t], s.creeps!.includes(t)]).toEqual([NEUTRAL, false]);
+      for (const p of s.players) for (const a of p.mission!) for (const b of p.mission!) if (a !== b) expect(D[a][b]).toBeGreaterThanOrEqual(4);
+    }
+    expect(createGame(4, 1, { mode: 'conquete' }).players[0].mission).toBeUndefined();
+  });
+  it('les quatre tenus en fin de tour donnent la victoire, trois ne suffisent pas', () => {
+    expect(run(duel({ arree: [0, 3], vitre: [0, 3], brest: [0, 3], bain: [1, 5] }), {}).state.winner).toBeNull();
+    const r = run(duel({ arree: [0, 3], vitre: [0, 3], brest: [0, 3], rennes: [0, 3], bain: [1, 5] }), {}); expect([r.state.winner, r.state.winBy]).toEqual([0, 'mission']);
+    expect(r.seen[1].at(-1)).toMatchObject({ k: 'victoire', p: 0, by: 'mission' });
+  });
+  it('tenir la mission d’un autre ne donne rien, et l’élimination gagne toujours', () => {
+    expect(run(duel({ guerledan: [0, 3], bain: [0, 3], fougeres: [0, 3], broceliande: [0, 3], brest: [1, 5] }), {}).state.winner).toBeNull();
+    expect(run(duel({ guerledan: [0, 3] }), {}).state.winBy).toBe('elimination');
+  });
+  it('deux missions remplies au même tour : le plus de territoires, puis le plus d’armées', () => {
+    const both = { arree: [0, 3], vitre: [0, 3], brest: [0, 3], rennes: [0, 3], guerledan: [1, 3], bain: [1, 3], fougeres: [1, 3], broceliande: [1, 4] } as Record<string, [number, number]>;
+    expect(run(duel(both), {}).state.winner).toBe(1);
+    const other = map.territories.findIndex((_, t) => !goals.flat().includes(t)), s = duel(both); s.owner[other] = 0; expect(run(s, {}).state.winner).toBe(0);
+  });
+  it('reste inconnue des autres jusqu’à la fin de la partie', () => {
+    let s = createGame(4, 3, { mode: 'mission', creep: true }); const rand = () => 0.5;
+    for (let k = 0; k < 3; k++) {
+      s.players.forEach((p, i) => { const v = viewFor(s, i); expect(v.mission).toEqual(p.mission); expect(v.missions).toBeUndefined(); s.players.forEach((q, j) => { if (j !== i) expect(JSON.stringify(v)).not.toContain(JSON.stringify(q.mission)); }); });
+      const r = resolveTurn(s, s.players.map((_, p) => botOrders(viewFor(s, p), GENES, rand))); expect(JSON.stringify(r.seen)).not.toContain('mission'); s = r.state;
+    }
+    const end = run(duel({ arree: [0, 3], vitre: [0, 3], brest: [0, 3], rennes: [0, 3], bain: [1, 5] }), {}).state; expect(viewFor(end, 1).missions).toEqual(goals);
+  });
+});
 describe('creeps', () => {
   const base = () => { const s = board({ rennes: [0, 12], brest: [1, 5] }, { creep: true, mode: 'conquete' }); s.creeps = [at('vitre')]; s.players.forEach((p) => { p.chests = s.creeps; }); s.armies[at('vitre')] = CREEP_ARMIES; return s; };
   it('la conquête donne un coffre, une seule fois', () => {

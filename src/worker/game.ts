@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
-import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
+import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, isMode, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, losersFirst, countIn, ranks, type Tally } from '../engine/results';
-import { type Archive, BOT_NAMES, MAX_SEATS, REMATCH_HOURS, TURN_HOURS, type NewGame, type Packet, type Rematch, type Replay, type Theme } from '../engine/protocol';
+import { type Archive, BOT_NAMES, MAX_SEATS, MODE_NAMES, REMATCH_HOURS, TURN_HOURS, type NewGame, type Packet, type Rematch, type Replay, type Theme } from '../engine/protocol';
 import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
 import { newCode, type Env, type Res } from './index';
@@ -38,7 +38,7 @@ export class Game extends DurableObject<Env> {
   // ---------- Avant la partie ----------
   async create(code: string, user: User, n: NewGame, site: string, friends: { uid: string; name: string }[] = []): Promise<Res<Packet>> {
     if (this.meta) return err('Réessaie.', 409);
-    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: n.mode === 'collines' ? 'collines' : 'conquete', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: n.creep !== false } as const;
+    const settings = { mapId: isMap(n.mapId) ? n.mapId : DEFAULTS.mapId, mode: isMode(n.mode) ? n.mode : 'conquete', fog: n.fog === 'leger' || n.fog === 'aucun' ? n.fog : 'normal', factions: !!n.factions, creep: n.creep !== false } as const;
     this.meta = { code, site, host: user.id, theme: n.theme === 'spatial' ? 'spatial' : 'fantastique', settings, turnHours: TURN_HOURS.includes(Number(n.turnHours)) ? Number(n.turnHours) : null, status: 'lobby', seats: [{ uid: user.id, name: user.name, bot: false }], deadline: null, nudged: 0 };
     for (let k = Math.min(MAX_SEATS - 1, Number(n.bots) || 0); k > 0; k--) this.pushBot();
     this.ask(user, friends);
@@ -49,7 +49,7 @@ export class Game extends DurableObject<Env> {
   private ask(by: User, list: { uid: string; name: string }[]) {
     const m = this.meta!, inv = (m.invited ??= []), fresh = list.filter((x) => !inv.some((i) => i.uid === x.uid) && !m.seats.some((s) => s.uid === x.uid));
     inv.push(...fresh.map((x) => ({ ...x, by: by.name })));
-    this.tell(fresh.map((x) => x.uid), `${by.name} t’invite à jouer`, `${MAPS[m.settings.mapId ?? DEFAULTS.mapId].name}, ${m.settings.mode === 'collines' ? 'Trois collines' : 'Conquête'}. Touche pour rejoindre.`);
+    this.tell(fresh.map((x) => x.uid), `${by.name} t’invite à jouer`, `${MAPS[m.settings.mapId ?? DEFAULTS.mapId].name}, ${MODE_NAMES[m.settings.mode]}. Touche pour rejoindre.`);
   }
   /** Le salon, si ce joueur y est (et s'il en est l'hôte, quand il le faut). */
   private lobby(uid: string, host = false): Res<Meta> {
