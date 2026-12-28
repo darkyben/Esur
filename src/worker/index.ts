@@ -113,6 +113,7 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
     case 'POST bot': return reply(await game.addBot(user.id));
     case 'POST remove': return reply(await game.remove(user.id, Number(body.seat), String(body.name ?? '')));
     case 'POST start': return reply(await game.start(user.id));
+    case 'POST faction': return reply(await game.faction(user.id, body.faction));
     case 'PUT orders': return reply(await game.commit(user.id, Number(body.turn), body.orders));
     case 'DELETE orders': return reply(await game.uncommit(user.id));
     case 'POST rematch': return reply(typeof body.out === 'boolean' ? await game.sitOut(user.id, body.out) : await game.rematch(user.id, body.map));
