@@ -11,7 +11,7 @@ import './explorer.css';
 import { modeArt } from './art';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
 import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
-import { explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
+import { chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
 import { acceptLink, friendsPage, picker } from './friends';
 import { GameScreen, rules, shareGame } from './game';
 import { auth, past, profile, type Host } from './profile';
@@ -50,9 +50,10 @@ const seg = <T extends string | number>(label: string, opts: [T, string][], val:
 
 const host: Host = { shell, page, go, home: () => void home(), me: () => me, setMe: (m) => { me = m; if (!m) requests = 0; }, setRequests: (n) => { if (n === requests) return; requests = n; document.querySelector('.topbar')?.replaceWith(topbar()); } };
 const openFriends = () => { go('/amis'); friendsPage(host); };
-/** Ces deux pages se lisent sans compte et sans serveur. */
+/** Ces pages se lisent sans compte et sans serveur. */
 const showMaps = (id?: string) => { lobby?.close(); lobby = null; mapsPage(host, id, (m) => { store.set('map', m); go('/'); create(!up); }); };
 const showFolks = () => { lobby?.close(); lobby = null; folksPage(host, () => { go('/'); create(!up, true); }); };
+const showChests = () => { lobby?.close(); lobby = null; chestsPage(host, () => { go('/'); create(!up); }); };
 const openProfile = (at?: 'compte') => { go('/profil'); profile(host, undefined, at); };
 
 function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }, (to) => { screen = null; if (typeof to === 'string') openGame(to); else play(to); }); }
@@ -66,7 +67,7 @@ async function home() {
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn strong', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))),
     h('div', { class: 'stack' }, h('button', { class: 'btn primary big', onclick: () => create(!up) }, up ? 'Nouvelle partie' : 'Jouer contre l’IA'),
       up && h('button', { class: 'btn big', onclick: () => create(true) }, icon('bot'), 'Jouer en solo contre l’IA'), up && h('button', { class: 'btn big', onclick: join }, 'Rejoindre avec un code')),
-    explorerButtons(() => { go('/cartes'); showMaps(); }, () => { go('/peuples'); showFolks(); }),
+    explorerButtons(() => { go('/cartes'); showMaps(); }, () => { go('/peuples'); showFolks(); }, () => { go('/coffres'); showChests(); }),
     asked, list);
   for (const g of solo) list.append(row((g.sim ? 'Simulation contre ' : 'Solo contre ') + g.names.slice(1).join(', '), g.state.winner !== null ? 'Terminée' : `Tour ${g.state.turn}`, false, () => { const l = LocalSession.open(g.id); if (l) play(l); }, g.theme));
   if (up && me) try {
@@ -186,6 +187,7 @@ function route() {
   if (c) return showMaps(c[1]);
   if (location.pathname === '/peuples') return showFolks();
   if (location.pathname === '/simulation') { history.replaceState(null, '', '/'); return void simulate({ mapId: 'japon', mode: 'conquete', fog: 'normal', theme: theme(), turnHours: null, players: 4, factions: true, creep: true }); }
+  if (location.pathname === '/coffres') return showChests();
   if (up && f) { home(); return identify(() => void acceptLink(host, f[1])); }
   if (up && me && location.pathname === '/amis') return void friendsPage(host);
   if (up && me && g) return void (g[1] ? past(host, Number(g[1])) : profile(host));

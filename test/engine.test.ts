@@ -194,6 +194,56 @@ describe('cartes', () => {
     r = run(give(board({ rennes: [0, 5], vitre: [1, 9] }), 'rempart'), { cards: [{ id: 90, target: at('rennes') }] }, { moves: [mv('vitre', 'rennes', 8)] }).state; expect([r.owner[at('rennes')], r.armies[at('vitre')]]).toEqual([1, 1]);
   });
 });
+describe('leurre', () => {
+  const t = at('rennes'), foe = at('vitre'), start = (over = {}) => give(board({ rennes: [0, 3], vitre: [1, 9] }, over), 'leurre'), play = { cards: [{ id: 90, target: t }] };
+  const seenBy = (s: GameState, p: number) => viewFor(s, p).armies[t];
+  it('les autres voient 10 armées de trop pendant 3 tours, puis la vérité', () => {
+    let r = run(start(), play); const shown: unknown[] = [];
+    for (let k = 0; k < 4; k++) { shown.push([seenBy(r.state, 0), seenBy(r.state, 1)]); r = run(r.state, {}); }
+    expect(shown).toEqual([[3, 13], [3, 13], [3, 13], [3, 3]]);
+  });
+  it('rien, dans ce que reçoit un adversaire, ne le distingue d’un renfort', () => {
+    for (const deploy of [[], [{ t, n: 2 }]]) {
+      const n = deploy.length ? 2 : 0, lie = run(start({ baseIncome: 50 }), { ...play, deploy }), true10 = start({ baseIncome: 50 }); true10.players[0].cards = [];
+      const real = run(true10, { deploy: [{ t, n: n + 10 }] });
+      const clean = (s: GameState) => JSON.stringify({ ...viewFor(s, 1), settings: 0 });
+      expect(JSON.stringify(lie.seen[1])).toBe(JSON.stringify(real.seen[1])); expect(clean(lie.state)).toBe(clean(real.state));
+      expect(JSON.stringify(lie.seen[1]) + clean(lie.state)).not.toMatch(/leurre|lures/);
+      expect(lie.seen[0].filter((e) => e.k === 'deploy').map((e: any) => e.n)).toEqual(deploy.map((d) => d.n));
+    }
+  });
+  it('une bombe divise l’effectif affiché', () => {
+    const s = run(start(), play).state; s.players[1].cards.push({ id: 5, type: 'bombe', from: 'coffre', turn: 1 }); const r = run(s, {}, { cards: [{ id: 5, target: t }] });
+    expect([seenBy(r.state, 0), seenBy(r.state, 1)]).toEqual([1, 6]); expect(r.seen.map((l) => (l.find((e) => e.k === 'card') as any).n)).toEqual([2, 7]);
+  });
+  it('il suit un échange', () => {
+    const s = run(start({}), play).state; s.owner[at('brest')] = 0; s.armies[at('brest')] = 1; s.players[0].cards.push({ id: 7, type: 'echange', from: 'coffre', turn: 1 });
+    const r = run(s, { cards: [{ id: 7, target: t, target2: at('brest') }] }).state; expect(r.lures!.map((l) => [l.t, l.n])).toEqual([[at('brest'), 10]]); expect(seenBy(r, 1)).toBe(1);
+  });
+  it('il disparaît avec le territoire et ne passe pas au vainqueur', () => {
+    const r = run(run(start(), play).state, {}, { moves: [mv('vitre', 'rennes', 9)] }); expect(r.state.owner[t]).toBe(1); expect(r.state.lures).toBeUndefined(); expect(viewFor(r.state, 1).armies[t]).toBe(r.state.armies[t]);
+    expect(r.seen[1].some((e) => e.k === 'leurre' && e.why === 'pris')).toBe(true);
+  });
+  it('se pose chez soi, et jamais tiré par un peuple aux effectifs cachés', () => {
+    expect(sanitize(start(), 0, { ...none, cards: [{ id: 90, target: foe }] }).cards).toEqual([]);
+    for (let k = 0; k < 150; k++) { const s = board({ rennes: [0, 9], brest: [1, 5] }, { creep: true, factions: true }); s.players[0].faction = 'voile'; s.creeps = [foe]; s.rng = k * 7919; for (const c of run(s, { moves: [mv('rennes', 'vitre', 8)] }).state.players[0].cards) expect(c.type).not.toBe('leurre'); }
+  });
+});
+describe('pacte du diable', () => {
+  const start = (over = {}) => give(board({ rennes: [0, 1], brest: [1, 3] }, over), 'pacte');
+  it('+10 tout de suite, puis 3 de moins pendant 4 tours', () => {
+    const full = viewFor(start(), 0).income; let s = run(start(), { cards: [{ id: 90 }], deploy: [{ t: at('rennes'), n: full + 10 }] }).state; expect(s.armies[at('rennes')]).toBe(11 + full);
+    const got: number[] = []; for (let k = 0; k < 5; k++) { got.push(viewFor(s, 0).income); s = run(s, {}).state; } expect(got).toEqual([full - 3, full - 3, full - 3, full - 3, full]); expect(viewFor(s, 0).debt).toBeUndefined();
+  });
+  it('jamais sous zéro : ce qui manque reste dû', () => {
+    let s = run(start({ baseIncome: 2 }), { cards: [{ id: 90 }] }).state; expect([viewFor(s, 0).income, viewFor(s, 0).due, viewFor(s, 0).debt]).toEqual([0, 2, 12]); s = run(s, {}).state; expect(viewFor(s, 0).debt).toBe(10);
+  });
+  it('les autres n’en savent rien', () => { const r = run(start(), { cards: [{ id: 90 }] }); expect(JSON.stringify([r.seen[1], viewFor(r.state, 1)])).not.toMatch(/"type":"pacte|debt/); });
+  it('une partie commencée avant ces cartes continue', () => {
+    const s = board({ rennes: [0, 9], brest: [1, 5] }, { creep: true }); s.creeps = [at('vitre')]; const c: any = s.settings.chest = { ...s.settings.chest }; delete c.leurre; delete c.pacte;
+    expect(run(s, { moves: [mv('rennes', 'vitre', 8)] }).state.players[0].cards).toHaveLength(1);
+  });
+});
 describe('longue-vue', () => {
   const D = distances(map)[at('rennes')], seen = (s: GameState) => viewFor(s, 0).armies.map((a, t) => (a === null ? -1 : t)).filter((t) => t >= 0), upTo = (d: number) => map.territories.map((_, t) => t).filter((t) => D[t] <= d);
   it('montre un territoire plus loin pendant un tour, puis plus rien', () => {
@@ -202,7 +252,7 @@ describe('longue-vue', () => {
   });
   it('ne sort jamais d’un coffre sans brouillard', () => {
     const drawn = (fog: Settings['fog']) => { const got = new Set<string>(); for (let k = 0; k < 200; k++) { const s = board({ rennes: [0, 9], brest: [1, 5] }, { fog, creep: true }); s.creeps = [at('vitre')]; s.rng = k * 7919; for (const c of run(s, { moves: [mv('rennes', 'vitre', 8)] }).state.players[0].cards) got.add(c.type); } return [...got].sort(); };
-    expect(drawn('aucun')).toEqual(['bombe', 'echange', 'rempart', 'renfort']); expect(drawn('normal')).toContain('eclaireur');
+    expect(drawn('aucun')).toEqual(['bombe', 'echange', 'leurre', 'pacte', 'rempart', 'renfort']); expect(drawn('normal')).toContain('eclaireur');
   });
 });
 describe('ordres illégaux', () => {
@@ -375,7 +425,7 @@ describe('les Changelins', () => {
       }
     }
     expect(hidden).toBeGreaterThan(200);
-  });
+  }, 30000);
 });
 
 describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', () => {

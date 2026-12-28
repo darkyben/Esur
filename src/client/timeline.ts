@@ -63,6 +63,7 @@ function detailMs(e: SeenEvent): number {
     case 'card': return 800;
     case 'effet': return 600;
     case 'coffre': return 600;
+    case 'leurre': return 500;
     case 'renait': case 'elimine': case 'demasque': return 900;
     case 'annule': return 400;
     default: return 0; // fragments, malédictions, victoire : rien à voir sur la carte
@@ -126,6 +127,7 @@ export class Timeline {
       else if (e.k === 'deploy' || e.k === 'renait') { const at = e.t; if (at !== undefined) out.push({ k: 'eclat', t: at, who: e.p, u }, { k: 'texte', t: at, text: '+' + e.n, who: e.p, u, dx: 0 }); }
       else if (e.k === 'card') { for (const at of [e.t, e.t2]) if (at !== undefined) out.push({ k: 'eclat', t: at, who: e.type === 'bombe' ? 'echec' : e.p, u }); if (e.type === 'bombe' && e.n && e.t !== undefined) out.push({ k: 'texte', t: e.t, text: '−' + e.n, who: -1, u, dx: 0 }); }
       else if (e.k === 'effet') for (const [at, o] of e.patch) { const boom = e.type !== 'repousse'; out.push({ k: 'eclat', t: at, who: boom ? 'echec' : o, u }, { k: 'texte', t: at, text: boom ? '−1' : '+1', who: o, u, dx: 0 }); }
+      else if (e.k === 'leurre') out.push({ k: 'eclat', t: e.t, who: 'echec', u });
       else if (e.k === 'coffre') out.push({ k: 'eclat', t: e.hill, who: e.p, u });
       else if (e.k === 'demasque') this.story.state(n).owner.forEach((o, at) => { if (o === e.p) out.push({ k: 'eclat', t: at, who: e.p, u }); });
     }

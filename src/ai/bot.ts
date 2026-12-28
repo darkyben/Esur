@@ -1,7 +1,7 @@
 // IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
 import { pow } from './calc';
-import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, attackRate, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
+import { FACTIONS, MAPS, NEUTRAL, PACT_ARMIES, RAMPART_DEFENSE, UNKNOWN, attackRate, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
   territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
@@ -38,6 +38,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   let budget = v.income;
   for (const c of v.cards) {
     if (c.type === 'renfort') { out.cards.push({ id: c.id }); budget += cfg.reinforceValue; }
+    if (c.type === 'pacte') { out.cards.push({ id: c.id }); budget += PACT_ARMIES; }
     if (c.type === 'eclaireur') out.cards.push({ id: c.id });
   }
 
@@ -197,11 +198,13 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     if (step !== undefined) { out.moves.push({ from: t, to: step, n: Math.floor(free[t]) }); }
   }
 
+  const lured = new Set(v.lures?.map((l) => l.t));
   for (const c of v.cards) {
-    if (c.type === 'rempart') {
+    // Le Leurre va au même endroit que le Rempart : là où la menace dépasse le plus les défenseurs.
+    if (c.type === 'rempart' || c.type === 'leurre') {
       let b = -1, bs = g.rampart;
-      for (const t of own) { const s = (threat[t] - stock[t] * 0.3) * (goal.has(t) ? 2 : 0.6); if (s > bs) { bs = s; b = t; } }
-      if (b >= 0) out.cards.push({ id: c.id, target: b });
+      for (const t of own) if (c.type === 'rempart' || !lured.has(t)) { const s = (threat[t] - stock[t] * 0.3) * (goal.has(t) ? 2 : 0.6); if (s > bs) { bs = s; b = t; } }
+      if (b >= 0) { out.cards.push({ id: c.id, target: b }); if (c.type === 'leurre') lured.add(b); }
     }
     if (c.type === 'echange' && out.moves.length) {
       const busy = new Set(out.moves.map((m) => m.from));
