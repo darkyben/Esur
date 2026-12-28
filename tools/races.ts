@@ -19,6 +19,7 @@ export const RACES: Record<string, FactionDef> = {
   hydre1: { name: '', desc: '', regrow: 1, heads: 1 }, hydre1_m1: { name: '', desc: '', regrow: 1, heads: 1, income: -1 }, hydre2: { name: '', desc: '', regrow: 1, heads: 2 }, hydre2_m1: { name: '', desc: '', regrow: 1, heads: 2, income: -1 }, hydre1x2: { name: '', desc: '', regrow: 2, heads: 1 },
   volatils_1_m1: { name: '', desc: '', blast: 1, income: -1 }, volatils_2_m2: { name: '', desc: '', blast: 2, income: -2 },
   maudits_2: { name: '', desc: '', curse: 2 }, maudits_1: { name: '', desc: '', curse: 1 },
+  ...Object.fromEntries(([[1, -1], [2, -1], [2, -2], [3, -2], [3, -3]] as const).map(([n, i]) => [`maudits_${n}_m${-i}`, { name: '', desc: '', curse: n, income: i }])),
   parasites_3: { name: '', desc: '', leech: 0.34 }, parasites_4: { name: '', desc: '', leech: 0.25 }, parasites_m1: { name: '', desc: '', leech: 0.5, income: -1 },
   fangeux_m1: { name: '', desc: '', mire: true, income: -1 }, fangeux_m2: { name: '', desc: '', mire: true, income: -2 },
   ...Object.fromEntries([8, 16, 40].map((n) => ['phenix_' + n, { name: '', desc: '', rebirth: n }])),
