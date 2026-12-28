@@ -45,8 +45,25 @@ export class MapView {
   scene: Scene | null = null;
   /** Effets du replay à l'instant affiché. */
   effects: Effect[] = [];
-  /** Vue d'ensemble du replay : de loin, sans carrés de bonus ni territoires vides, pour laisser voir flèches et effectifs. */
+  /** Vue d'ensemble du replay : de loin, sans carrés de bonus, et les effectifs neutres ou nuls plus discrets, pour laisser voir flèches et combats. */
   quiet = false;
+  /** Place d'un effectif à deux chiffres, en pixels : en dessous, deux nombres voisins se touchent. */
+  private static readonly ROOM = [13, 11];
+  private crowdOf?: { need: number; near: [number, number][][] };
+  /** Pour chaque territoire, ses voisins à l'écran et le zoom à partir duquel leurs nombres se séparent ; `need` : zoom où 85 % des nombres sont seuls à leur place. */
+  private get crowd() {
+    if (this.crowdOf) return this.crowdOf; const T = this.map.territories, [w, h] = MapView.ROOM;
+    const near = T.map((a, i) => T.flatMap((b, j): [number, number][] => (j === i ? [] : [[j, Math.min(w / Math.abs(a.x - b.x), h / Math.abs(a.y - b.y))]])).sort((p, q) => q[1] - p[1]).slice(0, 24));
+    const own = near.map((n) => n[0]?.[1] ?? 0).sort((a, b) => a - b); return (this.crowdOf = { near, need: own[Math.ceil(own.length * 0.85) - 1] });
+  }
+  /** La carte entière, telle qu'elle tient à l'écran, laisse-t-elle lire les effectifs ? Alors la caméra n'a pas besoin de se rapprocher. */
+  get readable() { const b = this.view(), [x0, y0, x1, y1] = this.map.bbox; return Math.min(b.w / (x1 - x0), b.h / (y1 - y0)) * 0.96 >= this.crowd.need; }
+  /** Territoires neutres ou vides dont le nombre a la place de s'écrire, sans toucher celui d'un joueur. */
+  private roomy(sc: Scene): Set<number> {
+    const { near } = this.crowd, out = new Set<number>(), busy = (t: number) => sc.owner[t] >= 0 && sc.armies[t] !== 0;
+    for (const zero of [false, true]) sc.owner.forEach((o, t) => { if (busy(t) || (o >= 0) !== zero) return; for (const [j, k] of near[t]) { if (k <= this.k) break; if (busy(j) || out.has(j)) return; } out.add(t); });
+    return out;
+  }
   private get overall() { return this.quiet && this.medR * this.k < 17; }
 
   private c: CanvasRenderingContext2D; private W = 0; private H = 0; private dpr = 1;
@@ -344,17 +361,16 @@ export class MapView {
     let rank = 0; const age = now - this.since;
     for (const a of arrows) { const u = a.n !== null || calm() ? 1 : clamp((age - rank++ * 40) / 380, 0, 1); if (u < 1) live = true; this.arrow(c, a.from, a.to, a.kind === 'attaque' ? RED : BLUE, u, a.n === null ? 0.92 : 1, !!a.active, a.n === null); }
     // Jetons
-    const s = this.tokenSize(), far = this.medR * this.k < 9; // de très loin, les effectifs neutres se marcheraient dessus
+    const s = this.tokenSize(), far = this.medR * this.k < 9 && this.k < this.crowd.need, room = this.overall ? this.roomy(sc) : null; // de très loin, les effectifs neutres se marcheraient dessus
     for (let t = 0; t < T.length; t++) {
       const [x, y] = this.at(t); if (!this.on(x, y)) continue; const o = sc.owner[t], a = sc.armies[t];
       if (o === UNKNOWN && sc.creeps?.has(t)) this.chest(c, x, y, clamp(s * 0.95, 7, 13)); // connu, même dans le brouillard
       if (o === UNKNOWN || (o === NEUTRAL && a === null)) continue;
       const loot = sc.creeps?.has(t); if (loot) this.chest(c, x, y - (far ? 0 : s * 1.55), clamp(s * 0.95, 7, 13));
-      if (o === NEUTRAL && far && !sc.targets?.has(t)) continue;
-      if (this.overall && (!a || o === NEUTRAL)) continue;
+      if (room ? (o === NEUTRAL || a === 0) && !room.has(t) : o === NEUTRAL && far && !sc.targets?.has(t)) continue;
       const txt = a === null ? '?' : String(a), spr = this.sprite(o === NEUTRAL ? 'n' : (o === sc.me ? 'm' : 'e') + o, txt, s), dim = (sc.targets && !sc.targets.has(t) && !sc.selected?.has(t)) || (sc.region != null && T[t].region !== sc.region);
       if (sc.todo?.has(t)) { c.beginPath(); c.arc(x, y, s * 1.42, 0, 7); c.setLineDash([s * 0.42, s * 0.32]); c.lineDashOffset = calm() ? 0 : -now / 60; c.lineWidth = 2.2; c.strokeStyle = '#fff'; c.stroke(); c.setLineDash([]); if (!calm()) live = true; }
-      c.globalAlpha = dim ? 0.6 : 1; c.drawImage(spr, x - spr.width / 2 / this.dpr, y - spr.height / 2 / this.dpr, spr.width / this.dpr, spr.height / this.dpr); c.globalAlpha = 1;
+      c.globalAlpha = dim ? 0.6 : !room ? 1 : a === 0 ? 0.45 : o === NEUTRAL ? 0.8 : 1; c.drawImage(spr, x - spr.width / 2 / this.dpr, y - spr.height / 2 / this.dpr, spr.width / this.dpr, spr.height / this.dpr); c.globalAlpha = 1;
       const add = sc.added?.get(t); if (add) this.text(c, '+' + add, x + s * 1.5, y - s * 0.95, Math.max(12, s * 0.95), '#9dff7a');
       const lie = sc.fake?.get(t); if (lie !== undefined && !far) this.text(c, `vu ${lie}`, x, y + s * 1.75, Math.max(11, s * 0.8), '#d9a8ff');
     }
@@ -412,7 +428,7 @@ export class MapView {
       c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = css(o >= 0 ? mix(this.pc[o], BLACK, 0.45) : this.col.panel, 0.88); c.fill();
       const ring = () => { c.beginPath(); c.arc(x, y, r, 0, 7); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(x + a * r * 0.86, y + b * r * 0.86); c.lineTo(x + a * r * 1.32, y + b * r * 1.32); } };
       ring(); c.lineWidth = 5; c.strokeStyle = '#000'; c.stroke(); ring(); c.lineWidth = 2.4; c.strokeStyle = css(GOLD); c.stroke();
-      if (o === UNKNOWN || (o === NEUTRAL && this.medR * this.k < 9)) { c.beginPath(); c.arc(x, y, r * 0.28, 0, 7); c.fillStyle = css(GOLD); c.fill(); }
+      if (o === UNKNOWN || (o === NEUTRAL && this.medR * this.k < 9 && this.k < this.crowd.need)) { c.beginPath(); c.arc(x, y, r * 0.28, 0, 7); c.fillStyle = css(GOLD); c.fill(); }
     }
   }
   /** Petit coffre doré, au-dessus de l'effectif. */

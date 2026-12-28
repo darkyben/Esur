@@ -693,8 +693,8 @@ export class GameScreen {
     await pause(700);
     const ev = R.events, silent = (e: SeenEvent) => e.k === 'vue' && !this.say(e);
     let last = '';
-    /** Amène la caméra sur l'action et attend qu'elle soit posée. */
-    const look = async (ids: number[]) => { const key = ids.join(); if (key === last) return; last = key; const ms = 480 / this.rp.speed; this.view.frameOn(ids, ms); await pause(500); };
+    /** Amène la caméra sur l'action et attend qu'elle soit posée. Sur un écran où toute la carte se lit, elle reste en vue globale. */
+    const look = async (ids: number[]) => { if (this.view.readable) return; const key = ids.join(); if (key === last) return; last = key; const ms = 480 / this.rp.speed; this.view.frameOn(ids, ms); await pause(500); };
     const play = async (e: SeenEvent) => {
       const k = this.rp.speed, show = () => { patch(e); this.renderReplay(owner, armies); this.drawHud(); };
       if (e.k === 'vue') { const t = this.say(e); if (!t) return show(); const ids = e.patch.filter(([, o]) => o >= 0).map(([x]) => x); if (ids.length === 1) await look(ids); caption(t, -1); show(); ids.forEach((x) => this.view.pulse(x, e.patch.find((q) => q[0] === x)![1], 800 / k)); return pause(800); }

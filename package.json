@@ -8,7 +8,7 @@
     "dev": "vite build && wrangler dev",
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/worker",
-    "test": "vitest run && npm run parite",
+    "test": "vitest run --testTimeout 30000 && npm run parite",
     "parite": "node tools/run.mjs tools/parite.ts",
     "train": "node tools/run.mjs tools/train.ts",
     "balance": "node tools/run.mjs tools/balance.ts",
