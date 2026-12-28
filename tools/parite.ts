@@ -23,7 +23,7 @@ const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const POWER: { [K in keyof Omit<FactionDef, 'name' | 'desc' | 'lore'>]-?: () => FactionDef[K] } = {
   hidden: () => true, twice: () => true, attack: () => 0.3 + int(9) / 10, defense: () => 0.2 + int(9) / 10, income: () => int(7) - 3,
   wild: () => 0.3 + int(9) / 10, wildDefense: () => int(11) / 10, steady: () => 0.5 + int(6) / 10, perGain: () => 0.5 + int(6) / 2, feast: () => 1 + int(4),
-  regicide: () => 0.5 + int(6) / 10, small: () => ({ under: 3 + int(12), income: 1 + int(4) }), disguise: () => true, rebirth: () => 1 + int(12), noZones: () => true, flying: () => true, guard: () => true,
+  regicide: () => 0.5 + int(6) / 10, small: () => ({ under: 3 + int(12), income: 1 + int(4) }), disguise: () => true, rebirth: () => 1 + int(12), berserk: () => 0.2 + int(8) / 10, blast: () => 1 + int(3), regrow: () => 1 + int(2), heads: () => 1 + int(2), curse: () => 1 + int(4), leech: () => 0.25 + int(4) / 4, guild: () => 1 + int(3), mire: () => true, noZones: () => true, flying: () => true, guard: () => true,
 };
 const known = Object.keys(POWER) as (keyof typeof POWER)[], official = Object.keys(FACTIONS) as FactionId[];
 for (const [id, f] of Object.entries({ ...FACTIONS, ...RACES })) for (const k of Object.keys(f)) if (!known.includes(k as any) && !['name', 'desc', 'lore'].includes(k))

@@ -29,7 +29,7 @@ pub fn outlook(c: &Ctx, s: &State, me: usize) -> f64 {
             let h = if c.cfg.mode == Mode::Collines { map.hills.iter().filter(|&&t| s.owner[t] == i as i8).count() } else { 0 };
             ((h == 1) as i32 as f64, (h == 2) as i32 as f64)
         } else if let (true, Some(m)) = (i == me, &p.mission) { progress(map, &s.owner, i, m) } else { (d.progress[0] + d.progress[1] * log(share * 200.0 + 1.0), 0.0) };
-        let f = [log(share * 200.0 + 1.0), log(arm[i] as f64 + 1.0), log(income_of(c, &s.owner, p, i) as f64 + 1.0), a, b, p.cards.len() as f64];
+        let f = [log(share * 200.0 + 1.0), log(arm[i] as f64 + 1.0), log(income_of(c, s, i) as f64 + 1.0), a, b, p.cards.len() as f64];
         let mut x = 0.0; for k in 0..6 { x += f[k] * (w[k] + ph * w[k + 6]) }
         z[i] = x;
     }
@@ -155,7 +155,7 @@ pub fn play_game(g: &GameSpec, mut watch: impl FnMut(&[Option<Orders>], &State))
             Some(sanitize(c, &s, p, &o))
         }).collect();
         for o in orders.iter().flatten() { total += o.moves.len() + o.deploy.len() }
-        if s.turn == 5 { income5 = (0..count).map(|p| if s.players[p].alive { income_of(c, &s.owner, &s.players[p], p) } else { 0 }).collect() }
+        if s.turn == 5 { income5 = (0..count).map(|p| if s.players[p].alive { income_of(c, &s, p) } else { 0 }).collect() }
         let refs: Vec<Option<&Orders>> = orders.iter().map(|o| o.as_ref()).collect();
         s = resolve_turn(c, s, &refs);
         hills_at.push(c.map.hills.iter().map(|&h| s.owner[h]).collect());

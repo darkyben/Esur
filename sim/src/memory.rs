@@ -35,6 +35,13 @@ pub fn wary(c: &Ctx, m: &mut Memory, v: &View) -> Option<View> {
 }
 fn at(a: &[f64], t: i32, grow: f64) -> f64 { let l = a.len() as i32; if t <= l { a[t as usize - 1] } else { a[a.len() - 1] * (1.0 + (t - l) as f64 * grow) } }
 
+/// Zones déjà complétées, pour les Marchands : on connaît leur nombre et celles qu'on tient, le reste est de l'histoire ancienne.
+fn zones_of(c: &Ctx, v: &View) -> Option<Vec<i32>> {
+    let n = v.zones?;
+    let mut l: Vec<i32> = c.map.regions.iter().enumerate().filter(|(_, x)| x.members.iter().all(|&t| v.owner[t] == v.me as i8)).map(|(r, _)| r as i32).collect();
+    while l.len() < n { l.push(-1) }
+    Some(l)
+}
 /// Tire un état complet plausible, compatible avec tout ce que le joueur sait.
 fn imagine(c: &Ctx, v: &View, m: &Memory, rand: &mut Rng) -> State {
     let (map, d, me) = (c.map, data(), v.me); let n = map.n; let nf = n as f64; let mei = me as i8;
@@ -86,14 +93,14 @@ fn imagine(c: &Ctx, v: &View, m: &Memory, rand: &mut Rng) -> State {
     let players = v.players.iter().enumerate().map(|(i, p)| {
         let f = faction(p.faction); let reborn = if p.reborn { Some(true) } else { None };
         let gains = if i == me { v.gains } else if f.per_gain != 0.0 { Some(jround(3.0 + rand.next() * 6.0) as i32) } else if f.feast != 0 { Some((rand.next() * (f.feast + 1) as f64) as i32) } else { None };
-        let base = Player { alive: p.alive, faction: p.faction, cards: vec![], pieces: 0, gains, mission: None, bare: Some(true), reborn, chests: None, offer: None, guise: None, out: None };
-        if i == me { Player { cards: v.cards.clone(), pieces: v.pieces, mission: v.mission.clone(), bare: Some(!v.disguised), ..base } }
+        let base = Player { alive: p.alive, faction: p.faction, cards: vec![], pieces: 0, gains, mission: None, bare: Some(true), zones: None, reborn, chests: None, offer: None, guise: None, out: None };
+        if i == me { Player { cards: v.cards.clone(), pieces: v.pieces, mission: v.mission.clone(), bare: Some(!v.disguised), zones: zones_of(c, v), ..base } }
         else {
             let cards = if p.alive && v.turn > per && rand.next() < 1.0 / per as f64 { vec![Card { id: 90000 + i as i32, kind: Kind::Renfort, fragment: true, turn: v.turn, hill: None }] } else { vec![] };
             Player { alive: p.alive && owner.contains(&(i as i8)), cards, pieces: (rand.next() * per as f64) as i32, ..base }
         }
     }).collect();
-    State { turn: v.turn, rng: Rng(seed), owner, armies, players, cycle: (0..v.players.len() as u8).collect(), scouting: vec![], creeps, decoy: None, crown: v.crown.clone(), winner: None, win_by: None }
+    State { turn: v.turn, rng: Rng(seed), owner, armies, players, cycle: (0..v.players.len() as u8).collect(), scouting: vec![], creeps, decoy: None, curses: v.curses.clone(), crown: v.crown.clone(), winner: None, win_by: None }
 }
 
 /// Premier tour : adversaires posés au hasard, loin des régions connues, comme à la distribution.
@@ -140,8 +147,9 @@ fn correct(c: &Ctx, s: &mut State, v: &View, rand: &mut Rng) -> f64 {
             if !hid.is_empty() { let t = hid[rand.below(hid.len())]; s.owner[t] = i as i8; s.armies[t] = 2 }
         }
     }
-    let p = &mut s.players[me]; p.cards = v.cards.clone(); p.pieces = v.pieces; p.gains = v.gains; p.bare = Some(!v.disguised);
+    let p = &mut s.players[me]; p.cards = v.cards.clone(); p.pieces = v.pieces; p.gains = v.gains; p.bare = Some(!v.disguised); p.zones = zones_of(c, v);
     s.crown = v.crown.clone();
+    let mut l = v.curses.clone().unwrap_or_default(); l.extend(s.curses.take().unwrap_or_default().into_iter().filter(|x| v.owner[x.t] == UNKNOWN)); s.curses = Some(l);
     miss
 }
 
