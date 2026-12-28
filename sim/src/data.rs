@@ -32,7 +32,7 @@ impl FromIterator<usize> for Set { fn from_iter<I: IntoIterator<Item = usize>>(i
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind { Renfort, Echange, Bombe, Eclaireur, Rempart, Leurre, Pacte }
+pub enum Kind { Renfort, Echange, Bombe, Eclaireur, Rempart, Leurre, Pacte, Quitte, Placement, Assurance, Embuscade, Patate, Retard, Tresor, Colons, Appel }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Fog { Normal, Leger, Aucun }
@@ -48,9 +48,9 @@ pub enum Order { Aleatoire, Cyclique }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Chest { pub renfort: f64, pub echange: f64, pub bombe: f64, pub eclaireur: f64, pub rempart: f64, pub leurre: f64, pub pacte: f64 }
+pub struct Chest { pub renfort: f64, pub echange: f64, pub bombe: f64, pub eclaireur: f64, pub rempart: f64, pub leurre: f64, pub pacte: f64, pub quitte: f64, pub placement: f64, pub assurance: f64, pub embuscade: f64, pub patate: f64, pub retard: f64, pub tresor: f64, pub colons: f64, pub appel: f64 }
 impl Chest {
-    pub fn of(&self, k: Kind) -> f64 { match k { Kind::Renfort => self.renfort, Kind::Echange => self.echange, Kind::Bombe => self.bombe, Kind::Eclaireur => self.eclaireur, Kind::Rempart => self.rempart, Kind::Leurre => self.leurre, Kind::Pacte => self.pacte } }
+    pub fn of(&self, k: Kind) -> f64 { match k { Kind::Renfort => self.renfort, Kind::Echange => self.echange, Kind::Bombe => self.bombe, Kind::Eclaireur => self.eclaireur, Kind::Rempart => self.rempart, Kind::Leurre => self.leurre, Kind::Pacte => self.pacte, Kind::Quitte => self.quitte, Kind::Placement => self.placement, Kind::Assurance => self.assurance, Kind::Embuscade => self.embuscade, Kind::Patate => self.patate, Kind::Retard => self.retard, Kind::Tresor => self.tresor, Kind::Colons => self.colons, Kind::Appel => self.appel } }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -171,13 +171,13 @@ impl<T> ByMode<T> { pub fn of(&self, m: Mode) -> &T { match m { Mode::Conquete =
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DataIn {
     maps: Vec<MapIn>, factions: Vec<Faction>, playable: Vec<String>, card_types: Vec<Kind>, modes: Vec<Mode>,
-    creep_armies: i32, creep_share: f64, dealt: usize, mission_size: usize, offer_size: usize, rampart_defense: f64, lure_armies: i32, lure_turns: i32, pact_armies: i32, pact_debt: i32, pact_due: i32,
+    creep_armies: i32, creep_share: f64, dealt: usize, mission_size: usize, offer_size: usize, rampart_defense: f64, lure_armies: i32, lure_turns: i32, pact_armies: i32, pact_debt: i32, pact_due: i32, save_cost: i32, save_back: i32, save_turns: i32, cover_cost: i32, cover_back: i32, potato_cost: i32, fuse_turns: i32, hunt_chests: usize,
     gene_keys: Vec<String>, genomes: ByMode<Vec<f64>>, gain_worth: f64,
     outlook: ByMode<Vec<f64>>, progress: [f64; 2], worlds: usize, share: Vec<f64>, armies: Vec<f64>,
 }
 pub struct Data {
     pub maps: Vec<Map>, pub factions: Vec<Faction>, pub playable: Vec<u8>, pub card_types: Vec<Kind>, pub none: u8,
-    pub creep_armies: i32, pub creep_share: f64, pub dealt: usize, pub mission_size: usize, pub offer_size: usize, pub rampart_defense: f64, pub lure_armies: i32, pub lure_turns: i32, pub pact_armies: i32, pub pact_debt: i32, pub pact_due: i32,
+    pub creep_armies: i32, pub creep_share: f64, pub dealt: usize, pub mission_size: usize, pub offer_size: usize, pub rampart_defense: f64, pub lure_armies: i32, pub lure_turns: i32, pub pact_armies: i32, pub pact_debt: i32, pub pact_due: i32, pub save_cost: i32, pub save_back: i32, pub save_turns: i32, pub cover_cost: i32, pub cover_back: i32, pub potato_cost: i32, pub fuse_turns: i32, pub hunt_chests: usize,
     pub genomes: ByMode<Genome>, pub gain_worth: f64,
     pub outlook: ByMode<Vec<f64>>, pub progress: [f64; 2], pub worlds: usize, pub share: Vec<f64>, pub armies: Vec<f64>,
 }
@@ -195,7 +195,7 @@ pub fn load(json: &str) -> Result<(), String> {
     let none = at("aucun")?;
     let r = Data {
         playable, none, maps: d.maps.into_iter().map(Map::new).collect(), factions: d.factions, card_types: d.card_types,
-        creep_armies: d.creep_armies, creep_share: d.creep_share, dealt: d.dealt, mission_size: d.mission_size, offer_size: d.offer_size, rampart_defense: d.rampart_defense, lure_armies: d.lure_armies, lure_turns: d.lure_turns, pact_armies: d.pact_armies, pact_debt: d.pact_debt, pact_due: d.pact_due,
+        creep_armies: d.creep_armies, creep_share: d.creep_share, dealt: d.dealt, mission_size: d.mission_size, offer_size: d.offer_size, rampart_defense: d.rampart_defense, lure_armies: d.lure_armies, lure_turns: d.lure_turns, pact_armies: d.pact_armies, pact_debt: d.pact_debt, pact_due: d.pact_due, save_cost: d.save_cost, save_back: d.save_back, save_turns: d.save_turns, cover_cost: d.cover_cost, cover_back: d.cover_back, potato_cost: d.potato_cost, fuse_turns: d.fuse_turns, hunt_chests: d.hunt_chests,
         genomes: ByMode { conquete: Genome::from(&d.genomes.conquete), collines: Genome::from(&d.genomes.collines), mission: Genome::from(&d.genomes.mission) }, gain_worth: d.gain_worth,
         outlook: d.outlook, progress: d.progress, worlds: d.worlds, share: d.share, armies: d.armies,
     };

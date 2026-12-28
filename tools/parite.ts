@@ -63,8 +63,11 @@ function shake(s: GameState) {
     let last = -1; s.owner.forEach((o, t) => { if (o === p) { if (last < 0) { last = t; s.armies[t] = int(2); } else s.owner[t] = -1; } });
     if (last >= 0 && maybe(0.6)) { const foe = (p + 1) % P; if (s.players[foe].alive) for (const a of T[last].adj) { s.owner[a] = foe; s.armies[a] = 5 + int(9); } }
   });
-  if (maybe(0.3)) { const old = new Set(s.lures?.map((l) => l.t)), more = s.owner.flatMap((o, t) => (o >= 0 && s.players[o].alive && !old.has(t) && maybe(0.15) ? [{ p: o, t, n: 1 + int(12), until: s.turn + int(4) }] : [])); if (more.length) s.lures = [...(s.lures ?? []), ...more]; }
+  if (maybe(0.3)) { const old = new Set(s.lures?.map((l) => l.t)), more = s.owner.flatMap((o, t) => (o >= 0 && s.players[o].alive && !old.has(t) && maybe(0.15) ? [{ p: o, t, ...(maybe(0.3) ? { n: 0, zero: true, until: s.turn + 999 } : { n: 1 + int(12), until: s.turn + int(4) }) }] : [])); if (more.length) s.lures = [...(s.lures ?? []), ...more]; }
   if (maybe(0.2)) for (const p of s.players) if (p.alive && maybe(0.5)) p.debt = 1 + int(15);
+  if (maybe(0.2)) for (const p of s.players) if (p.alive && maybe(0.5)) p.credit = Array.from({ length: 1 + int(3) }, () => ({ turn: s.turn + int(3), n: 1 + int(10), from: maybe(0.5) ? 'placement' : 'assurance' }));
+  if (maybe(0.2)) for (const p of s.players) if (p.alive && maybe(0.5)) p.potato = 1 + int(2);
+  if (maybe(0.2)) { const old = new Set(s.fuses?.map((f) => f.t)); for (let k = 1 + int(8); k > 0; k--) { const t = int(n); if (!old.has(t)) { old.add(t); (s.fuses ??= []).push({ t, until: s.turn + int(3) }); } } }
   if (maybe(0.03)) { const p = int(P); s.owner.forEach((o, t) => { if (o < 0) s.owner[t] = p; }); }
   s.players.forEach((p, i) => { if (!p.alive) return; if (!s.owner.includes(i)) s.owner[int(n)] = i; while (maybe(0.55) && p.cards.length < 6) p.cards.push({ id: p.cards.reduce((a, c) => Math.max(a, c.id), 0) + 1, type: pick(CARD_TYPES), from: 'coffre', turn: s.turn }); });
 }
@@ -74,7 +77,7 @@ function wild(s: GameState, p: number): any {
   const T = MAPS[s.settings.mapId].territories, n = T.length, own = s.owner.flatMap((o, t) => (o === p ? [t] : [])), bad = (v: unknown) => (maybe(0.02) ? pick(JUNK) : v);
   const spot = () => (own.length && maybe(0.7) ? pick(own) : int(n)), foe = () => { const t = own.length ? pick(own) : int(n); return pick(T[t].adj); };
   if (maybe(0.01)) return pick(JUNK);
-  const cards = s.players[p].cards.filter(() => maybe(0.7)).map((c) => ({ id: bad(c.id), target: bad(c.type === 'bombe' ? foe() : spot()), ...(maybe(0.9) ? { target2: bad(spot()) } : {}) }));
+  const cards = s.players[p].cards.filter(() => maybe(0.7)).map((c) => ({ id: bad(c.id), target: bad(c.type === 'bombe' ? foe() : c.type === 'colons' || c.type === 'retard' ? int(n) : spot()), ...(maybe(0.9) ? { target2: bad(spot()) } : {}) }));
   const deploy = Array.from({ length: int(5) }, () => ({ t: bad(spot()), n: bad(1 + int(4)) }));
   const moves: any[] = []; let from = spot();
   for (let k = int(25); k > 0; k--) { const to = maybe(0.95) ? pick(T[from].adj) : spot(); moves.push({ from: bad(from), to: bad(to), n: bad(1 + int(maybe(0.3) ? 30 : 6)) }); from = maybe(0.3) ? to : spot(); }

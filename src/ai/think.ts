@@ -1,6 +1,6 @@
 // IA qui réfléchit : elle essaie plusieurs plans, joue quelques tours imaginaires avec les vraies règles, garde le meilleur.
 // Comme elle s'appuie sur le moteur, elle tient compte des pouvoirs de chaque peuple sans réglage particulier.
-import { MAPS, PACT_ARMIES, distances, incomeOf, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type View } from '../engine/engine';
+import { MAPS, cardArmies, distances, incomeOf, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type View } from '../engine/engine';
 import { GENE_KEYS, botOrders, type Bias, type Genome } from './bot';
 import { exp, log, pow } from './calc';
 import { genomeFor } from './genomes';
@@ -106,7 +106,7 @@ export function thinkOrders(v: View, b: Budget, rand: () => number, memory: Memo
   const best = alive.reduce((a, c) => (c.sum > a.sum ? c : a)); let orders = best.orders;
   if (b.edits) {
     const map = MAPS[v.settings.mapId], D = distances(map), mine = v.owner.flatMap((o, t) => (o === me ? [t] : []));
-    const budget = v.income + v.cards.reduce((a, c) => a + (c.type === 'renfort' ? v.settings.reinforceValue : c.type === 'pacte' ? PACT_ARMIES : 0), 0);
+    const budget = v.income + orders.cards.reduce((a, c) => a + cardArmies(v.settings, v.cards.find((k) => k.id === c.id)?.type), 0);
     const tests = Array.from({ length: Math.max(4, b.worlds * 3) }, imagined); let ref = tests.map((w) => play(w, orders, best.p));
     const ranked = list.slice().sort((a, c) => c.sum - a.sum);
     for (let e = 0; e < b.edits; e++) {

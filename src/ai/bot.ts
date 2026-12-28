@@ -1,7 +1,7 @@
 // IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
 import { pow } from './calc';
-import { FACTIONS, MAPS, NEUTRAL, PACT_ARMIES, RAMPART_DEFENSE, UNKNOWN, attackRate, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
+import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, SAVE_COST, COVER_COST, POTATO_COST, UNKNOWN, attackRate, cardArmies, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
   territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
@@ -37,9 +37,15 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
 
   let budget = v.income;
   for (const c of v.cards) {
-    if (c.type === 'renfort') { out.cards.push({ id: c.id }); budget += cfg.reinforceValue; }
-    if (c.type === 'pacte') { out.cards.push({ id: c.id }); budget += PACT_ARMIES; }
-    if (c.type === 'eclaireur') out.cards.push({ id: c.id });
+    // Quitte ou double ne se joue pas avec des renforts gagnés par une autre carte.
+    const go = c.type === 'renfort' || c.type === 'pacte' || c.type === 'eclaireur' || c.type === 'tresor' || (c.type === 'quitte' && !v.cards.some((k) => cardArmies(cfg, k.type) > 0))
+      || (c.type === 'appel' && own.filter((t) => v.armies[t] === 0).length >= 4);
+    if (go) { out.cards.push({ id: c.id }); budget += cardArmies(cfg, c.type); if (c.type === 'appel') for (const t of own) army[t] ||= 1; }
+  }
+  for (const c of v.cards) if (c.type === 'placement' && budget >= SAVE_COST * 2) { out.cards.push({ id: c.id }); budget -= SAVE_COST; }
+  // Colons : tant que la carte est surtout neutre, un territoire inconnu au hasard.
+  for (const c of v.cards) if (c.type === 'colons' && v.turn <= 6) {
+    const dark = v.owner.flatMap((o, t) => (o === UNKNOWN && !v.creeps?.includes(t) ? [t] : [])); if (dark.length) out.cards.push({ id: c.id, target: dark[Math.floor(rand() * dark.length)] });
   }
 
   // Menace sur chaque territoire possédé
@@ -49,6 +55,11 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     for (const a of terr[t].adj) if (v.owner[a] >= 0 && v.owner[a] !== me) { const x = army[a] - stay; m = Math.max(m, x); sum += x; }
     if (sum > 0 || m > 0) threat[t] = (m + 0.4 * (sum - m)) + g.expect * 5;
   }
+
+  // Assurance : quand plusieurs territoires risquent de tomber.
+  for (const c of v.cards) if (c.type === 'assurance' && budget >= COVER_COST && own.filter((t) => threat[t] > army[t]).length >= 3) { out.cards.push({ id: c.id }); budget -= COVER_COST; }
+  /** Territoires rasés à la fin de ce tour : inutile d'y mourir. */
+  const doomed = new Set(v.fuses?.filter((x) => x.until <= v.turn).map((x) => x.t));
 
   // Valeur de chaque cible
   const hillOwner = new Map<number, number>();
@@ -62,10 +73,11 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     const r = terr[t].region, rv = map.regions[r].value;
     let x = g.territory + (v.owner[t] === NEUTRAL ? g.neutral : g.enemy);
     x += perGain * GAIN_WORTH;
-    if (enemyAt(t)) x += (plunder - peace / 2) * GAIN_WORTH;
+    if (enemyAt(t)) x += (plunder - peace / 2 + (v.players[me].potato ?? 0) * POTATO_COST) * GAIN_WORTH;
     x += regionPull[r];
     if (regionHeld[r]) x += g.deny * rv;
     if (v.creeps?.includes(t)) x += g.creep;
+    if (doomed.has(t)) x *= 0.2;
     let pull = 0;
     for (const h of goals) {
       if (v.owner[h] === me) continue;
@@ -100,7 +112,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     while (!fight(k, d, attack, defRate(t), cfg.guard).captured) k++;
     return { k, loss: fight(k, d, attack, defRate(t), cfg.guard).lostA };
   };
-  const wants = (t: number) => (goal.has(t) ? g.guardHill : g.guard) * threat[t];
+  const wants = (t: number) => (doomed.has(t) ? 0 : (goal.has(t) ? g.guardHill : g.guard) * threat[t]);
 
   // Plus les armées s'accumulent sans servir, plus l'IA accepte de prendre des risques (évite les parties figées).
   const idle = own.reduce((a, t) => a + free[t], 0), patience = Math.max(0, 1 - idle / (v.income * 5));
@@ -140,7 +152,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
 
   // Défense puis poussée avec le reste du déploiement
   const urgency = (t: number) => (goal.has(t) ? 100 : 0) + threat[t];
-  const need2 = own.filter((t) => threat[t] > 0).sort((a, b) => urgency(b) - urgency(a));
+  const need2 = own.filter((t) => threat[t] > 0 && !doomed.has(t)).sort((a, b) => urgency(b) - urgency(a));
   let def = Math.round(budget * g.defendShare);
   for (const t of need2) { const x = Math.min(def, budget, Math.max(0, Math.ceil(wants(t) - stock[t]))); if (x > 0) { deployed[t] += x; stock[t] += x; budget -= x; def -= x; } }
   if (budget > 0) {
@@ -175,6 +187,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   for (const t of own) {
     if (free[t] <= 0) continue;
     const spare = Math.floor(Math.min(free[t], stock[t] - stay - Math.max(0, wants(t)))), here = reach(t);
+    if (doomed.has(t)) { const a = terr[t].adj.find((x) => v.owner[x] === me && !doomed.has(x)); if (a !== undefined && spare > 0) { out.moves.push({ from: t, to: a, n: spare }); free[t] -= spare; stock[t] -= spare; } continue; }
     if (spare <= 0 || here === 0) continue;
     let b = -1, bs = here * (1 + g.regroup * 0.2) + g.regroup;
     for (const a of terr[t].adj) if (v.owner[a] === me && reach(a) > bs) { bs = reach(a); b = a; }
@@ -205,6 +218,17 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
       let b = -1, bs = g.rampart;
       for (const t of own) if (c.type === 'rempart' || !lured.has(t)) { const s = (threat[t] - stock[t] * 0.3) * (goal.has(t) ? 2 : 0.6); if (s > bs) { bs = s; b = t; } }
       if (b >= 0) { out.cards.push({ id: c.id, target: b }); if (c.type === 'leurre') lured.add(b); }
+    }
+    // Embuscade : la plus grosse garnison menacée. Bombe à retardement : la meilleure prise adverse en vue.
+    if (c.type === 'embuscade') {
+      let b = -1, bs = 3;
+      for (const t of own) if (threat[t] > 0 && !lured.has(t) && stock[t] > bs) { bs = stock[t]; b = t; }
+      if (b >= 0) { out.cards.push({ id: c.id, target: b }); lured.add(b); }
+    }
+    if (c.type === 'retard') {
+      let b = -1, bs = 0;
+      for (let t = 0; t < n; t++) if (enemyAt(t) && !v.fuses?.some((x) => x.t === t)) { const s = value[t] + army[t] * 0.3; if (s > bs) { bs = s; b = t; } }
+      if (b >= 0) out.cards.push({ id: c.id, target: b });
     }
     if (c.type === 'echange' && out.moves.length) {
       const busy = new Set(out.moves.map((m) => m.from));
