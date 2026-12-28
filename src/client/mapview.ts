@@ -190,6 +190,9 @@ export class MapView {
   private maxK() { return Math.max(3, 46 / this.medR); }
   private zoomAt(px: number, py: number, f: number) { const k = clamp(this.k * f, this.min * 0.8, this.maxK()), r = k / this.k; this.x = px - (px - this.x) * r; this.y = py - (py - this.y) * r; this.k = k; this.dirty(); }
   private zoomTo(px: number, py: number, f: number) { const k = clamp(this.k * f, this.min * 0.8, this.maxK()), r = k / this.k; this.glideTo(px - (px - this.x) * r, py - (py - this.y) * r, k); }
+  /** Cadrage courant, pour le retrouver après un rechargement. */
+  get spot() { return { x: this.x, y: this.y, k: this.k }; }
+  place(c: { x: number; y: number; k: number }) { this.userMoved = true; cancelAnimationFrame(this.anim); Object.assign(this, { x: c.x, y: c.y, k: c.k }); this.dirty(); }
   zoomBy(f: number) { this.userMoved = true; const b = this.view(); this.zoomTo(b.x + b.w / 2, b.y + b.h / 2, f); }
   private glideTo(x: number, y: number, k: number, ms = 320) {
     cancelAnimationFrame(this.anim);

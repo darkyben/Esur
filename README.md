@@ -69,6 +69,8 @@ Le jeu s'appelait ESUR. Ce nom reste dans l'adresse, le Worker, le cookie, les c
 
 Chaque push sur `main` est vérifié (types, tests, build) puis publié par GitHub Actions (`.github/workflows/deploy.yml`). Le dépôt doit avoir les secrets `CLOUDFLARE_API_TOKEN` (modèle « Edit Cloudflare Workers ») et `CLOUDFLARE_ACCOUNT_ID` ; sans le jeton, la publication est sautée avec un avertissement.
 
+L'app installée se met à jour seule (`src/client/update.ts`) : au retour dans l'app puis chaque minute, elle compare l'heure de construction de la page en ligne à la sienne et se recharge si rien ne serait perdu, sinon elle propose un bouton. Tout nouvel écran qui garde une saisie hors de `localStorage` doit être pris en compte dans `safe()` de `main.ts`.
+
 À la main :
 
 ```sh
