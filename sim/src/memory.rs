@@ -101,14 +101,14 @@ fn imagine(c: &Ctx, v: &View, m: &Memory, rand: &mut Rng) -> State {
     let players = v.players.iter().enumerate().map(|(i, p)| {
         let f = faction(p.faction); let reborn = if p.reborn { Some(true) } else { None };
         let gains = if i == me { v.gains } else if f.per_gain != 0.0 { Some(jround(3.0 + rand.next() * 6.0) as i32) } else if f.feast != 0 { Some((rand.next() * (f.feast + 1) as f64) as i32) } else { None };
-        let base = Player { alive: p.alive, faction: p.faction, cards: vec![], pieces: 0, gains, mission: None, bare: Some(true), zones: None, been: None, owed: None, veil: None, queen: p.queen, marks: None, reborn, chests: None, offer: None, guise: None, out: None };
-        if i == me { Player { cards: v.cards.clone(), pieces: v.pieces, mission: v.mission.clone(), bare: Some(!v.disguised), zones: zones_of(c, v), owed: v.owed, been: v.been, marks: if duel { v.crown.clone() } else { None }, ..base } }
+        let base = Player { alive: p.alive, faction: p.faction, cards: vec![], pieces: 0, gains, mission: None, bare: Some(true), zones: None, been: None, owed: None, veil: None, queen: p.queen, marks: None, debt: None, credit: vec![], potato: p.potato, reborn, chests: None, offer: None, guise: None, out: None };
+        if i == me { Player { cards: v.cards.clone(), pieces: v.pieces, mission: v.mission.clone(), bare: Some(!v.disguised), zones: zones_of(c, v), owed: v.owed, debt: v.debt, credit: v.credit.clone(), been: v.been, marks: if duel { v.crown.clone() } else { None }, ..base } }
         else {
             let cards = if p.alive && v.turn > per && rand.next() < 1.0 / per as f64 { vec![Card { id: 90000 + i as i32, kind: Kind::Renfort, fragment: true, turn: v.turn, hill: None }] } else { vec![] };
             Player { alive: p.alive && owner.contains(&(i as i8)), cards, pieces: (rand.next() * per as f64) as i32, ..base }
         }
     }).collect();
-    State { turn: v.turn, rng: Rng(seed), owner, armies, players, cycle: (0..v.players.len() as u8).collect(), scouting: vec![], creeps, decoy: None, stuck: v.stuck.clone(), crown: if duel { None } else { v.crown.clone() }, winner: None, win_by: None }
+    State { turn: v.turn, rng: Rng(seed), owner, armies, players, cycle: (0..v.players.len() as u8).collect(), scouting: vec![], creeps, decoy: None, stuck: v.stuck.clone(), lures: v.lures.clone(), fuses: v.fuses.clone(), crown: if duel { None } else { v.crown.clone() }, winner: None, win_by: None }
 }
 
 /// Premier tour : adversaires posés au hasard, loin des régions connues, comme à la distribution.
@@ -149,14 +149,14 @@ fn correct(c: &Ctx, s: &mut State, v: &View, rand: &mut Rng) -> f64 {
     if let Some(k) = v.creeps { let had = s.creeps.unwrap_or_default(); s.creeps = Some(k.iter().filter(|&t| v.owner[t] != UNKNOWN || had.has(t)).collect()); for p in &mut s.players { p.chests = None } }
     for i in 0..s.players.len() {
         let p = &mut s.players[i]; let q = &v.players[i];
-        p.alive = q.alive; p.faction = q.faction; p.reborn = if q.reborn { Some(true) } else { None }; p.queen = q.queen; if i != me { p.bare = Some(true) }
+        p.alive = q.alive; p.faction = q.faction; p.potato = q.potato; p.reborn = if q.reborn { Some(true) } else { None }; p.queen = q.queen; if i != me { p.bare = Some(true) }
         if p.alive && !s.owner.contains(&(i as i8)) {
             let hid: Vec<usize> = (0..map.n).filter(|&t| v.owner[t] == UNKNOWN).collect();
             if !hid.is_empty() { let t = hid[rand.below(hid.len())]; s.owner[t] = i as i8; s.armies[t] = 2 }
         }
     }
-    let p = &mut s.players[me]; p.cards = v.cards.clone(); p.pieces = v.pieces; p.gains = v.gains; p.bare = Some(!v.disguised); p.zones = zones_of(c, v); p.owed = v.owed; p.been = v.been;
-    let mut l = v.stuck.clone().unwrap_or_default(); l.extend(s.stuck.take().unwrap_or_default().into_iter().filter(|x| s.owner[x.t] != mei)); s.stuck = Some(l);
+    let p = &mut s.players[me]; p.cards = v.cards.clone(); p.pieces = v.pieces; p.gains = v.gains; p.bare = Some(!v.disguised); p.zones = zones_of(c, v); p.owed = v.owed; p.debt = v.debt; p.credit = v.credit.clone(); p.been = v.been;
+    let mut l = v.stuck.clone().unwrap_or_default(); l.extend(s.stuck.take().unwrap_or_default().into_iter().filter(|x| s.owner[x.t] != mei)); s.stuck = Some(l); s.lures = v.lures.clone(); s.fuses = v.fuses.clone();
     let duel = faction(v.players[me].faction).duel.is_some_and(|x| x != 0.0);
     s.crown = if duel { None } else { v.crown.clone() }; s.players[me].marks = if duel { v.crown.clone() } else { None };
     miss

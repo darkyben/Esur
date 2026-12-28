@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, FACTIONS, chooseFaction, createGame, distances, fight, incomeOf, offered, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
+import { CARD_TYPES, CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, FACTIONS, chooseFaction, createGame, distances, fight, incomeOf, nextRandom, offered, resolveTurn, sanitize, viewFor, type GameState, type Orders, type SeenEvent, type Settings } from '../src/engine/engine';
 import { botOrders, chooseMissing, GENES } from '../src/ai/bot';
 import { playGame } from '../src/ai/play';
 
@@ -134,9 +134,10 @@ describe('creeps', () => {
   });
   it('sur des parties entières, chaque coffre connu est vrai ou caché, et le même avec ou sans journal', () => {
     for (let seed = 1; seed < 9; seed++) {
-      let s = createGame(4, seed, { creep: true, mode: 'conquete' }), known = s.players.map(() => s.creeps!);
+      let s = createGame(4, seed, { creep: true, mode: 'conquete' }), known = s.players.map(() => s.creeps!.slice());
       for (let k = 0; k < 14 && s.winner === null; k++) {
-        const o = s.players.map((_, p) => sanitize(s, p, botOrders(viewFor(s, p), GENES, Math.random))), next = resolveTurn(s, o).state; expect(resolveTurn(s, o, false).state).toEqual(next); s = next;
+        const o = s.players.map((_, p) => sanitize(s, p, botOrders(viewFor(s, p), GENES, Math.random))), full = resolveTurn(s, o), next = full.state; expect(resolveTurn(s, o, false).state).toEqual(next); s = next;
+        for (const e of full.all) if (e.k === 'tresor') known.forEach((l, p) => (known[p] = [...l, ...e.ts])); // des coffres nouveaux, annoncés à tous
         s.players.forEach((pl, p) => { const v = viewFor(s, p); if (!pl.alive) return; for (const t of v.creeps!) { expect(known[p]).toContain(t); if (v.owner[t] !== UNKNOWN) expect(s.creeps).toContain(t); } for (const t of s.creeps!) expect(v.creeps).toContain(t); known[p] = v.creeps!; });
       }
     }
@@ -194,6 +195,125 @@ describe('cartes', () => {
     r = run(give(board({ rennes: [0, 5], vitre: [1, 9] }), 'rempart'), { cards: [{ id: 90, target: at('rennes') }] }, { moves: [mv('vitre', 'rennes', 8)] }).state; expect([r.owner[at('rennes')], r.armies[at('vitre')]]).toEqual([1, 1]);
   });
 });
+describe('leurre', () => {
+  const t = at('rennes'), foe = at('vitre'), start = (over = {}) => give(board({ rennes: [0, 3], vitre: [1, 9] }, over), 'leurre'), play = { cards: [{ id: 90, target: t }] };
+  const seenBy = (s: GameState, p: number) => viewFor(s, p).armies[t];
+  it('les autres voient 10 armées de trop pendant 3 tours, puis la vérité', () => {
+    let r = run(start(), play); const shown: unknown[] = [];
+    for (let k = 0; k < 4; k++) { shown.push([seenBy(r.state, 0), seenBy(r.state, 1)]); r = run(r.state, {}); }
+    expect(shown).toEqual([[3, 13], [3, 13], [3, 13], [3, 3]]);
+  });
+  it('rien, dans ce que reçoit un adversaire, ne le distingue d’un renfort', () => {
+    for (const deploy of [[], [{ t, n: 2 }]]) {
+      const n = deploy.length ? 2 : 0, lie = run(start({ baseIncome: 50 }), { ...play, deploy }), true10 = start({ baseIncome: 50 }); true10.players[0].cards = [];
+      const real = run(true10, { deploy: [{ t, n: n + 10 }] });
+      const clean = (s: GameState) => JSON.stringify({ ...viewFor(s, 1), settings: 0 });
+      expect(JSON.stringify(lie.seen[1])).toBe(JSON.stringify(real.seen[1])); expect(clean(lie.state)).toBe(clean(real.state));
+      expect(JSON.stringify(lie.seen[1]) + clean(lie.state)).not.toMatch(/leurre|lures/);
+      expect(lie.seen[0].filter((e) => e.k === 'deploy').map((e: any) => e.n)).toEqual(deploy.map((d) => d.n));
+    }
+  });
+  it('une bombe divise l’effectif affiché', () => {
+    const s = run(start(), play).state; s.players[1].cards.push({ id: 5, type: 'bombe', from: 'coffre', turn: 1 }); const r = run(s, {}, { cards: [{ id: 5, target: t }] });
+    expect([seenBy(r.state, 0), seenBy(r.state, 1)]).toEqual([1, 6]); expect(r.seen.map((l) => (l.find((e) => e.k === 'card') as any).n)).toEqual([2, 7]);
+  });
+  it('il suit un échange', () => {
+    const s = run(start({}), play).state; s.owner[at('brest')] = 0; s.armies[at('brest')] = 1; s.players[0].cards.push({ id: 7, type: 'echange', from: 'coffre', turn: 1 });
+    const r = run(s, { cards: [{ id: 7, target: t, target2: at('brest') }] }).state; expect(r.lures!.map((l) => [l.t, l.n])).toEqual([[at('brest'), 10]]); expect(seenBy(r, 1)).toBe(1);
+  });
+  it('il disparaît avec le territoire et ne passe pas au vainqueur', () => {
+    const r = run(run(start(), play).state, {}, { moves: [mv('vitre', 'rennes', 9)] }); expect(r.state.owner[t]).toBe(1); expect(r.state.lures).toBeUndefined(); expect(viewFor(r.state, 1).armies[t]).toBe(r.state.armies[t]);
+    expect(r.seen[1].some((e) => e.k === 'leurre' && e.why === 'pris')).toBe(true);
+  });
+  it('se pose chez soi, et jamais tiré par un peuple aux effectifs cachés', () => {
+    expect(sanitize(start(), 0, { ...none, cards: [{ id: 90, target: foe }] }).cards).toEqual([]);
+    for (let k = 0; k < 150; k++) { const s = board({ rennes: [0, 9], brest: [1, 5] }, { creep: true, factions: true }); s.players[0].faction = 'voile'; s.creeps = [foe]; s.rng = k * 7919; for (const c of run(s, { moves: [mv('rennes', 'vitre', 8)] }).state.players[0].cards) expect(c.type).not.toBe('leurre'); }
+  });
+});
+describe('pacte du diable', () => {
+  const start = (over = {}) => give(board({ rennes: [0, 1], brest: [1, 3] }, over), 'pacte');
+  it('+10 tout de suite, puis 3 de moins pendant 4 tours', () => {
+    const full = viewFor(start(), 0).income; let s = run(start(), { cards: [{ id: 90 }], deploy: [{ t: at('rennes'), n: full + 10 }] }).state; expect(s.armies[at('rennes')]).toBe(11 + full);
+    const got: number[] = []; for (let k = 0; k < 5; k++) { got.push(viewFor(s, 0).income); s = run(s, {}).state; } expect(got).toEqual([full - 3, full - 3, full - 3, full - 3, full]); expect(viewFor(s, 0).debt).toBeUndefined();
+  });
+  it('jamais sous zéro : ce qui manque reste dû', () => {
+    let s = run(start({ baseIncome: 2 }), { cards: [{ id: 90 }] }).state; expect([viewFor(s, 0).income, viewFor(s, 0).due, viewFor(s, 0).debt]).toEqual([0, 2, 12]); s = run(s, {}).state; expect(viewFor(s, 0).debt).toBe(10);
+  });
+  it('les autres n’en savent rien', () => { const r = run(start(), { cards: [{ id: 90 }] }); expect(JSON.stringify([r.seen[1], viewFor(r.state, 1)])).not.toMatch(/"type":"pacte|debt/); });
+  it('une partie commencée avant ces cartes continue', () => {
+    const s = board({ rennes: [0, 9], brest: [1, 5] }, { creep: true }); s.creeps = [at('vitre')]; const c: any = s.settings.chest = { ...s.settings.chest }; delete c.leurre; delete c.pacte;
+    expect(run(s, { moves: [mv('rennes', 'vitre', 8)] }).state.players[0].cards).toHaveLength(1);
+  });
+});
+describe('les neuf cartes du 28 décembre', () => {
+  const R = at('rennes'), V = at('vitre'), B = at('brest'), card = (target?: number) => ({ cards: [{ id: 90, ...(target !== undefined ? { target } : {}) }] });
+  const start = (type: string, p: Record<string, [number, number]> = { rennes: [0, 3], vitre: [1, 9] }, over: Partial<Settings> = {}) => give(board(p, { mode: 'conquete', ...over }), type), inc = (s: GameState, p = 0) => viewFor(s, p).income;
+  const wait = (s: GameState, n: number) => { for (let k = 0; k < n; k++) s = run(s, {}).state; return s; }, other = (r: { state: GameState; seen: unknown[] }) => JSON.stringify([r.seen[1], { ...viewFor(r.state, 1), settings: 0 }]);
+  it('Quitte ou double : les renforts du tour sont doublés ou perdus, une fois sur deux', () => {
+    const got = Array.from({ length: 200 }, (_, k) => { const s = start('quitte', { rennes: [0, 3], brest: [1, 3] }); s.rng = k * 7919; const r = run(s, { ...card(), deploy: [{ t: R, n: 5 }] }); expect(other(r)).not.toMatch(/quitte/); return r.state.armies[R]; });
+    expect([...new Set(got)].sort((a, b) => a - b)).toEqual([3, 13]); expect(got.filter((x) => x === 13).length).toBeGreaterThan(75); expect(got.filter((x) => x === 13).length).toBeLessThan(125);
+  });
+  it('Placement : 6 renforts de moins, 10 de plus trois tours plus tard', () => {
+    const s = start('placement', { rennes: [0, 3], brest: [1, 3] }, { baseIncome: 8 }), r = run(s, { ...card(), deploy: [{ t: R, n: 2 }, { t: R, n: 1 }] }); expect(r.state.armies[R]).toBe(5); expect(other(r)).not.toMatch(/placement|credit/);
+    const b = inc(s); expect([0, 1, 2, 3].map((k) => inc(wait(r.state, k)))).toEqual([b, b, b + 10, b]);
+    expect(sanitize(start('placement', undefined, { baseIncome: 5 }), 0, { ...none, ...card() }).cards).toEqual([]); // pas de quoi payer
+  });
+  it('Assurance : 2 renforts par territoire perdu, au tour suivant seulement', () => {
+    const s = start('assurance', { rennes: [0, 0], vitre: [1, 9], brest: [0, 4] }), free = structuredClone(s), hit = { moves: [mv('vitre', 'rennes', 5)] }, r = run(s, card(), hit), bare = run(free, {}, hit);
+    expect(r.state.owner[R]).toBe(1); expect(inc(r.state) - inc(bare.state)).toBe(2); expect(inc(wait(r.state, 1))).toBe(inc(wait(bare.state, 1))); expect(other(r)).not.toMatch(/assurance|credit/); expect(inc(run(s, card()).state)).toBe(inc(s));
+  });
+  it('Embuscade : vide pour les autres, renforts compris, jusqu’à la première attaque', () => {
+    const r = run(start('embuscade', { rennes: [0, 6], vitre: [1, 9] }), { ...card(R), deploy: [{ t: R, n: 2 }] }); expect([viewFor(r.state, 0).armies[R], viewFor(r.state, 1).armies[R]]).toEqual([8, 0]); expect(other(r)).not.toMatch(/embuscade|lures|"deploy","p":0/);
+    const later = wait(r.state, 4); expect(viewFor(later, 1).armies[R]).toBe(0);
+    const a = run(later, {}, { moves: [mv('vitre', 'rennes', 2)] }); expect(a.state.owner[R]).toBe(0); expect(a.state.lures).toBeUndefined(); expect(a.seen[1].some((e) => e.k === 'embuscade')).toBe(true); expect(viewFor(a.state, 1).armies[R]).toBe(a.state.armies[R]);
+    const out = run(later, { moves: [mv('rennes', 'vitre', 7)] }); expect(out.seen[1].findIndex((e) => e.k === 'embuscade')).toBeLessThan(out.seen[1].findIndex((e) => e.k === 'move')); expect(out.state.lures).toBeUndefined();
+  });
+  const hot = (s: GameState) => s.players.map((p) => p.potato ?? 0);
+  it('Patate chaude : jouée dès le coffre, elle coûte 2 renforts et passe au joueur à qui on prend un territoire', () => {
+    const s = board({ rennes: [0, 12], brest: [1, 5] }, { creep: true, mode: 'conquete' }); s.creeps = [V]; s.players.forEach((p) => { p.chests = [V]; }); s.settings.chest = Object.fromEntries(CARD_TYPES.map((c) => [c, +(c === 'patate')])) as any;
+    const r = run(s, { moves: [mv('rennes', 'vitre', 9)] }); expect(hot(r.state)).toEqual([1, 0]); expect(r.state.players[0].cards).toEqual([]); expect(viewFor(r.state, 1).players[0].potato).toBe(1); expect(r.seen[1].some((e) => e.k === 'patate')).toBe(true);
+    const cool = structuredClone(r.state); delete cool.players[0].potato; expect(inc(r.state)).toBe(inc(cool) - 2);
+    const near = structuredClone(r.state); near.owner[at('fougeres')] = 1; near.armies[at('fougeres')] = 0; near.armies[V] = 9; expect(hot(run(near, { moves: [mv('vitre', 'fougeres', 5)] }).state)).toEqual([0, 1]);
+    near.owner[at('fougeres')] = NEUTRAL; expect(hot(run(near, { moves: [mv('vitre', 'fougeres', 5)] }).state)).toEqual([1, 0]);
+  });
+  it('Bombe à retardement : vue de tous, elle rase le territoire trois tours plus tard', () => {
+    let s = run(start('retard', { rennes: [0, 3], vitre: [1, 9], brest: [1, 4] }), card(B)).state; for (const p of [0, 1]) expect(viewFor(s, p).fuses).toEqual([{ t: B, until: 4 }]);
+    s = wait(s, 2); expect([s.owner[B], s.armies[B]]).toEqual([1, 4]); const r = run(s, {}); expect([r.state.owner[B], r.state.armies[B], r.state.fuses]).toEqual([NEUTRAL, 0, undefined]); for (const p of [0, 1]) expect(r.seen[p].some((e) => e.k === 'boum')).toBe(true);
+    s = wait(run(start('retard', { rennes: [0, 3], brest: [1, 4] }), card(B)).state, 3); expect([s.owner[B], s.armies[B], s.players[1].alive]).toEqual([1, 0, true]); // dernier territoire : il reste à son joueur
+  });
+  it('Chasse au trésor : trois coffres gardés, connus de tous', () => {
+    const s = start('tresor', undefined, { creep: true }); s.creeps = []; s.players.forEach((p) => { p.chests = []; }); const r = run(s, card()).state;
+    expect(r.creeps).toHaveLength(3); for (const t of r.creeps!) { expect(r.owner[t]).toBe(NEUTRAL); expect(r.armies[t]).toBe(CREEP_ARMIES); expect(map.territories[t].hill).toBeFalsy(); } for (const p of [0, 1]) expect(viewFor(r, p).creeps).toEqual(r.creeps);
+  });
+  it('Colons : un neutre caché est gagné avec sa garnison, sinon aucun renfort ce tour-ci', () => {
+    const Q = at('quimper'), s = start('colons', { rennes: [0, 3], brest: [1, 4] }), play = { ...card(Q), deploy: [{ t: R, n: 5 }] }, won = run(s, play).state; expect([won.owner[Q], won.armies[Q], won.armies[R]]).toEqual([0, 2, 8]);
+    const r = run(s, { ...play, ...card(B) }); expect([r.state.owner[B], r.state.armies[R]]).toEqual([1, 3]); expect(other(r)).not.toMatch(/colons/); expect(r.seen[0].some((e) => e.k === 'card' && e.type === 'colons' && e.won === false)).toBe(true);
+    expect(inc(r.state)).toBe(inc(s)); // la perte ne dure qu'un tour
+    const legal = (x: GameState, t: number) => sanitize(x, 0, { ...none, ...card(t) }).cards.length; expect([legal(s, V), legal(s, Q), legal(s, B)]).toEqual([0, 1, 1]); // le refus ne dit rien d'un territoire caché
+    expect(legal(start('colons', { rennes: [0, 3], brest: [1, 4] }, { mode: 'collines' }), at('arree'))).toBe(0); expect(legal(start('colons', undefined, { fog: 'leger' }), Q)).toBe(0);
+  });
+  it('Appel aux armes : une armée dans chaque territoire vide, huit au plus, utilisable le jour même', () => {
+    const s = start('appel', { rennes: [0, 0], vitre: [1, 0], brest: [0, 4] }, { guard: false }), r = run(s, { ...card(), moves: [mv('rennes', 'vitre', 1)] }); expect([r.state.owner[V], r.state.armies[B]]).toEqual([0, 4]);
+    const all = start('appel'); all.owner.fill(0); all.armies.fill(0); all.owner[V] = 1; const next = run(all, card()).state; expect(next.armies.filter((a) => a === 1)).toHaveLength(8); for (const t of map.territories[V].adj) expect(next.armies[t]).toBe(1);
+  });
+  it('sur des parties entières, le journal redonne la vue, rien ne fuit, et la résolution est la même sans journal', () => {
+    let secret = 0;
+    for (const fog of ['normal', 'leger', 'aucun'] as const) for (let seed = 1; seed < 9; seed++) {
+      let s = createGame(4, seed, { fog, creep: true, mapId: 'bretagne2' }); const r = { rng: seed }, rnd = () => nextRandom(r);
+      for (let k = 0; k < 14 && s.winner === null; k++) {
+        s.players.forEach((p) => { if (p.alive) p.cards = Array.from({ length: 3 }, (_, i) => ({ id: 90 + i, type: CARD_TYPES[Math.floor(rnd() * CARD_TYPES.length)], from: 'coffre', turn: s.turn })); });
+        const v = s.players.map((_, p) => viewFor(s, p)), o = v.map((x, p) => sanitize(s, p, botOrders(x, GENES, rnd))), res = resolveTurn(s, o); expect(resolveTurn(s, o, false).state).toEqual(res.state);
+        v.forEach((x, p) => {
+          const a = x.owner.slice(), b = x.armies.slice(); for (const e of res.seen[p]) for (const [t, w, n] of e.patch) { a[t] = w; b[t] = n; } const w = viewFor({ ...res.state, scouting: [] }, p); expect(a).toEqual(w.owner); expect(b).toEqual(w.armies);
+          for (const l of res.state.lures ?? []) if (l.p !== p && w.armies[l.t] !== null && w.winner === null) { expect(w.armies[l.t]).toBe(l.zero ? 0 : res.state.armies[l.t] + l.n); secret++; }
+          for (const e of res.seen[p]) if (e.k === 'card' && e.p !== p) { expect(['quitte', 'placement', 'assurance', 'embuscade', 'tresor', 'leurre', 'pacte']).not.toContain(e.type); expect(e.won).not.toBe(false); }
+        });
+        s = res.state;
+      }
+    }
+    expect(secret).toBeGreaterThan(20);
+  });
+});
 describe('longue-vue', () => {
   const D = distances(map)[at('rennes')], seen = (s: GameState) => viewFor(s, 0).armies.map((a, t) => (a === null ? -1 : t)).filter((t) => t >= 0), upTo = (d: number) => map.territories.map((_, t) => t).filter((t) => D[t] <= d);
   it('montre un territoire plus loin pendant un tour, puis plus rien', () => {
@@ -202,7 +322,7 @@ describe('longue-vue', () => {
   });
   it('ne sort jamais d’un coffre sans brouillard', () => {
     const drawn = (fog: Settings['fog']) => { const got = new Set<string>(); for (let k = 0; k < 200; k++) { const s = board({ rennes: [0, 9], brest: [1, 5] }, { fog, creep: true }); s.creeps = [at('vitre')]; s.rng = k * 7919; for (const c of run(s, { moves: [mv('rennes', 'vitre', 8)] }).state.players[0].cards) got.add(c.type); } return [...got].sort(); };
-    expect(drawn('aucun')).toEqual(['bombe', 'echange', 'rempart', 'renfort']); expect(drawn('normal')).toContain('eclaireur');
+    expect(drawn('aucun')).toEqual(['appel', 'assurance', 'bombe', 'echange', 'embuscade', 'leurre', 'pacte', 'placement', 'quitte', 'rempart', 'renfort', 'retard', 'tresor']); expect(drawn('normal')).toEqual(expect.arrayContaining(['eclaireur', 'colons'])); expect(drawn('leger')).not.toContain('colons');
   });
 });
 describe('ordres illégaux', () => {
@@ -360,6 +480,8 @@ describe('les Changelins', () => {
     expect([got('normal'), got('leger'), got('aucun')]).toEqual([true, false, false]);
   });
   it('sur des parties entières, rien ne les nomme avant qu’ils se révèlent, et le journal redonne toujours la vue', () => {
+    // Trois cartes de coffre sont annoncées à tous avec leur joueur. Elles ne disent ni son peuple ni ses territoires.
+    const open = (e: SeenEvent) => e.k === 'patate' || e.k === 'tresor' || (e.k === 'card' && e.type === 'retard');
     let hidden = 0;
     for (const mode of ['conquete', 'collines'] as const) for (let seed = 1; seed < 16; seed++) {
       let s = createGame(4, seed, { factions: true, creep: true, mode }, ['changelins', 'phenix', 'regicides', seed % 2 ? 'changelins' : 'corbeaux']); const bare = new Set<number>();
@@ -369,13 +491,13 @@ describe('les Changelins', () => {
         s.players.forEach((_, p) => {
           const w = viewFor({ ...r.state, scouting: [] }, p), a = v[p].owner.slice(), b = v[p].armies.slice(); for (const e of r.seen[p]) for (const [t, q, n] of e.patch) { a[t] = q; b[t] = n; } expect(a).toEqual(w.owner); expect(b).toEqual(w.armies);
           if (!w.players[p].alive || w.winner !== null) return;
-          r.state.players.forEach((pl, q) => { if (q === p || pl.faction !== 'changelins' || !pl.alive || bare.has(q)) return; hidden++; expect(w.owner).not.toContain(q); expect(w.players[q].faction).not.toBe('changelins'); expect(r.seen[p].some((e) => ('p' in e && e.p === q) || (e.k === 'move' && e.def === q))).toBe(false); });
+          r.state.players.forEach((pl, q) => { if (q === p || pl.faction !== 'changelins' || !pl.alive || bare.has(q)) return; hidden++; expect(w.owner).not.toContain(q); expect(w.players[q].faction).not.toBe('changelins'); expect(r.seen[p].some((e) => ('p' in e && e.p === q && !open(e)) || (e.k === 'move' && e.def === q))).toBe(false); });
         });
         s = r.state;
       }
     }
     expect(hidden).toBeGreaterThan(200);
-  });
+  }, 30000);
 });
 
 describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', () => {
@@ -495,7 +617,7 @@ describe('Les quatorze peuples suivants', () => {
   });
 });
 
-describe('Les douze peuples à l’essai', () => {
+describe('Les douze peuples du troisième lot', () => {
   const table = (f: any[], p: Record<string, [number, number]>, opts: Partial<Settings> = {}) => {
     const s = createGame(f.length, 1, { mapId: 'bretagne', order: 'cyclique', factions: true, mode: 'conquete', ...opts }, f); s.cycle = f.map((_, i) => i); s.turn = 3;
     s.owner.fill(NEUTRAL); s.armies.fill(2); for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; } return s;
@@ -503,7 +625,17 @@ describe('Les douze peuples à l’essai', () => {
   const go = (s: GameState, ...o: Partial<Orders>[]) => resolveTurn(s, s.players.map((_, p) => sanitize(s, p, { ...none, ...o[p] })));
   const NEW = ['espions', 'illusionnistes', 'champion', 'duellistes', 'elfesnoirs', 'geants', 'vautours', 'fees', 'precheurs', 'squelettes', 'pandas', 'pelerins'] as const;
   const near = (k: string) => map.territories[at(k)].adj;
-  it('ne sont pas proposés aux joueurs', () => { for (const f of NEW) { expect(FACTIONS[f].desc.length).toBeGreaterThan(20); expect(PLAYABLE).not.toContain(f); } });
+  it('Illusionnistes : le mensonge s’ajoute au Leurre, mais une Embuscade paraît vide', () => {
+    const s = table(['illusionnistes', 'aucun'], { rennes: [0, 6], vitre: [1, 9] }), R = at('rennes'); s.players[0].veil = 1;
+    const lie = viewFor(s, 1).armies[R]! - 6; expect(lie).toBeGreaterThanOrEqual(0); expect(lie).toBeLessThanOrEqual(4);
+    s.lures = [{ p: 0, t: R, n: 5, until: 9 }]; expect(viewFor(s, 1).armies[R]).toBe(11 + lie); expect(viewFor(s, 0).armies[R]).toBe(6);
+    s.lures = [{ p: 0, t: R, n: 0, until: 9, zero: true }]; expect(viewFor(s, 1).armies[R]).toBe(0);
+  });
+  it('Vautours : un Leurre ne protège pas un territoire vide, et disparaît avec lui', () => {
+    const s = table(['vautours', 'aucun'], { rennes: [0, 6], vitre: [1, 0], brest: [1, 5] }), V = at('vitre'); s.lures = [{ p: 1, t: V, n: 5, until: 9 }];
+    const r = go(s).state; expect(r.owner[V]).toBe(0); expect(r.lures).toBeUndefined();
+  });
+  it('sont proposés aux joueurs', () => { for (const f of NEW) { expect(FACTIONS[f].desc.length).toBeGreaterThan(20); expect(PLAYABLE).toContain(f); } });
   it('les Espions partagent la vue du joueur seul en tête', () => {
     const s = table(['espions', 'aucun', 'aucun'], { rennes: [0, 5], brest: [1, 7], lesneven: [1, 3], vannes: [2, 9] }); expect(viewFor(s, 0).armies[at('brest')]).toBe(7); expect(viewFor(s, 0).owner[at('vannes')]).toBe(-2);
     s.owner[at('lesneven')] = NEUTRAL; expect(viewFor(s, 0).armies[at('brest')]).toBeNull();

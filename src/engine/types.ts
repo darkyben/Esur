@@ -1,5 +1,6 @@
 /** `eclaireur` est la Longue-vue : l'ancien nom reste pour les parties déjà commencées. */
-export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart';
+export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart' | 'leurre' | 'pacte'
+  | 'quitte' | 'placement' | 'assurance' | 'embuscade' | 'patate' | 'retard' | 'tresor' | 'colons' | 'appel';
 export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete' | 'mission';
 export type WinBy = 'collines' | 'elimination' | 'mission';
@@ -99,6 +100,9 @@ export interface PlayerState { alive: boolean; /** Mode Mission : ses territoire
   /** Graine des faux effectifs montrés ce tour-ci. */ veil?: number;
   /** Région de sa Reine ; -1 : tombée. */ queen?: number;
   /** Mondes imaginés par l'IA seulement : les joueurs qu'on sait plus nombreux. */ marks?: number[];
+  /** Armées encore dues pour un Pacte du diable. Secret, comme tout ce qui touche au pacte. */ debt?: number;
+  /** Renforts promis par une carte, pour un tour à venir. Secret. */ credit?: Credit[];
+  /** Patates chaudes en main, connues de tous. */ potato?: number;
   /** A déjà utilisé sa renaissance. */ reborn?: boolean; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number;
@@ -112,12 +116,20 @@ export interface GameState {
   creeps?: number[];
   /** Ce que les autres croient voir là où un joueur déguisé est passé : effectif apparent, et ceux qui connaissent le vrai. */
   decoy?: Record<number, Decoy>;
+  /** Leurres en place, un par territoire au plus. Secret : les autres joueurs n'en voient que l'effet. */ lures?: Lure[];
+  /** Bombes à retardement, visibles de tous. */ fuses?: Fuse[];
   /** Armées bloquées ce tour-ci là où elles ont pris une région engluée. */ stuck?: Stuck[];
   /** Mondes imaginés par l'IA seulement : le ou les joueurs en tête, quand on le sait. */
   crown?: number[];
   winner: number | null; winBy?: WinBy;
 }
 export interface Stuck { t: number; n: number }
+/** `n` armées imaginaires sur `t`, tant que `p` le tient, jusqu'à la fin du tour `until`. `zero` : une Embuscade, qui montre un territoire vide. */
+export interface Lure { p: number; t: number; n: number; until: number; zero?: true }
+/** `n` renforts en plus au tour `turn`. */
+export interface Credit { turn: number; n: number; from: CardType }
+/** Bombe à retardement posée sur `t`, qui explose à la fin du tour `until`. */
+export interface Fuse { t: number; until: number }
 export interface Decoy { n: number; who: number[] }
 
 export interface Move { from: number; to: number; n: number }
@@ -127,7 +139,7 @@ export interface Orders { cards: PlayedCard[]; deploy: { t: number; n: number }[
 /** Changement visible d'un territoire : [territoire, propriétaire, armées]. -2 = propriétaire inconnu, null = armées inconnues. */
 export type Patch = [number, number, number | null];
 export type GameEvent =
-  | { k: 'card'; p: number; type: CardType; t?: number; t2?: number; n?: number | null }
+  | { k: 'card'; p: number; type: CardType; t?: number; t2?: number; n?: number | null; /** pari gagné ou perdu */ won?: boolean }
   | { k: 'deploy'; p: number; t: number; n: number | null }
   | { k: 'move'; p: number; from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
   | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
@@ -138,6 +150,16 @@ export type GameEvent =
   | { k: 'maudit'; p: number; n: number }
   /** Un joueur déguisé se révèle à tous. */
   | { k: 'demasque'; p: number }
+  /** Le leurre de `p` sur `t` disparaît : territoire pris, ou durée écoulée. */
+  | { k: 'leurre'; p: number; t: number; why: 'pris' | 'fini' }
+  /** L'Embuscade de `p` sur `t` se révèle : on l'attaque, ou ses armées en sortent. */
+  | { k: 'embuscade'; p: number; t: number }
+  /** `p` reçoit une Patate chaude, d'un coffre ou du joueur `from`. */
+  | { k: 'patate'; p: number; from?: number }
+  /** La Bombe à retardement posée sur `t` explose. */
+  | { k: 'boum'; p: -1; t: number }
+  /** Une Chasse au trésor fait apparaître des coffres. */
+  | { k: 'tresor'; p: number; ts: number[] }
   /** Renaissance. `t` : absent pour ceux qui ne voient pas la région. */
   | { k: 'renait'; p: number; t?: number; n: number }
   /** Un changement aperçu sans en connaître la cause (colline, brouillard léger). */
@@ -153,7 +175,7 @@ export interface View {
   settings: Settings; turn: number; me: number;
   owner: number[]; armies: (number | null)[];
   /** `hush` : son peuple reste secret jusqu'à la fin du premier tour. */
-  players: { alive: boolean; faction: FactionId; out?: number; hush?: true; reborn?: true; /** Région de sa Reine, connue de tous ; -1 : tombée. */ queen?: number }[];
+  players: { alive: boolean; faction: FactionId; out?: number; hush?: true; reborn?: true; /** Région de sa Reine, connue de tous ; -1 : tombée. */ queen?: number; potato?: number }[];
   /** Peuples proposés, tant que je n'ai pas choisi. */
   offer?: FactionId[];
   cards: Card[]; pieces: number; income: number;
@@ -167,6 +189,10 @@ export interface View {
   /** Mes armées bloquées ce tour-ci. */ stuck?: Stuck[];
   /** Régions que j'ai possédées, si mon peuple les voit toujours. */ been?: number[];
   /** Renforts perdus ce tour-ci à cause du pouvoir d'un autre, déjà retirés de `income`. */ owed?: number;
+  /** Armées que je dois encore au diable, et celles qu'il prend ce tour-ci, déjà retirées de `income`. */ debt?: number; due?: number;
+  /** Mes leurres et embuscades en place. */ lures?: Lure[];
+  /** Renforts qu'une carte m'a promis, ceux de ce tour-ci déjà comptés dans `income`. */ credit?: Credit[];
+  /** Bombes à retardement. */ fuses?: Fuse[];
   /** Je passe encore pour un neutre. */ disguised?: true;
   /** Les joueurs contre qui mon bonus d'attaque compte : ceux en tête (Régicides) ou plus nombreux que moi (Duellistes). */ crown?: number[];
   /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */
