@@ -182,7 +182,11 @@ export class GameScreen {
   private openOrder(m: Move, undo = structuredClone(this.draft)) { this.undo = undo; this.dep = null; this.edit = m; }
   private closeBubble = () => { this.dep = null; this.edit = null; this.trim(); this.changed(); };
   /** OK de la bulle. Si c'était la dernière armée de renfort, on enchaîne sur les ordres. */
-  private okBubble = () => { const placed = this.dep !== null; this.closeBubble(); if (placed) this.toOrders(); };
+  private okBubble = () => {
+    const last = this.dep !== null && this.left() <= 0;
+    if (!last) this.sel = null; // placement terminé : plus rien de sélectionné, on repart d'une carte nette
+    this.closeBubble(); if (last) this.toOrders();
+  };
   /** Tous les renforts sont placés : le mode Ordres s'active seul, la région reste choisie et montre ses flèches. */
   private toOrders() { if (this.phase !== 'renforts' || this.left() > 0) return; this.setMode('ordres'); this.calmUntil = performance.now() + 350; }
   /** Un appui de trop, juste après la dernière armée placée, ne doit pas donner d'ordre. */
