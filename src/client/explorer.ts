@@ -66,14 +66,14 @@ function catalog(host: Host, o: { title: string; headline: string; intro: string
 }
 
 /** Les peuples ouverts aux joueurs, lus dans le moteur : un nouveau peuple apparaît ici tout seul. */
-export const folksPage = (host: Host, play: () => void) => catalog(host, { title: 'Peuples', headline: `ESUR : les ${PLAYABLE.length} peuples`, play,
+export const folksPage = (host: Host, play: () => void) => catalog(host, { title: 'Peuples', headline: `LASTOMBÉ : les ${PLAYABLE.length} peuples`, play,
   intro: `${PLAYABLE.length} peuples, un pouvoir chacun. Dans une partie avec les peuples activés, tu en choisis un parmi ${OFFER_SIZE} tirés au sort au premier tour.`,
   items: PLAYABLE.map((f) => ({ pic: (size) => folkArt(f, size), name: FACTIONS[f].name, desc: FACTIONS[f].desc, short: FOLK_SHORT[f], power: powerArt(f, 30), lore: FACTIONS[f].lore })) });
 
 /** Les cartes à jouer qu'un coffre peut contenir, lues dans le moteur elles aussi. */
 export function chestsPage(host: Host, play: () => void) {
   const types = CARD_TYPES.filter((c) => DEFAULTS.chest[c] > 0);
-  catalog(host, { title: 'Coffres', headline: `ESUR : ${types.length} cartes de coffre`, play,
+  catalog(host, { title: 'Coffres', headline: `LASTOMBÉ : ${types.length} cartes de coffre`, play,
     intro: `Avec les creeps activés, prendre un territoire gardé te donne son coffre : une carte au hasard parmi ces ${types.length}. Tu la gardes et tu la joues quand tu veux, sauf la Patate chaude, qui se déclenche aussitôt.`,
     items: types.map((c) => ({ pic: (size) => cardArt(c, size), name: CARDS[c].name, desc: CARDS[c].desc })) });
 }

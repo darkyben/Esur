@@ -16,7 +16,10 @@ const fr = (n: number) => String(n).replace('.', ',');
 
 /** Le lecteur d'une partie finie, posé par-dessus l'écran qui l'a ouvert. */
 export class ReplayScreen {
-  private story: Story; private line: Timeline; private view: MapView; private t = 0; private playing = false; private speed = store.get('film:vitesse', 1); private follow = store.get('film:suivre', false);
+  private story: Story; private line: Timeline; private view: MapView; private t = 0; private playing = false; private speed = store.get('film:vitesse', 1); 
+  /** Suivre l'action de près : un choix gardé à part pour les écrans où la carte entière se lit déjà, qui restent en vue globale par défaut. */
+  private get followKey() { return this.view.readable ? 'film:suivre:global' : 'film:suivre'; }
+  private get follow() { return store.get(this.followKey, false); }
   private raf = 0; private from = { at: 0, t: 0 }; private shownN = -1; private aimed = -1; private held = '';
   private root: HTMLElement; private turn = h('strong', {}); private sub = h('span', {}); private cap = h('div', { class: 'caption', role: 'status' }); private rows: { el: HTMLElement; armies: HTMLElement; bar: HTMLElement; crown: HTMLElement; nums: HTMLElement[] }[];
   private track = h('input', { type: 'range', min: 0, step: 1, 'aria-label': 'Moment de la partie' }) as HTMLInputElement; private marks = h('div', { class: 'cine-marks', 'aria-hidden': 'true' }); private time = h('span', { class: 'cine-time' });
@@ -33,7 +36,7 @@ export class ReplayScreen {
       return { el, armies, bar, crown, nums };
     });
     const speed = h('select', { 'aria-label': 'Vitesse', onchange: () => { this.speed = +speed.value; store.set('film:vitesse', this.speed); this.anchor(); } }, SPEEDS.map((x) => h('option', { value: x }, '×' + fr(x)))) as HTMLSelectElement; speed.value = String(this.speed);
-    this.followBtn = h('button', { class: 'btn small', onclick: () => { this.follow = !this.follow; store.set('film:suivre', this.follow); this.aimed = -1; if (!this.follow) this.view.fit(); this.drawModes(); this.draw(); } }, icon('eclaireur', 18), 'Suivre');
+    this.followBtn = h('button', { class: 'btn small', onclick: () => { store.set(this.followKey, !this.follow); this.aimed = -1; if (!this.follow) this.view.fit(); this.drawModes(); this.draw(); } }, icon('eclaireur', 18), 'Suivre');
     this.root = h('main', { class: 'cine', 'aria-label': 'Replay de la partie' },
       h('header', { class: 'cine-head' }, b('close', 'Fermer le replay', () => this.close()), h('div', { class: 'grow' }, this.turn, this.sub), document.fullscreenEnabled && b('wide', 'Plein écran', () => { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => toast('Plein écran impossible ici')); }), h('button', { class: 'btn primary small', onclick: () => this.export() }, icon('video', 18), 'Vidéo')),
       h('div', { class: 'cine-map' }, stage, this.cap),
@@ -117,7 +120,7 @@ export class ReplayScreen {
     if (finished(L, t)) this.caption(`${this.who(this.film.winner)} l’emporte`, this.film.winner);
     else if (L.preset === 'detail' && e) this.caption(tell(e, { me: this.film.me, who: this.who, tn: this.tn }), 'p' in e ? e.p : -1);
     else this.caption('', -1);
-    if (this.follow && L.preset === 'detail' && e && i !== this.aimed) {
+    if (L.preset === 'detail' && e && i !== this.aimed && this.follow) {
       this.aimed = i; const at = e.k === 'move' ? [e.from!, e.to] : e.k === 'annule' ? [e.from, e.to] : e.k === 'deploy' ? [e.t] : e.k === 'coffre' ? [e.hill] : e.k === 'tresor' ? e.ts : (e.k === 'card' || e.k === 'renait' || e.k === 'effet' || e.k === 'leurre' || e.k === 'embuscade' || e.k === 'boum') && e.t !== undefined ? [e.t] : [];
       if (at.length) this.view.frameOn(at, 380 / Math.max(1, this.speed));
     }
@@ -150,7 +153,7 @@ export class ReplayScreen {
         box.replaceChildren(poster.canvas, bar, text, h('button', { class: 'btn', onclick: () => ctl.abort() }, 'Annuler'));
         const blob = await kit.record(poster, line.duration, size.fps, format, ctl.signal, (u, retry) => { if (!box.isConnected) return ctl.abort(); bar.value = u; text.textContent = `${retry ? 'Trop lourd pour Discord, deuxième passage' : 'Création de la vidéo'} : ${Math.round(u * 100)} %. Garde cette page ouverte.`; });
         if (gone()) return; url = URL.createObjectURL(blob);
-        const name = `esur-${this.film.settings.mapId}-${this.film.from + this.film.turns.length - 1}-tours.${format.ext}`, file = new File([blob], name, { type: format.mime }), video = h('video', { src: url, controls: true, playsinline: true, loop: true });
+        const name = `lastombe-${this.film.settings.mapId}-${this.film.from + this.film.turns.length - 1}-tours.${format.ext}`, file = new File([blob], name, { type: format.mime }), video = h('video', { src: url, controls: true, playsinline: true, loop: true });
         const share = navigator.canShare?.({ files: [file] }) && h('button', { class: 'btn' + (coarse ? ' primary big' : ''), onclick: () => navigator.share({ files: [file] }).catch((e) => { if (e.name !== 'AbortError') toast('Partage impossible, télécharge la vidéo'); }) }, icon('share', 18), 'Partager');
         const down = h('a', { class: 'btn' + (share && coarse ? '' : ' primary big'), href: url, download: name }, 'Télécharger');
         box.replaceChildren(video, h('p', {}, `${size.height}p, ${size.fps} images/s, ${secs} s, ${(blob.size / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo. ${blob.size > kit.LIMIT ? 'Elle dépasse la limite de Discord : choisis 720p.' : 'Glisse-la dans Discord.'}`), ...(share ? (coarse ? [share, down] : [down, share]) : [down]), h('button', { class: 'btn link', onclick: start }, 'Refaire dans une autre qualité'));

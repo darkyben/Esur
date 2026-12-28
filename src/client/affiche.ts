@@ -35,7 +35,7 @@ export class Poster {
   }
   /** Attend polices et emblèmes : la première image doit être complète. */
   static async make(line: Timeline, height: number): Promise<Poster> {
-    await Promise.all(['600 60px "Grenze Gotisch"', '700 40px Aleo', '700 40px "Barlow Semi Condensed"', '500 40px "Barlow Semi Condensed"'].map((x) => document.fonts.load(x).catch(() => [])));
+    await Promise.all(['700 40px Aleo', '700 40px "Barlow Semi Condensed"', '500 40px "Barlow Semi Condensed"'].map((x) => document.fonts.load(x).catch(() => [])));
     const p = new Poster(line, height);
     p.icons = await Promise.all(p.f.seats.map(async (x, k) => { if (x.faction === 'aucun') return crestImage(x, p.col('p' + k)); const i = new Image(); i.src = folkIcon(x.faction); try { await i.decode(); return i; } catch { return null; } }));
     return p;
@@ -47,7 +47,7 @@ export class Poster {
     const g = c.createLinearGradient(LEFT, 0, W, H); g.addColorStop(0, '#2b3036'); g.addColorStop(1, '#171a1e'); c.fillStyle = g; c.fillRect(LEFT, 0, W - LEFT, H); c.fillRect(0, 0, LEFT, HEAD);
     const rule = (x: number, y: number, w: number, h: number, k: string) => { c.fillStyle = k; c.fillRect(x, y, w, h); };
     rule(LEFT - 2, 0, 8, H, '#0c0c0d'); rule(LEFT, 0, 4, H, '#8d6540'); rule(0, HEAD - 6, LEFT, 6, '#0c0c0d'); rule(0, HEAD - 4, LEFT, 3, '#8d6540');
-    c.textBaseline = 'middle'; c.font = '600 66px "Grenze Gotisch", Georgia, serif'; c.textAlign = 'right'; const lg = c.createLinearGradient(0, 20, 0, 74); lg.addColorStop(0, '#fbe3a4'); lg.addColorStop(1, '#b57f35'); c.fillStyle = lg; c.fillText('ESUR', LEFT - 30, 44);
+    c.textBaseline = 'middle'; c.font = '700 44px Aleo, Georgia, serif'; c.textAlign = 'right'; const lg = c.createLinearGradient(0, 20, 0, 74); lg.addColorStop(0, '#fbe3a4'); lg.addColorStop(1, '#b57f35'); c.fillStyle = lg; c.fillText('LASTOMBÉ', LEFT - 30, 46);
     c.textAlign = 'left'; c.font = '700 44px Aleo, Georgia, serif'; c.fillStyle = this.col('ink'); c.fillText('Armées en jeu', LEFT + 44, 62);
   }
   private clip(text: string, max: number) { const c = this.c; if (c.measureText(text).width <= max) return text; let t = text; while (t.length > 1 && c.measureText(t + '…').width > max) t = t.slice(0, -1); return t.trimEnd() + '…'; }
@@ -58,7 +58,7 @@ export class Poster {
     c.drawImage(this.map.shot(sceneOf(L, t, -1), L.effects(t)), 0, Math.round(HEAD * s));
     c.setTransform(s, 0, 0, s, 0, 0); c.textBaseline = 'middle'; c.textAlign = 'left';
     const head = headOf(L, t); c.font = '700 44px Aleo, Georgia, serif'; c.fillStyle = this.col('ink'); c.fillText(head.turn, 34, 45); const w = c.measureText(head.turn).width;
-    c.font = `500 33px ${body}`; c.fillStyle = this.col('dim'); c.fillText(this.clip(head.map, LEFT - w - 260), 34 + w + 26, 47);
+    c.font = `500 33px ${body}`; c.fillStyle = this.col('dim'); c.fillText(this.clip(head.map, LEFT - w - 370), 34 + w + 26, 47);
     this.table(n, L.bars(t));
     if (finished(L, t)) this.winner(Math.min(1, (t - (L.shots.at(-1)?.hit ?? 0) - 350) / 250));
   }
