@@ -50,6 +50,18 @@ const FOLK_ART: Partial<Record<FactionId, [Icone, Icone, string]>> = {
   spectres: ['esprit-bleu', 'oeil-violet', 'eclaireur'],
   assassins: ['embuscade', 'dague-ombre', 'ordre'],
   pestiferes: ['poison', 'potion', 'zones'],
+  espions: ['espionnage', 'longue-vue', 'eclaireur'],
+  illusionnistes: ['boule-de-cristal', 'brume', 'eclaireur'],
+  champion: ['lion', 'epee-de-feu', 'ordre'],
+  duellistes: ['duel-gantelets', 'epees-croisees', 'ordre'],
+  elfesnoirs: ['ronces', 'cercle-epines', 'rempart'],
+  geants: ['etoile-de-glace', 'montagne-runes', 'rempart'],
+  vautours: ['tete-aigle', 'griffes', 'zones'],
+  fees: ['oiseau-etoile', 'couronne', 'hill'],
+  precheurs: ['aureole', 'grimoire-sceptre', 'zones'],
+  squelettes: ['crane-en-feu', 'os-croises', 'hourglass'],
+  pandas: ['ours', 'sablier', 'hourglass'],
+  pelerins: ['traces-de-pas', 'boussole', 'renfort'],
 };
 const folk = (f: FactionId) => FOLK_ART[f] ?? (['etoile', 'etoile-eclat', 'hill'] as const);
 export const folkArt = (f: FactionId, size?: number) => art(folk(f)[0], folk(f)[2], size);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, chooseFaction, createGame, distances, fight, incomeOf, offered, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
+import { CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, FACTIONS, chooseFaction, createGame, distances, fight, incomeOf, offered, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
 import { botOrders, chooseMissing, GENES } from '../src/ai/bot';
 import { playGame } from '../src/ai/play';
 
@@ -492,5 +492,60 @@ describe('Les quatorze peuples suivants', () => {
   it('les Assassins frappent le voisin le mieux gardé, les Pestiférés tous ceux de 10 armées et plus', () => {
     const p = { rennes: [0, 5], vitre: [1, 12], fougeres: [1, 10], brest: [1, 50] } as Record<string, [number, number]>, a = go(table(['assassins', 'aucun'], p)), b = go(table(['pestiferes', 'aucun'], p)), n = (r: typeof a) => ['vitre', 'fougeres', 'brest'].map((k) => r.state.armies[at(k)]);
     expect(n(a)).toEqual([11, 10, 50]); expect(n(b)).toEqual([11, 9, 50]); expect(a.seen[1].some((e) => e.k === 'effet' && e.type === 'poignard')).toBe(true);
+  });
+});
+
+describe('Les douze peuples à l’essai', () => {
+  const table = (f: any[], p: Record<string, [number, number]>, opts: Partial<Settings> = {}) => {
+    const s = createGame(f.length, 1, { mapId: 'bretagne', order: 'cyclique', factions: true, mode: 'conquete', ...opts }, f); s.cycle = f.map((_, i) => i); s.turn = 3;
+    s.owner.fill(NEUTRAL); s.armies.fill(2); for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; } return s;
+  };
+  const go = (s: GameState, ...o: Partial<Orders>[]) => resolveTurn(s, s.players.map((_, p) => sanitize(s, p, { ...none, ...o[p] })));
+  const NEW = ['espions', 'illusionnistes', 'champion', 'duellistes', 'elfesnoirs', 'geants', 'vautours', 'fees', 'precheurs', 'squelettes', 'pandas', 'pelerins'] as const;
+  const near = (k: string) => map.territories[at(k)].adj;
+  it('ne sont pas proposés aux joueurs', () => { for (const f of NEW) { expect(FACTIONS[f].desc.length).toBeGreaterThan(20); expect(PLAYABLE).not.toContain(f); } });
+  it('les Espions partagent la vue du joueur seul en tête', () => {
+    const s = table(['espions', 'aucun', 'aucun'], { rennes: [0, 5], brest: [1, 7], lesneven: [1, 3], vannes: [2, 9] }); expect(viewFor(s, 0).armies[at('brest')]).toBe(7); expect(viewFor(s, 0).owner[at('vannes')]).toBe(-2);
+    s.owner[at('lesneven')] = NEUTRAL; expect(viewFor(s, 0).armies[at('brest')]).toBeNull();
+  });
+  it('les Illusionnistes affichent 0 à 4 armées de trop, le même mensonge tout le tour, et se voient vrais', () => {
+    let s = table(['illusionnistes', 'aucun'], { rennes: [0, 9], vitre: [1, 9] }); const seen = new Set<number>();
+    for (let k = 0; k < 60; k++) { s = go(s).state; const n = viewFor(s, 1).armies[at('rennes')]!; expect(viewFor(s, 1).armies[at('rennes')]).toBe(n); seen.add(n); expect(viewFor(s, 0).armies[at('rennes')]).toBe(9); } expect([...seen].sort((a, b) => a - b)).toEqual([9, 10, 11, 12, 13]);
+  });
+  it('le Champion attaque à 0,8 depuis son territoire le mieux garni, à 0,5 ailleurs', () => {
+    const dead = (n: number) => 40 - go(table(['champion', 'aucun'], { rennes: [0, 20], vitre: [1, 40], brest: [0, n], lesneven: [1, 5] }), { moves: [mv('rennes', 'vitre', 10)] }).state.armies[at('vitre')]; expect([dead(5), dead(30)]).toEqual([8, 5]);
+  });
+  it('les Duellistes attaquent à 0,8 un joueur qui a plus d’armées qu’eux, sinon à 0,5', () => {
+    const s = (n: number) => table(['duellistes', 'aucun'], { rennes: [0, 20], vitre: [1, 15], brest: [1, n] }), left = (n: number) => 15 - go(s(n), { moves: [mv('rennes', 'vitre', 10)] }).state.armies[at('vitre')];
+    expect([left(20), left(1)]).toEqual([8, 5]); expect([viewFor(s(20), 0).crown, viewFor(s(1), 0).crown]).toEqual([[1], []]);
+  });
+  it('les Elfes noirs tuent 3 armées à toute attaque de 12 ou plus', () => {
+    const lost = (n: number) => { const e = go(table(['aucun', 'elfesnoirs'], { rennes: [0, 40], vitre: [1, 10], brest: [1, 5] }), { moves: [mv('rennes', 'vitre', n)] }).all.find((x) => x.k === 'move') as any; return [e.lostA, e.lostD]; }, big = FACTIONS.elfesnoirs.thicket!;
+    expect(lost(big - 1)).toEqual([7, Math.round((big - 1) * 0.6)]); expect(lost(big)).toEqual([10, Math.round((big - 3) * 0.6)]);
+  });
+  it('une attaque de moins de 4 armées échoue contre les Géants, même sur un territoire vide', () => {
+    const own = (n: number) => go(table(['aucun', 'geants'], { rennes: [0, 40], vitre: [1, 0], brest: [1, 5] }), { moves: [mv('rennes', 'vitre', n)] }).state.owner[at('vitre')]; expect([own(3), own(4)]).toEqual([1, 0]);
+  });
+  it('un seul territoire adverse laissé vide rejoint les Vautours, jamais celui d’un joueur déguisé', () => {
+    const p = { rennes: [0, 5], vitre: [1, 0], fougeres: [1, 0], brest: [1, 5] } as Record<string, [number, number]>, count = (s: GameState) => s.owner.filter((o) => o === 0).length;
+    const r = go(table(['vautours', 'aucun'], p)); expect(count(r.state)).toBe(2); expect(r.seen[1].some((e) => e.k === 'effet' && e.type === 'vautour')).toBe(true); expect(count(go(table(['vautours', 'changelins'], p)).state)).toBe(1);
+  });
+  it('la Reine des Fées s’installe au mieux gardé, se voit de tous, rapporte 3 et ne revient pas', () => {
+    const s = go(table(['fees', 'aucun'], { rennes: [0, 9], brest: [0, 3], vannes: [1, 30] })).state, q = at('rennes'); expect(viewFor(s, 1).players[0].queen).toBe(q); expect(viewFor(s, 1).armies[q]).toBe(9); expect(viewFor(s, 0).income).toBe(8);
+    s.owner[near('rennes')[0]] = 1; s.armies[near('rennes')[0]] = 40; const r = resolveTurn(s, [null, { ...none, moves: [{ from: near('rennes')[0], to: q, n: 40 }] }]); expect(r.state.players[0].queen).toBe(-1); expect(r.seen[1].some((e) => e.k === 'effet' && e.type === 'reine')).toBe(true);
+    r.state.owner[q] = 0; expect(viewFor(r.state, 0).income).toBe(5);
+  });
+  it('un neutre qui touche 4 territoires des Prêcheurs les rejoint, un seul par tour, pas ceux des coffres', () => {
+    const t = map.territories.findIndex((x) => x.adj.length >= 4), s = table(['precheurs', 'aucun'], {}), pick = map.territories[t].adj.slice(0, 4); s.owner[map.territories.findIndex((x, i) => i !== t && !pick.includes(i) && !x.adj.includes(t))] = 1; for (const a of pick.slice(0, 3)) s.owner[a] = 0;
+    const joined = (x: GameState) => go(x).state.owner.filter((o) => o === 0).length; expect(joined(s)).toBe(3); s.owner[pick[3]] = 0; expect(joined(s)).toBe(5); const c = structuredClone(s); c.creeps = [t]; expect(go(c).state.owner[t]).toBe(NEUTRAL);
+  });
+  it('chaque territoire des Squelettes se rapproche de 1', () => {
+    const r = go(table(['squelettes', 'aucun'], { rennes: [0, 0], vitre: [0, 1], brest: [0, 8], vannes: [1, 8] })).state; expect(['rennes', 'vitre', 'brest', 'vannes'].map((k) => r.armies[at(k)])).toEqual([1, 1, 7, 8]);
+  });
+  it('les Pandas passent après tout le monde', () => {
+    const first = (f: string) => (go(table([f, 'aucun'], { rennes: [0, 30], vitre: [1, 20], brest: [1, 5] }), { moves: [mv('rennes', 'vitre', 10)] }, { moves: [mv('brest', 'lesneven', 1), mv('vitre', 'rennes', 5)] }).all.filter((e) => e.k === 'move').map((e) => (e as any).p)); expect(first('pandas')).toEqual([1, 1, 0]); expect(first('aucun')[0]).toBe(0);
+  });
+  it('les Pèlerins comptent les zones où ils ont un pied', () => {
+    const s = table(['pelerins', 'aucun'], { vannes: [1, 5] }), every = Math.round(1 / FACTIONS.pelerins.pilgrim!); let zones = 0; for (const R of map.regions) if (zones < every && R.members.length > 1 && !R.members.includes(at('vannes'))) { if (zones === every - 1) expect(viewFor(s, 0).income).toBe(5); s.owner[R.members[0]] = 0; zones++; } expect(zones).toBe(every); expect(viewFor(s, 0).income).toBe(6);
   });
 });

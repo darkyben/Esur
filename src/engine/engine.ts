@@ -66,14 +66,14 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
   illusionnistes: { name: 'Les Illusionnistes', desc: 'Les autres voient chacun de tes effectifs gonflé de 0 à 4 armées, au hasard.', lore: 'Mille lances brillent à l’horizon. Comptez bien, il y a surtout des miroirs.', bluff: 4 },
   champion: { name: 'Le Champion', desc: 'Chaque attaquant parti de ton territoire le mieux garni tue 0,8 défenseur. Les autres n’en tuent que 0,5.', lore: 'Un seul héros, une armée de porteurs. Personne ne chante les porteurs.', champion: 0.8, attack: 0.5 },
   duellistes: { name: 'Les Duellistes', desc: 'Chaque attaquant tue 0,8 défenseur d’un joueur qui a plus d’armées que toi, et tu sais toujours qui c’est. Sinon, 0,5.', lore: 'Gagner à dix contre un ne les intéresse pas. À un contre dix, ils enlèvent leur veste.', duel: 0.8, attack: 0.5 },
-  elfesnoirs: { name: 'Les Elfes noirs', desc: 'Chaque attaque contre toi perd 1 armée avant même le combat.', lore: 'La forêt a des épines, et les épines ont du poison. Le premier de la file le découvre toujours.', thorn: 1 },
+  elfesnoirs: { name: 'Les Elfes noirs', desc: 'Toute attaque de 12 armées ou plus contre toi en perd 3 avant même le combat.', lore: 'La forêt a des épines, et les épines ont du poison. Plus la troupe est grande, plus il y a de volontaires.', thorn: 3, thicket: 12 },
   geants: { name: 'Les Géants de givre', desc: 'Toute attaque de moins de 4 armées contre toi échoue.', lore: 'Trois hommes ont tenté leur chance. Ils font de très jolies statues.', wall: 4 },
-  vautours: { name: 'Les Vautours', desc: 'Un territoire adverse laissé vide à ta frontière te rejoint à la fin du tour.', lore: 'Ils n’attaquent pas. Ils attendent que tu sortes acheter du pain.', scavenge: true },
-  fees: { name: 'Les Fées', desc: '+4 armées par tour tant que tient ta Reine : ton territoire le mieux gardé à la fin du premier tour, visible de tous.', lore: 'Tout le monde sait où dort la Reine. C’est bien pour cela que personne d’autre ne dort.', queen: 4 },
-  precheurs: { name: 'Les Prêcheurs', desc: 'Un neutre sans coffre qui touche 3 de tes territoires te rejoint à la fin du tour.', lore: 'Ils frappent à la porte avec le sourire. À la troisième visite, on signe.', convert: 3 },
+  vautours: { name: 'Les Vautours', desc: 'À la fin de chaque tour, un territoire adverse laissé vide à ta frontière te rejoint.', lore: 'Ils n’attaquent pas. Ils attendent que tu sortes acheter du pain.', scavenge: 1 },
+  fees: { name: 'Les Fées', desc: '+3 armées par tour tant que tient ta Reine : ton territoire le mieux gardé à la fin du premier tour, visible de tous.', lore: 'Tout le monde sait où dort la Reine. C’est bien pour cela que personne d’autre ne dort.', queen: 3 },
+  precheurs: { name: 'Les Prêcheurs', desc: 'À la fin de chaque tour, un neutre sans coffre qui touche 4 de tes territoires te rejoint.', lore: 'Ils frappent à la porte avec le sourire. À la troisième visite, on signe.', convert: 4, flock: 1 },
   squelettes: { name: 'Les Squelettes', desc: 'À chaque fin de tour, tes territoires vides gagnent 1 armée et ceux qui en ont plus de 1 en perdent 1.', lore: 'Un os se relève, un autre se couche. Le cimetière tient ses comptes.', tend: 1 },
   pandas: { name: 'Les Pandas', desc: 'Chaque attaquant tue 0,7 défenseur au lieu de 0,6, mais tes mouvements passent après ceux des autres.', lore: 'Ils arrivent toujours en dernier, la bouche pleine. Le combat les avait attendus.', last: true, attack: 0.7 },
-  pelerins: { name: 'Les Pèlerins', desc: '+1 armée par zone où tu tiens au moins un territoire, mais aucun bonus pour les zones complètes.', lore: 'Ils ne possèdent rien nulle part. Ils ont simplement laissé des chaussures partout.', pilgrim: 1, noZones: true },
+  pelerins: { name: 'Les Pèlerins', desc: '+1 armée par tour pour 5 zones où tu tiens au moins un territoire.', lore: 'Ils ne possèdent rien nulle part. Ils ont simplement laissé des chaussures partout.', pilgrim: 1 / 5 },
 };
 /** Peuples proposés aux joueurs. Les autres peuples de FACTIONS ne servent qu'aux simulations. */
 export const PLAYABLE: FactionId[] = ['voile', 'horde', 'bastion', 'moisson', 'traque', 'corbeaux', 'regicides', 'ermites', 'changelins', 'phenix',
@@ -304,7 +304,7 @@ export const mended = <T extends { lostD: number; captured: boolean }>(r: T, foe
 
 /** Combat contre une région de `foe` (null : neutre), avec les pouvoirs de défense qui changent les pertes. */
 export function clash(n: number, d: number, attack: number, defense: number, guard: boolean, foe: FactionDef | null): { lostA: number; lostD: number; captured: boolean } {
-  const pricked = Math.min(n, foe?.thorn ?? 0), r = fight(n - pricked, d, attack, defense, guard); r.lostA += pricked;
+  const pricked = foe?.thorn && n >= (foe.thicket ?? 0) ? Math.min(n, foe.thorn) : 0, r = fight(n - pricked, d, attack, defense, guard); r.lostA += pricked;
   if (foe?.wall && n < foe.wall) { r.lostD = 0; r.captured = false; }
   return mended(r, foe);
 }
@@ -598,7 +598,8 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   for (const p of order) {
     const f = FACTIONS[s.players[p].faction]; if (!f.scavenge && !f.convert) continue;
     const mine = (t: number) => map.territories[t].adj.reduce((k, a) => k + +(s.owner[a] === p), 0), wild = (t: number) => s.owner[t] === NEUTRAL || disguised(s, s.owner[t]);
-    const empty = f.scavenge ? s.owner.flatMap((o, t) => (o !== p && !wild(t) && s.armies[t] === 0 && mine(t) ? [t] : [])) : [], won = f.convert ? s.owner.flatMap((o, t) => (o !== p && wild(t) && !s.creeps?.includes(t) && mine(t) >= f.convert! ? [t] : [])) : [];
+    const some = (l: number[], max: number) => (l.length > max ? shuffle(l, s).slice(0, max).sort((a, b) => a - b) : l);
+    const empty = some(f.scavenge ? s.owner.flatMap((o, t) => (o !== p && !wild(t) && s.armies[t] === 0 && mine(t) ? [t] : [])) : [], f.scavenge ?? 0), won = some(f.convert ? s.owner.flatMap((o, t) => (o !== p && wild(t) && !s.creeps?.includes(t) && mine(t) >= f.convert! ? [t] : [])) : [], f.flock ?? 99);
     for (const [type, list] of [['vautour', empty], ['conversion', won]] as const) if (list.length) {
       for (const t of list) { s.owner[t] = p; delete s.decoy?.[t]; caught = caught.filter((x) => x.t !== t); }
       emit({ k: 'effet', p, type, ...(list.length === 1 ? { t: list[0] } : {}) }, list); noteChests(s);

@@ -49,11 +49,11 @@ export interface FactionDef {
   /** Les autres voient ses effectifs gonflés au hasard, au plus de ce nombre. */ bluff?: number;
   /** Attaque depuis sa région la mieux garnie, une fois les renforts posés. */ champion?: number;
   /** Attaque contre un joueur qui a plus d'armées que lui au début du tour. */ duel?: number;
-  /** Armées que perd chaque attaque contre lui, avant le combat. */ thorn?: number;
+  /** Armées que perd chaque attaque contre lui, avant le combat. */ thorn?: number; /** Seulement à partir de ce nombre d'attaquants. */ thicket?: number;
   /** Une attaque de moins d'armées que ce nombre échoue toujours. */ wall?: number;
-  /** Une région adverse laissée vide à sa frontière le rejoint en fin de tour. */ scavenge?: boolean;
+  /** Des régions adverses laissées vides à sa frontière le rejoignent en fin de tour, au plus ce nombre, tirées au sort. */ scavenge?: number;
   /** Renforts en plus tant que tient sa Reine : sa région la mieux gardée à la fin du premier tour, visible de tous. */ queen?: number;
-  /** Une région neutre, hors coffre, qui touche ce nombre de ses régions le rejoint en fin de tour. */ convert?: number;
+  /** Une région neutre, hors coffre, qui touche ce nombre de ses régions le rejoint en fin de tour. */ convert?: number; /** Au plus ce nombre par tour, tirées au sort. */ flock?: number;
   /** À chaque fin de tour, l'effectif de chacune de ses régions se rapproche de 1 de ce nombre. */ tend?: number;
   /** Tous ses mouvements passent après ceux des autres. */ last?: boolean;
   /** Renforts par zone où il tient au moins une région. */ pilgrim?: number;

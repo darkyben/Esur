@@ -26,8 +26,9 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   const dist = distances(map), hills = cfg.mode === 'collines' ? map.hills : [];
   // Ce qu'il faut tenir pour gagner : les collines pour tous, ou ma mission, que les autres ignorent comme j'ignore la leur.
   const goals = v.mission ?? hills, goal = new Set(goals), held = goals.filter((t) => v.owner[t] === me).length;
-  const { twice, flying, noZones, perGain = 0, plunder = 0, peace = 0, pilgrim = 0, champion } = FACTIONS[v.players[me].faction];
-  const attackOn = (t: number, strong: boolean) => attackRate(cfg, v.players[me].faction, v.owner[t], v.crown, strong), wildDefense = wildDefenseRate(cfg, v.players[me].faction);
+  const { twice, flying, noZones, perGain = 0, plunder = 0, peace = 0, pilgrim = 0 } = FACTIONS[v.players[me].faction];
+  // Pour le Champion, on compte sur l'attaque ordinaire : ses 0,8 sont une bonne surprise, car déplacer les renforts peut changer de champion.
+  const attackOn = (t: number) => attackRate(cfg, v.players[me].faction, v.owner[t], v.crown), wildDefense = wildDefenseRate(cfg, v.players[me].faction);
   const enemyAt = (t: number) => v.owner[t] >= 0 && v.owner[t] !== me;
   const guess = g.guess + v.turn * g.guessGrow;
   const army = v.armies.map((a, t) => a ?? (v.owner[t] >= 0 ? guess * (FACTIONS[v.players[v.owner[t]].faction].hidden ? g.hidden : 1) : terr[t].neutral));
@@ -35,8 +36,6 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   for (let t = 0; t < n; t++) if (v.owner[t] === me) own.push(t);
   const defRate = (t: number) => (enemyAt(t) ? foeDefense(FACTIONS[v.players[v.owner[t]].faction], () => map.regions[terr[t].region].members.every((x) => v.owner[x] === v.owner[t])) ?? cfg.defense : wildDefense);
 
-  // La région du Champion : la mieux garnie avant les renforts, qu'il vaut donc mieux renforcer elle.
-  const top = champion ? own.reduce((a, t) => Math.max(a, army[t]), 0) : -1, strong = (t: number) => army[t] === top;
   const queen = v.players[me].queen, foeOf = (t: number) => (enemyAt(t) ? FACTIONS[v.players[v.owner[t]].faction] : null);
 
   let budget = v.income;
@@ -99,8 +98,8 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   for (const x of v.stuck ?? []) free[x.t] -= x.n;
   const deployed = new Array<number>(n).fill(0);
   const targets = new Map<number, { from: number; n: number; left: number }>();
-  const need = (t: number, extra: number, hero: boolean) => {
-    const d = Math.max(0, Math.round(army[t] + extra)), attack = attackOn(t, hero), foe = foeOf(t);
+  const need = (t: number, extra: number) => {
+    const d = Math.max(0, Math.round(army[t] + extra)), attack = attackOn(t), foe = foeOf(t);
     let k = Math.max(1, Math.floor(d / attack) - 1);
     while (!clash(k, d, attack, defRate(t), cfg.guard, foe).captured) k++;
     return { k, loss: clash(k, d, attack, defRate(t), cfg.guard, foe).lostA };
@@ -109,16 +108,16 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
 
   // Plus les armées s'accumulent sans servir, plus l'IA accepte de prendre des risques (évite les parties figées).
   const idle = own.reduce((a, t) => a + free[t], 0), patience = Math.max(0, 1 - idle / (v.income * 5));
-  // Coût de chaque cible : il ne dépend que d'elle, et du Champion ; on ne le calcule qu'une fois.
+  // Coût de chaque cible : il ne dépend que d'elle, on ne le calcule qu'une fois.
   const costs: ({ k: number; loss: number } | undefined)[] = [];
-  const costOf = (t: number, hero: boolean) => (costs[hero ? t + n : t] ??= (() => { const e = enemyAt(t), nd = need(t, e ? g.expect * 5 : 0, hero); return { k: nd.k + (e ? Math.round(g.margin * 2) : 0), loss: nd.loss }; })());
+  const costOf = (t: number) => (costs[t] ??= (() => { const e = enemyAt(t), nd = need(t, e ? g.expect * 5 : 0); return { k: nd.k + (e ? Math.round(g.margin * 2) : 0), loss: nd.loss }; })());
   interface Pick { t: number; from: number; k: number; add: number; loss: number; s: number }
   /** Meilleure attaque possible depuis un territoire. */
   const bestFrom = (from: number): Pick | null => {
-    let best: Pick | null = null; const w = wants(from), hero = strong(from);
+    let best: Pick | null = null; const w = wants(from);
     for (const t of terr[from].adj) {
       if (v.owner[t] === me || targets.has(t)) continue;
-      const { k, loss } = costOf(t, hero), add = Math.max(0, k - free[from]);
+      const { k, loss } = costOf(t), add = Math.max(0, k - free[from]);
       if (add > budget) continue;
       const after = stock[from] + add - k;
       const risk = Math.max(0, w - after);
@@ -168,7 +167,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   if (twice) for (const a of attacks) {
     let b = -1, bs = g.threshold + g.chain;
     for (const t of terr[a.to].adj) if (v.owner[t] !== me && v.owner[t] !== UNKNOWN && !targets.has(t)) {
-      const nd = need(t, enemyAt(t) ? g.expect * 5 : 0, false);
+      const nd = need(t, enemyAt(t) ? g.expect * 5 : 0);
       const s = value[t] - g.cost * nd.loss;
       if (nd.k <= a.left - stay && s > bs) { bs = s; b = t; }
     }
