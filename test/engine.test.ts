@@ -336,3 +336,62 @@ describe('les Changelins', () => {
     expect(hidden).toBeGreaterThan(200);
   });
 });
+
+describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', () => {
+  const duel = (f: any[], p: Record<string, [number, number]>) => {
+    const s = createGame(f.length, 1, { mapId: 'bretagne', order: 'cyclique', factions: true, mode: 'conquete' }, f); s.cycle = f.map((_, i) => i); s.turn = 3;
+    s.owner.fill(NEUTRAL); s.armies.fill(2); for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; } return s;
+  };
+  const near = map.territories[at('vitre')].adj, zone = (id: string) => map.regions.find((r) => r.id === id)!;
+  const hold = (s: GameState, r: { members: number[] }, p: number) => { for (const t of r.members) { s.owner[t] = p; s.armies[t] = 1; } };
+  it('les Berserkers attaquent à 0,7 et se découvrent là où ils ont attaqué', () => {
+    const s = duel(['berserkers', 'aucun'], { rennes: [0, 30], vitre: [1, 30], brest: [1, 5] });
+    expect(30 - run(s, { moves: [mv('rennes', 'vitre', 10)] }).state.armies[at('vitre')]).toBe(7);
+    // Le joueur 0 a échoué contre Fougères avec 1 armée : Rennes garde 29 armées, qui ne défendent plus qu'à 0,5.
+    const r = run(s, { moves: [mv('rennes', 'fougeres', 1)] }, { moves: [mv('vitre', 'rennes', 20)] }).state; expect(30 - r.armies[at('vitre')]).toBe(Math.round(29 * 0.5));
+    expect(30 - run(s, {}, { moves: [mv('vitre', 'rennes', 25)] }).state.armies[at('vitre')]).toBe(21);
+  });
+  it('un territoire des Volatils tue 2 armées chez ses voisins ennemis, pas chez les neutres ni chez eux', () => {
+    const s = duel(['aucun', 'volatils'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }); for (const a of near) if (a !== at('rennes')) { s.owner[a] = NEUTRAL; s.armies[a] = 5; }
+    const mine = near.find((a) => a !== at('rennes'))!; s.owner[mine] = 1; const r = run(s, { moves: [mv('rennes', 'vitre', 10)] });
+    expect(r.state.armies[at('rennes')]).toBe(18); expect(r.state.armies[at('vitre')]).toBe(9); expect(r.state.armies[mine]).toBe(5); expect(r.all.filter((e) => e.k === 'effet')).toEqual([{ k: 'effet', p: 1, type: 'explosion', t: at('vitre') }]);
+  });
+  it('l’Hydre repousse autour de ce qu’elle perd', () => {
+    const s = duel(['aucun', 'hydre'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }), kin = near.filter((a) => a !== at('rennes')); for (const a of kin) { s.owner[a] = 1; s.armies[a] = 4; }
+    const r = run(s, { moves: [mv('rennes', 'vitre', 10)] }).state; expect(kin.map((a) => r.armies[a])).toEqual(kin.map(() => 5)); expect(r.armies[at('brest')]).toBe(5 + +kin.includes(at('brest')));
+  });
+  it('les terres des Maudits rongent leur nouveau maître trois tours, et se taisent si les Maudits les reprennent', () => {
+    let s = run(duel(['aucun', 'maudits'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }), { moves: [mv('rennes', 'vitre', 10)] }).state; const seen = [s.armies[at('vitre')]];
+    expect(viewFor(s, 0).curses).toEqual([{ t: at('vitre'), by: 1, left: 2 }]); for (let k = 0; k < 3; k++) { s = run(s, {}).state; seen.push(s.armies[at('vitre')]); } expect(seen).toEqual([8, 7, 6, 6]); expect(viewFor(s, 0).curses).toBeUndefined();
+    s = run(duel(['aucun', 'maudits'], { rennes: [0, 30], vitre: [1, 1], fougeres: [1, 40] }), { moves: [mv('rennes', 'vitre', 10)] }, { moves: [mv('fougeres', 'brest', 1), mv('fougeres', 'vitre', 39)] }).state;
+    if (map.territories[at('fougeres')].adj.includes(at('vitre'))) { expect(s.owner[at('vitre')]).toBe(1); expect(s.curses ?? []).toEqual([]); }
+  });
+  it('les Parasites touchent la moitié du plus gros bonus voisin, sans trahir un joueur déguisé', () => {
+    const big = map.regions.slice().sort((a, b) => b.value - a.value)[0], edge = big.members.flatMap((t) => map.territories[t].adj).find((t) => !big.members.includes(t))!;
+    const go = (f: string) => { const s = duel(['parasites', f], {}); hold(s, big, 1); s.owner[edge] = 0; return s; };
+    expect(viewFor(go('aucun'), 0).income).toBe(5 + Math.floor(big.value / 2 + 0.5)); expect(viewFor(go('aucun'), 1).income).toBe(5 + big.value); expect(viewFor(go('changelins'), 0).income).toBe(5);
+    const far = go('aucun'); far.owner[edge] = NEUTRAL; far.owner[map.territories.findIndex((_, t) => distances(map)[t][big.members[0]] > 4)] = 0; expect(viewFor(far, 0).income).toBe(5);
+  });
+  it('les Marchands ouvrent un coffre toutes les 3 zones, chacune comptée une fois', () => {
+    const s = duel(['marchands', 'aucun'], { brest: [1, 5] }), z = map.regions.filter((r) => !r.members.includes(at('brest'))); hold(s, z[0], 0); hold(s, z[1], 0);
+    let r = run(s, {}); expect([r.state.players[0].cards.length, viewFor(r.state, 0).zones]).toEqual([0, 2]); r.state.owner[z[0].members[0]] = NEUTRAL; r = run(r.state, {}); r.state.owner[z[0].members[0]] = 0; r = run(r.state, {}); expect(viewFor(r.state, 0).zones).toBe(2);
+    hold(r.state, z[2], 0); r = run(r.state, {}); expect(r.state.players[0].cards).toHaveLength(1); expect(r.seen[0].some((e) => e.k === 'coffre' && e.type)).toBe(true); expect(r.seen[1].some((e) => e.k === 'coffre')).toBe(false); expect(run(r.state, {}).state.players[0].cards).toHaveLength(1);
+  });
+  it('les Fangeux annulent le bonus des zones adverses qu’ils bordent, et le joueur le sait', () => {
+    const R = zone('rennes'), edge = R.members.flatMap((t) => map.territories[t].adj).find((t) => !R.members.includes(t))!, s = duel(['aucun', 'fangeux'], {}); hold(s, R, 0); s.owner[edge] = 1;
+    expect([viewFor(s, 0).income, viewFor(s, 0).broken]).toEqual([5, [map.regions.indexOf(R)]]); s.owner[edge] = NEUTRAL; s.owner[map.territories.findIndex((_, t) => distances(map)[t][R.members[0]] > 4)] = 1; expect([viewFor(s, 0).income, viewFor(s, 0).broken]).toEqual([5 + R.value, undefined]);
+  });
+  it('sur des parties entières, le journal redonne la vue et la résolution est la même sans journal', () => {
+    const all = ['berserkers', 'volatils', 'hydre', 'maudits', 'parasites', 'marchands', 'fangeux', 'voile', 'changelins', 'phenix'] as const, kinds = new Set<string>();
+    for (let seed = 1; seed < 21; seed++) {
+      let s = createGame(4, seed, { factions: true, creep: true, mode: seed % 2 ? 'conquete' : 'collines' }, [0, 3, 5, 7].map((k) => all[(seed + k) % all.length]));
+      for (let k = 0; k < 25 && s.winner === null; k++) {
+        const v = s.players.map((_, p) => viewFor(s, p)), o = v.map((x, p) => sanitize(s, p, botOrders(x, GENES, Math.random))), r = resolveTurn(s, o); expect(resolveTurn(s, o, false).state).toEqual(r.state); expect(Math.min(...r.state.armies)).toBeGreaterThanOrEqual(0);
+        for (const e of r.all) if (e.k === 'effet') kinds.add(e.type);
+        s.players.forEach((_, p) => { const w = viewFor({ ...r.state, scouting: [] }, p), a = v[p].owner.slice(), b = v[p].armies.slice(); for (const e of r.seen[p]) for (const [t, q, n] of e.patch) { a[t] = q; b[t] = n; } expect(a).toEqual(w.owner); expect(b).toEqual(w.armies); });
+        s = r.state;
+      }
+    }
+    expect([...kinds].sort()).toEqual(['explosion', 'malediction', 'repousse']);
+  });
+});

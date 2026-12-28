@@ -2,7 +2,8 @@
 export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart';
 export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete';
-export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque' | 'corbeaux' | 'regicides' | 'ermites' | 'changelins' | 'phenix';
+export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque' | 'corbeaux' | 'regicides' | 'ermites' | 'changelins' | 'phenix'
+  | 'berserkers' | 'volatils' | 'hydre' | 'maudits' | 'parasites' | 'marchands' | 'fangeux';
 
 /** Pouvoirs passifs d'un peuple. Aucun ne demande de choix pendant le tour. */
 export interface FactionDef {
@@ -20,6 +21,13 @@ export interface FactionDef {
   /** Renforts en plus sous un certain nombre de territoires. */ small?: { under: number; income: number };
   /** Vu comme un neutre jusqu'à sa première attaque contre un joueur ou une colline. */ disguise?: boolean;
   /** Une fois par partie, revient avec ce nombre d'armées après avoir tout perdu. */ rebirth?: number;
+  /** Défense, jusqu'à la fin du tour, des régions d'où il a attaqué et de celles qu'il vient de prendre. */ berserk?: number;
+  /** Une région perdue tue ce nombre d'armées chez chaque joueur ennemi voisin. */ blast?: number;
+  /** Une région perdue donne ce nombre d'armées à ses voisines encore à lui. */ regrow?: number;
+  /** Une région perdue ronge 1 armée par tour à son nouveau maître, pendant ce nombre de tours. */ curse?: number;
+  /** Touche cette part du plus gros bonus de zone d'un joueur voisin. */ leech?: number;
+  /** Un coffre toutes les N zones complétées. */ guild?: number;
+  /** Casse les bonus des zones adverses qu'il borde. */ mire?: boolean;
   /** Ne touche pas les bonus de zone. */ noZones?: boolean;
   /** Ses transferts traversent ses propres régions. */ flying?: boolean;
   /** Une armée reste toujours sur place. */ guard?: boolean;
@@ -56,6 +64,7 @@ export interface Settings {
 export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
 export interface PlayerState { alive: boolean; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes ou combats du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number;
   /** Déguisement : le peuple que les autres lisent à la place du vrai, et s'il est tombé. */ guise?: FactionId; bare?: boolean;
+  /** Zones déjà complétées au moins une fois, pour les peuples qui en vivent. */ zones?: number[];
   /** A déjà utilisé sa renaissance. */ reborn?: boolean; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number;
@@ -69,10 +78,13 @@ export interface GameState {
   creeps?: number[];
   /** Ce que les autres croient voir là où un joueur déguisé est passé : effectif apparent, et ceux qui connaissent le vrai. */
   decoy?: Record<number, Decoy>;
+  /** Régions maudites. */ curses?: Curse[];
   /** Mondes imaginés par l'IA seulement : le ou les joueurs en tête, quand on le sait. */
   crown?: number[];
   winner: number | null; winBy?: 'collines' | 'elimination';
 }
+/** `by` a perdu la région `t`, qui ronge encore `left` tours celui qui la tient. */
+export interface Curse { t: number; by: number; left: number }
 export interface Decoy { n: number; who: number[] }
 
 export interface Move { from: number; to: number; n: number }
@@ -87,6 +99,8 @@ export type GameEvent =
   | { k: 'move'; p: number; from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
   | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
   | { k: 'elimine'; p: number }
+  /** Pouvoir déclenché par la perte de la région `t` ; `p` est celui qui l'a perdue. `t` absent : hors de vue, ou plusieurs régions. */
+  | { k: 'effet'; p: number; type: 'explosion' | 'repousse' | 'malediction'; t?: number }
   /** Un joueur déguisé se révèle à tous. */
   | { k: 'demasque'; p: number }
   /** Renaissance. `t` : absent pour ceux qui ne voient pas la région. */
@@ -109,6 +123,9 @@ export interface View {
   offer?: FactionId[];
   cards: Card[]; pieces: number; income: number;
   /** Mon compteur du tour précédent, si mon peuple en vit. */ gains?: number;
+  /** Zones que j'ai complétées, si mon peuple en vit. */ zones?: number;
+  /** Mes zones complètes dont le bonus est cassé. */ broken?: number[];
+  /** Malédictions en cours sur les régions que je vois. */ curses?: Curse[];
   /** Je passe encore pour un neutre. */ disguised?: true;
   /** Régicides : les joueurs en tête, contre qui mon bonus compte. Vide si c'est moi. */ crown?: number[];
   /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */
