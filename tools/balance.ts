@@ -4,7 +4,7 @@ import { isMainThread } from 'node:worker_threads';
 import fs from 'node:fs';
 import { genomeFor } from '../src/ai/genomes';
 import { STYLES } from './tune';
-import { CARD_TYPES, FACTIONS, OFFERED, type FactionId, type Settings } from '../src/engine/engine';
+import { CARD_TYPES, OFFERED, PLAYABLE, type FactionId, type Settings } from '../src/engine/engine';
 import { closePool, runJobs, type Job, type MapTweak, type Result } from './pool';
 
 const style = (i: number) => STYLES[Math.floor(i / 120) % STYLES.length];
@@ -31,16 +31,21 @@ if (isMainThread) {
   for (const mapId of only) {
     out.cartes[mapId] = {};
     for (const c of [2, 3, 4, 5]) { const r = await slots(c, N, undefined, { mapId }); out.cartes[mapId][c] = r; out.parties += N; console.log(mapId, c, 'joueurs', JSON.stringify(r)); }
+    // La partie proposée par défaut : conquête avec creeps.
+    out.cartes[mapId].conqueteCreeps = await slots(4, N, undefined, { mapId, mode: 'conquete', creep: true }); out.parties += N; console.log(mapId, 'conquête + creeps', JSON.stringify(out.cartes[mapId].conqueteCreeps));
     out.cartes[mapId].conquete = await slots(4, N, undefined, { mapId, mode: 'conquete' }); out.parties += N; console.log(mapId, 'conquête', JSON.stringify(out.cartes[mapId].conquete));
   }
-  // Butins : quatre joueurs, chacun ne reçoit qu'un seul type de butin
-  const win: Record<string, number> = {}, play: Record<string, number> = {};
-  const jobs: Job[] = Array.from({ length: N * 2 }, (_, i) => ({ genomes: [0, 1, 2, 3].map(() => style(i)), seed: 777 + i, slots: perm(4, i % 24), loot: perm(5, i % 120).slice(0, 4).map((k) => CARD_TYPES[k]) }));
-  (await runJobs(jobs)).forEach((r, i) => { jobs[i].loot!.forEach((l) => (play[l!] = (play[l!] ?? 0) + 1)); if (r.winner !== null) { const l = jobs[i].loot![r.winner]!; win[l] = (win[l] ?? 0) + 1; } });
-  out.butins = Object.fromEntries(CARD_TYPES.map((c) => [c, pct(win[c] ?? 0, play[c])])); out.parties += N * 2; console.log('butins', out.butins);
+  // Butins : quatre joueurs, chacun ne reçoit qu'un seul type de butin. Les coffres viennent des creeps : sans eux, la mesure serait vide.
+  out.butins = {};
+  for (const mode of ['conquete', 'collines'] as const) for (const [level, brain, n] of [['réflexe', null, N * 3], ['réflexion', { plans: 16, worlds: 1, depth: 2 }, Math.ceil(N / 4)]] as const) {
+    const win: Record<string, number> = {}, play: Record<string, number> = {};
+    const jobs: Job[] = Array.from({ length: n }, (_, i) => ({ genomes: [0, 1, 2, 3].map(() => (mode === 'conquete' || brain ? genomeFor(mode) : style(i))), seed: 777 + i, slots: perm(4, i % 24), loot: perm(5, i % 120).slice(0, 4).map((k) => CARD_TYPES[k]), opts: { mode, mapId: only[Math.floor(i / 120) % only.length], creep: true }, ...(brain ? { brains: [brain, brain, brain, brain], settled: 0.9 } : {}) }));
+    (await runJobs(jobs)).forEach((r, i) => { jobs[i].loot!.forEach((l) => (play[l!] = (play[l!] ?? 0) + 1)); if (r.winner !== null) { const l = jobs[i].loot![r.winner]!; win[l] = (win[l] ?? 0) + 1; } });
+    (out.butins[mode] ??= {})[level] = { ...Object.fromEntries(CARD_TYPES.map((c) => [c, pct(win[c] ?? 0, play[c])])), marge: ci(25, (n * 4) / 5), parties: n }; out.parties += n; console.log('butins', mode, level, JSON.stringify(out.butins[mode][level]));
+  }
   // Peuples : un joueur avec peuple contre trois sans
   out.peuples = {};
-  for (const f of Object.keys(FACTIONS) as FactionId[]) {
+  for (const f of ['aucun', ...PLAYABLE] as FactionId[]) {
     const js: Job[] = Array.from({ length: N }, (_, i) => ({ genomes: [0, 1, 2, 3].map(() => style(i)), seed: 4242 + i, slots: perm(4, i % 24), opts: { factions: true }, factions: [f, 'aucun', 'aucun', 'aucun'] }));
     const rs: Result[] = await runJobs(js); out.peuples[f] = pct(rs.filter((r) => r.winner === 0).length, N); out.parties += N;
   }
