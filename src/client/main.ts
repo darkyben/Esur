@@ -22,6 +22,7 @@ import { mapPicker } from './rematch';
 import { rankingPage } from './ranking';
 import { LocalSession, OnlineSession, api, flushSolo, localGames, myGames, serverUp, type Session } from './session';
 import { glyph, h, icon, modal, plural, s, store, toast } from './ui';
+import { renew, stayFresh } from './update';
 import { disablePush, enablePush, pushState } from './push';
 
 let up = false, requests = 0, me: Me | null = null, screen: GameScreen | null = null, lobby: OnlineSession | null = null;
@@ -64,9 +65,13 @@ const showFolks = () => { lobby?.close(); lobby = null; folksPage(host, () => { 
 const showChests = () => { lobby?.close(); lobby = null; chestsPage(host, () => { go('/'); create(!up); }); };
 const openProfile = (at?: 'stats') => { go('/profil'); profile(host, undefined, at); };
 
-function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }, (to) => { screen = null; if (typeof to === 'string') openGame(to); else play(to); }); }
+function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }, (to) => { screen = null; if (typeof to === 'string') openGame(to); else play(to); });
+  const at = resume, now = screen; resume = null;
+  if (at?.code === ses.packet.code) requestAnimationFrame(() => requestAnimationFrame(() => { if (screen === now) now.view.place(at.spot); })); // après le cadrage d'ouverture
+}
 
 async function home() {
+  if (renew()) return;
   lobby?.close(); lobby = null;
   const solo = localGames(), list = h('div', { class: 'games' }), asked = h('div', { class: 'games' });
   const row = (title: string, sub: string, act: boolean, run: () => void, t: Theme) => h('button', { class: 'gamerow' + (act ? ' act' : ''), onclick: run }, h('i', { class: 'th ' + t }), h('span', { class: 'grow' }, h('strong', {}, title), h('small', {}, sub)), act && h('em', {}, 'À toi'), icon('next', 16));
@@ -187,6 +192,13 @@ async function notif() {
   try { await enablePush(); toast('Tu seras prévenu à chaque nouveau tour'); } catch (e) { fail(e); }
 }
 
+/** Après une mise à jour, la partie ouverte revient avec le même cadrage. Une partie solo n'a pas d'adresse : elle ne reviendrait pas seule. */
+const RESUME = 'esur:reprise';
+let resume: GameScreen['mark'] | null = null;
+const keep = () => { try { if (screen) sessionStorage.setItem(RESUME, JSON.stringify(screen.mark)); } catch { /* stockage indisponible : la partie rouvre cadrée sur ses territoires */ } };
+/** Les écrans sans adresse (création, simulation) seraient perdus : on attend d'en sortir. */
+const safe = () => !document.querySelector('.veil, .cine') && (screen ? screen.calm : location.pathname !== '/' || !!document.querySelector('.logo'));
+
 function route() {
   screen?.destroy(); screen = null; lobby?.close(); lobby = null;
   const m = location.pathname.match(/^\/g\/([A-Z0-9]{4,6})$/i);
@@ -205,10 +217,12 @@ function route() {
 }
 (async () => {
   setTheme(theme()); const s = await serverUp(); up = s.up; if (up) meet(s.me);
+  try { resume = JSON.parse(sessionStorage.getItem(RESUME) ?? 'null'); sessionStorage.removeItem(RESUME); } catch { /* idem */ }
+  stayFresh(safe, keep);
   if (up && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (up) addEventListener('popstate', route);
   // De retour sur l'accueil : invitations et tours ont pu arriver entre-temps.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && up && me && location.pathname === '/' && !screen && document.querySelector('.logo') && !document.querySelector('.veil')) home(); });
   if (up && me) void flushSolo();
-  route();
+  const solo = resume?.local && location.pathname === '/' ? LocalSession.open(resume.code) : null; if (solo) play(solo); else route();
 })();

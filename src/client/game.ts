@@ -77,6 +77,10 @@ export class GameScreen {
   private rn(r: number) { const d = this.map.regions[r]; return this.p.theme === 'spatial' ? d.sci : d.name; }
   private who(p: number) { return p < 0 ? 'Neutre' : p === this.p.me ? 'Toi' : this.p.seats[p].name; }
 
+  /** Rien ne serait perdu à recharger la page : ni résolution en cours, ni envoi, ni cible à choisir. Les ordres, eux, sont gardés par save(). */
+  get calm() { return !this.busy && !this.sorting && !this.picking && (this.mode === 'plan' || this.waiting); }
+  /** De quoi rouvrir la partie au même endroit de la carte. */
+  get mark() { return { code: this.p.code, local: this.ses.local, spot: this.view.spot }; }
   destroy() { this.fold(); this.closeEnd(); this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
   private follow = (to: string | Session) => { this.closeEnd(); this.destroy(); this.enter(to); };
   private leave = () => { this.destroy(); this.exit(); };
