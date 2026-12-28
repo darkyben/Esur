@@ -37,7 +37,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
   regicides: { name: 'Les Régicides', desc: 'Chaque attaquant tue 0,7 défenseur du joueur qui a le plus de territoires, et tu sais toujours qui c’est. Aucun bonus si c’est toi.', lore: 'Ils ont juré qu’aucune couronne ne passerait l’hiver. La leur non plus.', regicide: 0.7 },
   ermites: { name: 'Les Ermites', desc: '+3 armées par tour tant que tu as moins de 10 territoires.', lore: 'Une lanterne, une grotte, trois disciples fanatiques. Il ne leur en faut pas plus.', small: { under: 10, income: 3 } },
   changelins: { name: 'Les Changelins', desc: 'Les autres voient tes territoires comme des neutres, jusqu’à ta première attaque contre un joueur ou une colline. La liste des joueurs ment aussi sur ton peuple.', lore: 'On les a pris pour des paysans, des pierres, des enfants. Personne n’a compté les berceaux.', disguise: true },
-  phenix: { name: 'Le Phénix', desc: 'Une fois par partie, si tu perds tout, tu renais avec 8 armées sur un territoire neutre au hasard.', lore: 'Leurs bannières sont cousues de cendres. Les brûler, c’est les recoudre.', rebirth: 8 },
+  phenix: { name: 'Le Phénix', desc: 'Une fois par partie, si tu perds tout, tu renais avec 20 armées sur un territoire neutre au hasard, ou chez le joueur en tête s’il n’y a plus de neutre.', lore: 'Leurs bannières sont cousues de cendres. Les brûler, c’est les recoudre.', rebirth: 20 },
   berserkers: { name: 'Les Berserkers', desc: 'Chaque attaquant tue 0,7 défenseur au lieu de 0,6. En échange, tes territoires qui viennent d’attaquer ou d’être pris ne défendent qu’à 0,5 jusqu’à la fin du tour.', lore: 'Le bouclier, c’est pour ceux qui comptent rentrer.', attack: 0.7, berserk: 0.5 },
   volatils: { name: 'Les Volatils', desc: 'Quand on te prend un territoire, il explose et tue 2 armées sur chaque territoire voisin tenu par un adversaire.', lore: 'Leurs caves sont pleines de poudre et leurs mèches sont très courtes. Leur patience aussi.', blast: 2 },
   hydre: { name: 'L’Hydre', desc: 'Quand on te prend un territoire, chacun de tes territoires voisins gagne 1 armée.', lore: 'Coupez une tête. Allez-y. Elles n’attendent que ça.', regrow: 1 },
@@ -473,9 +473,9 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   });
   s.players.forEach((pl, p) => {
     const n = FACTIONS[pl.faction].rebirth; if (!n || pl.reborn || !pl.alive || s.owner.includes(p)) return;
-    // Un neutre au hasard, ni colline ni coffre, à l'écart des autres joueurs si possible. Plus aucun neutre : il n'y a pas de renaissance.
-    const free = map.territories.flatMap((x, t) => (s.owner[t] === NEUTRAL && !x.hill && !s.creeps?.includes(t) ? [t] : [])), calm = free.filter((t) => map.territories[t].adj.every((a) => s.owner[a] === NEUTRAL)), pool = calm.length ? calm : free;
-    if (!pool.length) return;
+    // Un neutre au hasard, ni colline ni coffre, à l'écart des autres joueurs si possible. En fin de partie il n'en reste souvent plus : c'est alors chez le joueur en tête.
+    const free = map.territories.flatMap((x, t) => (s.owner[t] === NEUTRAL && !x.hill && !s.creeps?.includes(t) ? [t] : [])), calm = free.filter((t) => map.territories[t].adj.every((a) => s.owner[a] === NEUTRAL)), top = leaders(s), rich = map.territories.flatMap((x, t) => (top.includes(s.owner[t]) && !x.hill ? [t] : []));
+    const pool = calm.length ? calm : free.length ? free : rich.length > 1 ? rich : []; if (!pool.length) return;
     const t = pool[Math.floor(nextRandom(s) * pool.length)]; pl.reborn = true; s.owner[t] = p; s.armies[t] = n; delete s.decoy?.[t]; emit({ k: 'renait', p, t, n }, [t], 'tous');
   });
   s.players.forEach((pl, p) => {

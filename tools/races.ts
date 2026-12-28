@@ -12,6 +12,14 @@ export const RACES: Record<string, FactionDef> = {
   aeriens1: { name: 'Aériens +1', desc: '', flying: true, guard: true, income: 1 }, aeriens2: { name: 'Aériens +2', desc: '', flying: true, guard: true, income: 2 }, aeriens3: { name: 'Aériens +3', desc: '', flying: true, guard: true, income: 3 },
   // La Traque : bonus contre les neutres et les creeps, malus contre les joueurs (w = attaque contre les neutres, d = défense des neutres, a = attaque contre les joueurs, g = sa défense)
   ...Object.fromEntries(([[0.8, 0.7, 0.6, 0.7], [0.8, 0.7, 0.5, 0.7], [1, 0.7, 0.5, 0.7], [0.8, 0.7, 0.5, 0.6], [0.8, 0.2, 0.6, 0.7], [0.8, 0.2, 0.5, 0.7], [0.8, 0.2, 0.5, 0.6], [0.8, 0.2, 0.4, 0.7], [0.8, 0.2, 0.5, 0.5], [0.6, 0.2, 0.5, 0.7]] as const).map(([w, d, a, g]) => [`traque_w${w}_d${d}_a${a}_g${g}`, { name: 'Traque', desc: '', wild: w, wildDefense: d, attack: a, defense: g }])),
+  // Réglages des douze peuples du 2026-12-28. Le nom dit ce qui change par rapport au premier jet.
+  corbeaux_2: { name: '', desc: '', feast: 2 }, corbeaux_1: { name: '', desc: '', feast: 1 },
+  volatils_1: { name: '', desc: '', blast: 1 }, volatils_2_m1: { name: '', desc: '', blast: 2, income: -1 },
+  hydre_m1: { name: '', desc: '', regrow: 1, income: -1 }, hydre_m2: { name: '', desc: '', regrow: 1, income: -2 }, hydre_d6: { name: '', desc: '', regrow: 1, defense: 0.6 }, hydre_d5: { name: '', desc: '', regrow: 1, defense: 0.5 },
+  maudits_2: { name: '', desc: '', curse: 2 }, maudits_1: { name: '', desc: '', curse: 1 },
+  parasites_3: { name: '', desc: '', leech: 0.34 }, parasites_4: { name: '', desc: '', leech: 0.25 }, parasites_m1: { name: '', desc: '', leech: 0.5, income: -1 },
+  fangeux_m1: { name: '', desc: '', mire: true, income: -1 }, fangeux_m2: { name: '', desc: '', mire: true, income: -2 },
+  ...Object.fromEntries([8, 16, 40].map((n) => ['phenix_' + n, { name: '', desc: '', rebirth: n }])),
   // Témoins : leur force réelle est connue d'avance par construction.
   t_m2: { name: 'Témoin −2', desc: '', income: -2 }, t_m1: { name: 'Témoin −1', desc: '', income: -1 },
   t_p1: { name: 'Témoin +1', desc: '', income: 1 }, t_p2: { name: 'Témoin +2', desc: '', income: 2 },

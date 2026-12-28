@@ -273,14 +273,20 @@ describe('Corbeaux, Régicides, Ermites, Phénix', () => {
     const give = (n: number) => { s.owner.forEach((o, t) => { if (o === 0) s.owner[t] = NEUTRAL; }); one.slice(0, n).forEach((t) => { s.owner[t] = 0; }); return viewFor(s, 0).income - map.regions.filter((r) => r.members.every((t) => s.owner[t] === 0)).reduce((a, r) => a + r.value, 0); };
     expect(T.length).toBeGreaterThan(20); expect([give(9), give(10)]).toEqual([8, 5]);
   });
-  it('le Phénix renaît une fois avec 8 armées, sur un neutre, puis meurt pour de bon', () => {
+  it('le Phénix renaît une fois avec 20 armées, sur un neutre, puis meurt pour de bon', () => {
     let s = trio(['aucun', 'phenix', 'aucun'], { rennes: [0, 30], vitre: [1, 1], quimper: [2, 5] }); s.players[1].pieces = 2;
     const r = play(s, { moves: [mv('rennes', 'vitre', 9)] }), home = r.state.owner.indexOf(1);
-    expect(r.state.players[1]).toMatchObject({ alive: true, reborn: true, pieces: 2 }); expect([r.state.owner.filter((o) => o === 1).length, r.state.armies[home], s.owner[home]]).toEqual([1, 8, NEUTRAL]); expect(r.state.winner).toBeNull();
+    expect(r.state.players[1]).toMatchObject({ alive: true, reborn: true, pieces: 2 }); expect([r.state.owner.filter((o) => o === 1).length, r.state.armies[home], s.owner[home]]).toEqual([1, 20, NEUTRAL]); expect(r.state.winner).toBeNull();
     for (const p of [0, 2]) { const e = r.seen[p].find((x) => x.k === 'renait') as any; expect(e.t === undefined).toBe(viewFor(r.state, p).owner[home] === UNKNOWN); }
     s = r.state; const next = map.territories[home].adj[0]; s.owner[next] = 0; s.armies[next] = 60; s.armies[home] = 1;
     const end = play(s, { moves: [{ from: next, to: home, n: 50 }] }).state; expect(end.players[1].alive).toBe(false);
   });
+});
+it('sans neutre, le Phénix renaît chez le joueur en tête', () => {
+  const s = createGame(3, 1, { mapId: 'bretagne', order: 'cyclique', factions: true, mode: 'conquete' }, ['aucun', 'phenix', 'aucun']); s.cycle = [0, 1, 2]; s.turn = 9;
+  s.owner.fill(0); s.armies.fill(3); s.owner[at('brest')] = 2; s.owner[at('vitre')] = 1; s.armies[at('vitre')] = 1; s.armies[at('rennes')] = 30;
+  const r = resolveTurn(s, [sanitize(s, 0, { ...none, moves: [mv('rennes', 'vitre', 9)] }), none, none]).state, home = r.owner.indexOf(1);
+  expect([r.players[1].alive, r.armies[home], r.owner[at('brest')]]).toEqual([true, 20, 2]);
 });
 describe('les Changelins', () => {
   const start = (p: Record<string, [number, number]>, f: any[] = ['aucun', 'changelins'], opts: Partial<Settings> = {}) => {
