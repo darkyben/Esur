@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { CRESTS } from '../src/engine/blasons';
+import { CRESTS, CREST_THEMES } from '../src/engine/blasons';
 import { COLORS, assignColors, cleanLook, contrast, crestOf, recolor, type ColorId } from '../src/engine/look';
 import { BOT_NAMES } from '../src/engine/protocol';
 
@@ -33,4 +33,7 @@ it('un choix inconnu est ignoré, et chaque blason a son image', () => {
   // Les écus gris retirés : la version peinte, sinon un classique. Jamais un écu gris.
   expect(cleanLook({ crest: 't-loup' })).toEqual({ crest: 'c-loup' }); expect(crestOf('ben', 't-cavalier')).toBe('c-cheval'); expect(cleanLook({ crest: 't-plume' })).toEqual({}); expect(crestOf('ben', 't-plume')).toBe(crestOf('ben')); expect(crestOf('ben')).toMatch(/^c-/);
   expect(crestOf('ben (IA)')).toBe(crestOf('ben'));
+});
+it('chaque blason est rangé dans un seul thème', () => {
+  expect(CREST_THEMES.flatMap(([, ids]) => ids).sort()).toEqual(Object.keys(CRESTS).sort());
 });
