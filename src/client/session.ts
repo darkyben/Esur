@@ -4,6 +4,8 @@ import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type Invite, t
 import { filmOf, packTurn, startOf, type Film, type Packed, type Start } from '../engine/film';
 import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
+import { assignColors, recolor, type Look } from '../engine/look';
+import { myLook } from './crest';
 import { store } from './ui';
 
 /** Une partie, locale ou en ligne : l'interface ne fait pas la différence. */
@@ -25,7 +27,7 @@ export interface Session {
   close(): void;
 }
 
-interface Saved { state: GameState; theme: Theme; names: string[]; replay: Replay | null; id: string; at: number; frames?: string[]; tally?: Tally[]; done?: boolean; /** jouée d'un bout à l'autre par les IA */ sim?: true }
+interface Saved { state: GameState; theme: Theme; names: string[]; /** blasons et couleurs des places (absents des parties d'avant) */ looks?: Look[]; replay: Replay | null; id: string; at: number; frames?: string[]; tally?: Tally[]; done?: boolean; /** jouée d'un bout à l'autre par les IA */ sim?: true }
 /** Le replay d'une partie solo, rangé à part : s'il manque de place sur l'appareil, la partie elle-même n'est pas touchée. */
 interface Reel extends Start { turns: Packed[][] }
 const reel = (id: string) => store.get<Reel | null>('film:' + id, null);
@@ -41,7 +43,8 @@ export class LocalSession implements Session {
   private static draw(n: NewGame, name: string): Saved {
     const seed = crypto.getRandomValues(new Int32Array(1))[0], count = Math.min(5, Math.max(2, n.players ?? 4));
     const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: n.creep !== false });
-    return { state, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now(), frames: [frameOf(state)], tally: newTally(count) };
+    const mine = myLook(), looks = assignColors(Array.from({ length: count }, (_, i) => (i ? undefined : mine.color))).map((color, i): Look => ({ color, ...(!i && mine.crest ? { crest: mine.crest } : {}) }));
+    return { state, looks, theme: n.theme, names: [name, ...BOT_NAMES.slice(0, count - 1)], replay: null, id: 'S' + Date.now().toString(36), at: Date.now(), frames: [frameOf(state)], tally: newTally(count) };
   }
   /** Une partie entière jouée par les IA, y compris à ma place, pour en voir le replay. Elle n'entre ni dans l'historique ni dans les statistiques. */
   static async simulate(n: NewGame, name: string, tell: (turn: number) => void, stop: () => boolean): Promise<LocalSession | null> {
@@ -52,12 +55,17 @@ export class LocalSession implements Session {
       g.replay = null; store.set('film:' + g.id, ses.reel); ses.refresh(); return ses;
     }
   }
-  static open(id: string) { const g = localGames().find((x) => x.id === id); return g ? new LocalSession(g) : null; }
+  static open(id: string) { const g = localGames().find((x) => x.id === id); if (!g) return null;
+    // Le blason ou la couleur ont pu changer depuis : l'IA qui avait cette couleur prend l'ancienne.
+    const mine = myLook(), now = g.looks ?? assignColors(g.names.map(() => undefined)).map((color): Look => ({ color }));
+    if (g.state.winner === null) g.looks = recolor(now.map((l) => l.color!), 0, mine.color, () => true).map((color, i) => (i ? { ...now[i], color } : { color, crest: mine.crest }));
+    return new LocalSession(g);
+  }
   private refresh() {
     const { state: s } = this.g;
     this.packet = {
       code: this.g.id, status: s.winner !== null ? 'over' : 'playing', theme: this.g.theme, me: 0, host: true, settings: s.settings,
-      seats: this.g.names.map((name, i) => ({ name, bot: i > 0, committed: i > 0 })),
+      seats: this.g.names.map((name, i) => ({ name, bot: i > 0, committed: i > 0, ...this.g.looks?.[i] })),
       view: viewFor(s, 0), orders: null, replay: this.g.replay, deadline: null, turnHours: null, ...(s.winner !== null && this.reel.turns.length ? { film: this.reel.from } : {}),
     };
     this.g.at = Date.now();
@@ -77,7 +85,7 @@ export class LocalSession implements Session {
   private report(quit: boolean) {
     const { state: s, frames, tally, done } = this.g; if (done || !frames || !tally || import.meta.env.VITE_DEMO) return;
     this.g.done = true; const rank = ranks(s);
-    const r: SoloReport = { id: this.g.id, ended: Date.now(), mode: s.settings.mode, theme: this.g.theme, turns: s.turn, by: s.winBy ?? null, seats: this.g.names.map((name, i) => ({ name, bot: i > 0, rank: rank[i], ...(quit && i === 0 ? { quit: true } : {}) })), archive: { map: s.settings.mapId, from: 1, frames, tally } };
+    const r: SoloReport = { id: this.g.id, ended: Date.now(), mode: s.settings.mode, theme: this.g.theme, turns: s.turn, by: s.winBy ?? null, seats: this.g.names.map((name, i) => ({ name, bot: i > 0, rank: rank[i], ...this.g.looks?.[i], ...(quit && i === 0 ? { quit: true } : {}) })), archive: { map: s.settings.mapId, from: 1, frames, tally } };
     store.set('soloDone', [...store.get<SoloReport[]>('soloDone', []), r].slice(-20)); void flushSolo();
   }
   async commit(o: Orders) {

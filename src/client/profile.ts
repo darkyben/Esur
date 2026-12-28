@@ -1,9 +1,11 @@
 import { MAPS } from '../engine/engine';
 import { MODE_NAMES, cleanName, type Archive, type Me, type PastGame, type Profile, type StatScope } from '../engine/protocol';
+import { COLORS } from '../engine/look';
 import { countIn, type Stats } from '../engine/results';
 import { openFilm } from './game';
 import { disablePush } from './push';
 import type { Film } from '../engine/film';
+import { crest, lookPicker, paint } from './crest';
 import { api, deriveKey, flushSolo } from './session';
 import { h, icon, modal, plural, s, store, toast } from './ui';
 
@@ -43,10 +45,11 @@ export function auth(host: Host, then: () => void, tab: 'login' | 'register' = '
   const me = host.me(), n = field('text', 'Identifiant', 'username', tab === 'register' && me ? me.name : ''), p = field('password', 'Mot de passe', 'current-password'), c = field('password', 'Confirme le mot de passe', 'new-password'), a = adoption(host);
   const error = h('p', { class: 'error', role: 'alert' }), btn = h('button', { class: 'btn primary' }), tabs = h('div', { class: 'seg', role: 'group', 'aria-label': 'Connexion ou création de compte' });
   const hint = h('p', { class: 'note' }), lost = h('button', { class: 'btn link', type: 'button', onclick: () => { close(); reset(host, then); } }, 'Mot de passe oublié'), adopt = h('div', {}, a.row);
+  const pick = lookPicker(me ?? {}, () => n.input.value || 'toi'), looks = h('details', { class: 'advanced' }, h('summary', {}, icon('right', 16), 'Choisir mon blason et ma couleur'), pick.el, h('p', { class: 'note' }, 'Facultatif : tu pourras en changer dans ton profil.')); n.input.addEventListener('input', pick.show);
   const draw = () => {
     const neu = tab === 'register';
     tabs.replaceChildren(...([['login', 'Se connecter'], ['register', 'Créer un compte']] as const).map(([k, l]) => h('button', { type: 'button', class: k === tab ? 'on' : '', 'aria-pressed': String(k === tab), onclick: () => { tab = k; error.textContent = ''; if (k === 'register' && me && !n.input.value) n.input.value = me.name; draw(); n.input.focus(); } }, l)));
-    c.row.hidden = !neu; c.input.required = neu; lost.hidden = neu; adopt.hidden = neu || !a.row; p.input.autocomplete = neu ? 'new-password' : 'current-password';
+    c.row.hidden = looks.hidden = !neu; c.input.required = neu; lost.hidden = neu; adopt.hidden = neu || !a.row; p.input.autocomplete = neu ? 'new-password' : 'current-password';
     hint.textContent = me ? '8 caractères au minimum. Tu gardes les parties jouées ici.' : '8 caractères au minimum. Ton identifiant est aussi ton nom dans le jeu.'; hint.hidden = !neu;
     btn.textContent = neu ? 'Créer mon compte' : 'Se connecter';
   };
@@ -56,7 +59,7 @@ export function auth(host: Host, then: () => void, tab: 'login' | 'register' = '
       const name = n.input.value;
       if (tab === 'register') {
         strong(p.input.value); if (p.input.value !== c.input.value) throw new Error('Les deux mots de passe sont différents.');
-        const r = await api<{ me: Me; recovery: string }>('/register', 'POST', { name, key: await deriveKey(name, p.input.value) });
+        const r = await api<{ me: Me; recovery: string }>('/register', 'POST', { name, key: await deriveKey(name, p.input.value), ...pick.look() });
         host.setMe(r.me); close(); void flushSolo(); showRecovery(r.recovery, then);
       } else {
         host.setMe((await api<{ me: Me }>('/login', 'POST', { name, key: await deriveKey(name, p.input.value), adopt: a.on() })).me); close(); await flushSolo(); then();
@@ -64,7 +67,7 @@ export function auth(host: Host, then: () => void, tab: 'login' | 'register' = '
     } catch (x) { error.textContent = (x as Error).message; } finally { btn.disabled = false; }
   };
   draw();
-  const close = modal('Ton compte', h('form', { class: 'stack', onsubmit: submit }, tabs, n.row, p.row, c.row, hint, adopt, error, btn, lost), []);
+  const close = modal('Ton compte', h('form', { class: 'stack', onsubmit: submit }, tabs, n.row, p.row, c.row, hint, looks, adopt, error, btn, lost), []);
   n.input.focus();
 }
 function reset(host: Host, then: () => void) {
@@ -75,6 +78,13 @@ function reset(host: Host, then: () => void) {
   });
 }
 
+/** Blason et couleur préférée, à changer quand on veut. Les parties en cours suivent. */
+function dressUp(host: Host, then: () => void) {
+  const me = host.me()!, pick = lookPicker(me, () => me.name);
+  ask('Blason et couleur', 'Enregistrer', [pick.el, h('p', { class: 'note' }, 'Dans une partie, si un autre joueur a déjà ta couleur, il la garde et tu en reçois une bien différente.')], async () => {
+    host.setMe((await api<{ me: Me }>('/look', 'PUT', pick.look())).me); toast('Profil enregistré'); then();
+  });
+}
 function rename(host: Host, then: () => void) {
   const me = host.me()!, n = field('text', me.account ? 'Identifiant' : 'Pseudo', 'username', me.name), p = field('password', 'Mot de passe', 'current-password');
   ask(me.account ? 'Changer d’identifiant' : 'Changer de pseudo', 'Enregistrer', [me.account && h('p', {}, 'Tu te connecteras ensuite avec ce nouvel identifiant.'), n.row, me.account && p.row], async () => {
@@ -114,10 +124,10 @@ function statsBlock(st: Stats) {
 }
 const outcome = (g: PastGame) => (g.quit ? 'Abandon' : g.won ? 'Victoire' : `${nth(g.rank)} sur ${g.seats.length}`);
 
-export async function profile(host: Host, scope: StatScope = store.get<StatScope>('scope', 'tous'), at?: 'compte') {
+export async function profile(host: Host, scope: StatScope = store.get<StatScope>('scope', 'tous'), at?: 'stats') {
   const me = host.me(); if (!me) return host.home();
   const back = () => { host.go('/'); host.home(); }, again = () => profile(host, scope), root = h('div', { class: 'stack wide' }, h('p', { class: 'note' }, 'Chargement…'));
-  host.shell(top(me.name, back), root);
+  host.shell(top('Profil', back), root);
   await flushSolo();
   let p: Profile; try { p = await api<Profile>('/profile'); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message), h('button', { class: 'btn', onclick: again }, 'Réessayer')); return; }
   if (!root.isConnected) return;
@@ -139,17 +149,19 @@ export async function profile(host: Host, scope: StatScope = store.get<StatScope
     stats.replaceChildren(statsBlock(p.stats[scope])); return load();
   };
   root.replaceChildren(
+    h('section', { class: 'form idcard' }, crest(p.me, 84, true), h('div', { class: 'grow' }, h('strong', {}, p.me.name), h('small', {}, p.me.color ? 'Couleur préférée : ' + COLORS[p.me.color].name.toLowerCase() : 'Aucune couleur préférée'), h('small', {}, `${p.me.account ? 'Compte' : 'Invité'} depuis le ${day(p.since)}`)),
+      h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', onclick: () => dressUp(host, again) }, 'Changer mon blason et ma couleur'), h('button', { class: 'btn', onclick: () => document.getElementById('compte')?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, 'Mon compte'))),
     ...(p.me.account ? [] : [h('div', { class: 'form' }, h('p', {}, 'Tu joues sans compte : tes parties et tes statistiques ne sont accessibles que depuis ce navigateur.'), h('button', { class: 'btn primary', onclick: () => auth(host, again, 'register') }, 'Créer un compte'), h('button', { class: 'btn', onclick: () => auth(host, again) }, 'J’ai déjà un compte'))]),
-    tabs, h('section', { class: 'form' }, h('h2', {}, 'Statistiques'), stats),
-    ...(p.rivals.length ? [h('section', { class: 'form' }, h('h2', {}, 'Face à face'), h('p', { class: 'note' }, 'Qui a fini devant l’autre dans vos parties communes.'), h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Joueur', 'Parties', 'Devant', 'Derrière'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, p.rivals.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', {}, num(r.games)), h('td', {}, num(r.wins)), h('td', {}, num(r.losses)))))))] : []),
+    tabs, h('section', { class: 'form', id: 'stats' }, h('h2', {}, 'Statistiques'), stats),
+    ...(p.rivals.length ? [h('section', { class: 'form' }, h('h2', {}, 'Face à face'), h('p', { class: 'note' }, 'Qui a fini devant l’autre dans vos parties communes.'), h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Joueur', 'Parties', 'Devant', 'Derrière'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, p.rivals.map((r) => h('tr', {}, h('th', { scope: 'row' }, h('span', { class: 'withcrest' }, crest(r, 26, true), r.name)), h('td', {}, num(r.games)), h('td', {}, num(r.wins)), h('td', {}, num(r.losses)))))))] : []),
     h('h2', {}, 'Historique'), list, more,
-    h('section', { class: 'form', id: 'compte' }, h('h2', {}, 'Compte'), h('p', { class: 'note' }, `${p.me.account ? 'Compte' : 'Invité'} depuis le ${day(p.since)}.${p.me.account && !p.recovery ? ' Tu n’as pas encore de code de secours : crée-en un, c’est le seul recours si tu oublies ton mot de passe.' : ''}`),
+    h('section', { class: 'form', id: 'compte' }, h('h2', {}, 'Compte'), h('p', { class: 'note' }, p.me.account && !p.recovery ? 'Tu n’as pas encore de code de secours : crée-en un, c’est le seul recours si tu oublies ton mot de passe.' : p.me.account ? 'Tu te connectes avec ton identifiant et ton mot de passe.' : 'Tu joues en invité, sur ce navigateur seulement.'),
       h('button', { class: 'btn', onclick: () => rename(host, again) }, p.me.account ? 'Changer d’identifiant' : 'Changer de pseudo'),
       p.me.account && h('button', { class: 'btn', onclick: () => password(host) }, 'Changer le mot de passe'),
       p.me.account && h('button', { class: 'btn' + (p.recovery ? '' : ' primary'), onclick: () => recovery(host, again) }, 'Nouveau code de secours'),
       p.me.account && h('button', { class: 'btn', onclick: async () => { try { const { count } = await api<{ count: number }>('/logout-others', 'POST', {}); toast(count ? `${plural(count, 'appareil déconnecté', 'appareils déconnectés')}` : 'Aucun autre appareil connecté'); } catch (e) { fail(e); } } }, 'Déconnecter mes autres appareils'),
       h('button', { class: 'btn danger', onclick: () => logout(host) }, 'Se déconnecter')));
-  void draw().then(() => { if (at) document.getElementById(at)?.scrollIntoView({ block: 'start' }); });
+  void draw().then(() => { if (at) tabs.scrollIntoView({ block: 'start' }); });
 }
 
 /** Une partie de l'historique : classement, courbe des territoires et carte tour par tour. */
@@ -158,12 +170,12 @@ export async function past(host: Host, id: number) {
   host.shell(top('Partie terminée', back), root);
   let game: PastGame, archive: Archive | null, replay: boolean;
   try { ({ game, archive, replay } = await api<{ game: PastGame; archive: Archive | null; replay: boolean }>('/history/' + id)); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message)); return; }
-  const order = game.seats.map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank), winner = order[0], tally = archive?.tally;
+  paint(game.seats); const order = game.seats.map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank), winner = order[0], tally = archive?.tally;
   const why = game.by === 'collines' ? 'en tenant les trois collines' : game.by === 'mission' ? 'en remplissant sa mission secrète' : game.by === 'elimination' ? 'en éliminant tout le monde' : '';
   root.replaceChildren(
     h('section', { class: 'form' }, h('div', {}, h('strong', { class: 'big' }, outcome(game)), h('p', { class: 'note' }, `${winner.me && !game.quit ? 'Tu l’emportes' : winner.rank === 1 && game.by ? `${winner.name}${winner.quit ? ' (repris par l’IA)' : ''} l’emporte` : 'Partie arrêtée'}${game.by && why ? ' ' + why : ''}. ${MODES[game.mode] ?? game.mode}, ${plural(game.turns, 'tour')}, ${day(game.ended)}.`)),
       h('div', { class: 'scroll' }, h('table', { class: 'tbl board' }, h('thead', {}, h('tr', {}, ['Joueur', ...(tally ? ['Prises', 'Tuées', 'Pertes', 'Coffres'] : [])].map((x) => h('th', { scope: 'col' }, x)))),
-        h('tbody', {}, order.map((x) => h('tr', { class: 'p' + x.i }, h('th', { scope: 'row' }, h('span', { class: 'who' }, h('i', { class: 'dot' }), `${x.rank}. ${x.me ? 'Toi' : x.name}`), (x.quit || x.bot) && h('small', {}, x.quit ? 'a abandonné' : 'IA')), tally && [tally[x.i].conquests, tally[x.i].destroyed, tally[x.i].lost, tally[x.i].chests].map((v) => h('td', {}, num(v)))))))), tally && h('p', { class: 'note' }, 'Prises : territoires conquis. Tuées et pertes : armées.')),
+        h('tbody', {}, order.map((x) => h('tr', { class: 'p' + x.i }, h('th', { scope: 'row' }, h('span', { class: 'who' }, crest(x, 26), `${x.rank}. ${x.me ? 'Toi' : x.name}`), (x.quit || x.bot) && h('small', {}, x.quit ? 'a abandonné' : 'IA')), tally && [tally[x.i].conquests, tally[x.i].destroyed, tally[x.i].lost, tally[x.i].chests].map((v) => h('td', {}, num(v)))))))), tally && h('p', { class: 'note' }, 'Prises : territoires conquis. Tuées et pertes : armées.')),
     ...(replay ? [h('button', { class: 'btn primary big', onclick: () => openFilm(() => api<Film>(`/games/${game.code}/replay`)) }, icon('play', 18), 'Revoir la partie')] : []),
     ...(archive ? [film(game, archive)] : []));
 }

@@ -1,10 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
 import { isMode } from '../engine/engine';
+import { cleanLook, type Look } from '../engine/look';
 import { cleanName, type Archive, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
 import { isTestName, rankPlayers, statsOf, type Ranked, type ResultRow, type Tally } from '../engine/results';
 import { hex, sha, type Env, type Res } from './index';
 
-export interface User { id: string; name: string; account: boolean }
+export interface User { id: string; name: string; account: boolean; /** blason et couleur choisis */ look: Look }
 const err = (error: string, status = 400) => ({ error, status });
 const isKey = (k: string) => /^[a-f0-9]{64}$/.test(k);
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -14,7 +15,10 @@ const bareCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const int = (v: unknown, max: number) => Math.min(max, Math.max(0, Math.floor(Number(v)) || 0));
 /** Une partie finie, commune à tous ses joueurs. */
 export interface Finished { code: string; solo: boolean; ended: number | null; mode: string; map: string; theme: string; turns: number; by: PastGame['by']; seats: SeatResult[] }
-interface Cred extends Record<string, SqlStorageValue> { id: string; name: string; login: string | null; salt: string | null; hash: string | null; recovery: string | null }
+interface Cred extends Record<string, SqlStorageValue> { id: string; name: string; login: string | null; salt: string | null; hash: string | null; recovery: string | null; crest: string | null; color: string | null }
+type Dressed = { crest: string | null; color: string | null };
+/** Une ligne de l'annuaire, avec seulement les choix que le jeu connaît encore. */
+const dress = <T extends Dressed>({ crest, color, ...r }: T) => ({ ...r, ...cleanLook({ crest, color }) });
 type PastRow = { id: number; code: string; solo: number; ended: number; mode: string; map: string; theme: string; turns: number; rank: number; won: number; quit: number; by: string | null; seats: string; seat: number };
 const SCOPES: Record<StatScope, string> = { tous: '', amis: ' AND humans > 1', ia: ' AND humans = 1' };
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /\.push\.apple\.com$/];
@@ -46,6 +50,7 @@ export class Hub extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS invites (uid TEXT NOT NULL, code TEXT NOT NULL, by TEXT NOT NULL, PRIMARY KEY (uid, code));
       CREATE INDEX IF NOT EXISTS invites_code ON invites (code);`);
     // Migrations d'un annuaire déjà en ligne : on ajoute des colonnes, on ne détruit rien.
+    this.addColumn('users', 'crest', 'TEXT'); this.addColumn('users', 'color', 'TEXT');
     this.addColumn('users', 'pid', 'TEXT'); this.addColumn('users', 'link', 'TEXT');
     this.addColumn('users', 'recovery', 'TEXT'); if (this.addColumn('games', 'ended', 'INTEGER')) this.sql.exec("UPDATE games SET ended = created WHERE json_extract(summary, '$.status') = 'over'");
   }
@@ -62,7 +67,7 @@ export class Hub extends DurableObject<Env> {
     return { ok: { me: { name: n, account: false } } };
   }
   /** Crée un compte. Un invité garde son identité, donc ses parties ; sinon un nouveau joueur est créé et connecté. */
-  async register(uid: string | null, name: string, key: string, th: string, ip: string): Promise<Res<{ me: Me; recovery: string }>> {
+  async register(uid: string | null, name: string, key: string, look: Look, th: string, ip: string): Promise<Res<{ me: Me; recovery: string }>> {
     const n = cleanName(name), login = n.toLowerCase();
     if (n.length < 2) return err('Choisis un identifiant d’au moins 2 caractères.');
     if (!isKey(key)) return err('Mot de passe invalide.');
@@ -72,36 +77,36 @@ export class Hub extends DurableObject<Env> {
     if (uid && this.cred(uid)?.login) return err('Tu as déjà un compte.');
     if (this.one('SELECT 1 AS x FROM users WHERE login = ?', login)) return err('Cet identifiant est déjà pris.', 409);
     if (uid) this.sql.exec('UPDATE users SET name = ?, login = ?, salt = ?, hash = ?, recovery = ? WHERE id = ?', n, login, salt, hash, rh, uid);
-    else { const id = crypto.randomUUID(); this.sql.exec('INSERT INTO users (id, name, login, salt, hash, recovery, created) VALUES (?, ?, ?, ?, ?, ?, ?)', id, n, login, salt, hash, rh, Date.now()); this.session(id, th); }
-    return { ok: { me: { name: n, account: true }, recovery } };
+    else { const id = crypto.randomUUID(); this.sql.exec('INSERT INTO users (id, name, login, salt, hash, recovery, created) VALUES (?, ?, ?, ?, ?, ?, ?)', id, n, login, salt, hash, rh, Date.now()); this.session(id, th); uid = id; }
+    return { ok: { me: { name: n, account: true, ...this.setLook(uid, look) }, recovery } };
   }
   async login(name: string, key: string, th: string, ip: string): Promise<Res<{ me: Me }>> {
     const login = cleanName(name).toLowerCase();
     if (this.limited('l' + login, 10) || this.limited('i' + ip, 30)) return err('Trop d’essais. Réessaie dans une heure.', 429);
-    const u = this.one<{ id: string; name: string; salt: string; hash: string }>('SELECT id, name, salt, hash FROM users WHERE login = ?', login);
+    const u = this.one<Dressed & { id: string; name: string; salt: string; hash: string }>('SELECT id, name, salt, hash, crest, color FROM users WHERE login = ?', login);
     const h = await sha((u?.salt ?? 'x') + key); if (!u || h !== u.hash) return err('Identifiant ou mot de passe incorrect.', 401);
-    this.session(u.id, th); return { ok: { me: { name: u.name, account: true } } };
+    this.session(u.id, th); return { ok: { me: { name: u.name, account: true, ...cleanLook(u) } } };
   }
-  private cred(uid: string) { return this.one<Cred>('SELECT id, name, login, salt, hash, recovery FROM users WHERE id = ?', uid); }
+  private cred(uid: string) { return this.one<Cred>('SELECT id, name, login, salt, hash, recovery, crest, color FROM users WHERE id = ?', uid); }
   /** Mot de passe oublié : le code de secours en fixe un nouveau, ferme les autres sessions et sert une seule fois. */
   async reset(name: string, code: string, key: string, th: string, ip: string): Promise<Res<{ me: Me; recovery: string }>> {
     const login = cleanName(name).toLowerCase();
     if (this.limited('r' + login, 10) || this.limited('i' + ip, 30)) return err('Trop d’essais. Réessaie dans une heure.', 429);
     if (!isKey(key)) return err('Mot de passe invalide.');
-    const u = this.one<Cred>('SELECT id, name, login, salt, hash, recovery FROM users WHERE login = ?', login), rh = await sha((u?.salt ?? 'x') + bareCode(code));
+    const u = this.one<Cred>('SELECT id, name, login, salt, hash, recovery, crest, color FROM users WHERE login = ?', login), rh = await sha((u?.salt ?? 'x') + bareCode(code));
     if (!u?.recovery || rh !== u.recovery) return err('Identifiant ou code de secours incorrect.', 401);
     const salt = hex(crypto.getRandomValues(new Uint8Array(16))), recovery = newRecovery(), hash = await sha(salt + key), next = await sha(salt + bareCode(recovery));
     // Relu après les calculs : un même code ne peut pas servir deux fois en parallèle.
     if (this.cred(u.id)?.recovery !== rh) return err('Ce code de secours vient de servir.', 409);
     this.sql.exec('UPDATE users SET salt = ?, hash = ?, recovery = ? WHERE id = ?', salt, hash, next, u.id);
     this.sql.exec('DELETE FROM sessions WHERE uid = ?', u.id); this.session(u.id, th);
-    return { ok: { me: { name: u.name, account: true }, recovery } };
+    return { ok: { me: { name: u.name, account: true, ...cleanLook(u) }, recovery } };
   }
   /** Change le pseudo ou le mot de passe. Un compte doit redonner son mot de passe ; un invité n'en a pas. */
   async edit(uid: string, th: string, e: { name: string; key: string; newKey: string }): Promise<Res<{ me: Me }>> {
     const u = this.cred(uid), n = cleanName(e.name); if (!u) return err('Joueur inconnu', 404);
     if (n.length < 2) return err('Choisis un pseudo d’au moins 2 caractères.');
-    if (!u.login) { this.sql.exec('UPDATE users SET name = ? WHERE id = ?', n, uid); return { ok: { me: { name: n, account: false } } }; }
+    if (!u.login) { this.sql.exec('UPDATE users SET name = ? WHERE id = ?', n, uid); return { ok: { me: { name: n, account: false, ...cleanLook(u) } } }; }
     if (this.limited('e' + uid, 15)) return err('Trop d’essais. Réessaie dans une heure.', 429);
     if (!isKey(e.newKey)) return err('Mot de passe invalide.');
     if ((await sha(u.salt + e.key)) !== u.hash) return err('Mot de passe incorrect.', 401);
@@ -110,7 +115,11 @@ export class Hub extends DurableObject<Env> {
     this.sql.exec('UPDATE users SET name = ?, login = ?, hash = ? WHERE id = ?', n, login, hash, uid);
     // Même pseudo : c'est un changement de mot de passe, les autres appareils devront se reconnecter.
     if (login === u.login) this.logoutOthers(uid, th);
-    return { ok: { me: { name: n, account: true } } };
+    return { ok: { me: { name: n, account: true, ...cleanLook(u) } } };
+  }
+  /** Enregistre le blason et la couleur. Un choix absent ou inconnu revient à la valeur par défaut. */
+  setLook(uid: string, l: Look): Look {
+    const look = cleanLook(l); this.sql.exec('UPDATE users SET crest = ?, color = ? WHERE id = ?', look.crest ?? null, look.color ?? null, uid); return look;
   }
   async renewRecovery(uid: string, key: string): Promise<Res<{ recovery: string }>> {
     const u = this.cred(uid); if (!u?.login) return err('Crée d’abord un compte.');
@@ -137,13 +146,13 @@ export class Hub extends DurableObject<Env> {
   }
   logout(th: string) { this.sql.exec('DELETE FROM sessions WHERE th = ?', th); }
   auth(th: string): User | null {
-    const u = this.one<{ id: string; name: string; login: string | null }>('SELECT u.id, u.name, u.login FROM sessions s JOIN users u ON u.id = s.uid WHERE s.th = ?', th);
-    return u && { id: u.id, name: u.name, account: !!u.login };
+    const u = this.one<Dressed & { id: string; name: string; login: string | null }>('SELECT u.id, u.name, u.login, u.crest, u.color FROM sessions s JOIN users u ON u.id = s.uid WHERE s.th = ?', th);
+    return u && { id: u.id, name: u.name, account: !!u.login, look: cleanLook(u) };
   }
 
   /** Identité à jour de plusieurs joueurs : un invité a pu rejoindre un compte ou changer de pseudo depuis. */
   people(uids: string[]): (User | null)[] {
-    return uids.map((x) => { const uid = this.one<{ dest: string }>('SELECT dest FROM moved WHERE uid = ?', x)?.dest ?? x, u = this.cred(uid); return u && { id: u.id, name: u.name, account: !!u.login }; });
+    return uids.map((x) => { const uid = this.one<{ dest: string }>('SELECT dest FROM moved WHERE uid = ?', x)?.dest ?? x, u = this.cred(uid); return u && { id: u.id, name: u.name, account: !!u.login, look: cleanLook(u) }; });
   }
 
   // ---------- Parties ----------
@@ -184,14 +193,14 @@ export class Hub extends DurableObject<Env> {
   friendsOf(uid: string): Friends {
     // `pid` désigne un joueur aux autres ; `link` est secret et vaut accord de son propriétaire.
     this.sql.exec('UPDATE users SET pid = lower(hex(randomblob(8))), link = lower(hex(randomblob(10))) WHERE pid IS NULL');
-    const list = (q: string, ...a: string[]) => this.sql.exec<{ id: string; name: string }>(q, ...a).toArray();
+    const list = (q: string, ...a: string[]) => this.sql.exec<Dressed & { id: string; name: string }>(q, ...a).toArray().map(dress);
     return {
       link: this.one<{ link: string }>('SELECT link FROM users WHERE id = ?', uid)!.link,
-      friends: this.sql.exec<{ id: string; name: string; games: number }>(`SELECT u.pid AS id, u.name, (SELECT COUNT(*) FROM results a JOIN results b ON b.code = a.code WHERE a.uid = f.uid AND b.uid = f.other) AS games
-        FROM friends f JOIN users u ON u.id = f.other WHERE f.uid = ? ORDER BY games DESC, u.name COLLATE NOCASE`, uid).toArray(),
-      incoming: list('SELECT u.pid AS id, u.name FROM requests r JOIN users u ON u.id = r.src WHERE r.dst = ? ORDER BY r.created DESC', uid),
-      outgoing: list('SELECT u.pid AS id, u.name FROM requests r JOIN users u ON u.id = r.dst WHERE r.src = ? ORDER BY r.created DESC', uid),
-      known: list(`SELECT u.pid AS id, u.name FROM (SELECT DISTINCT b.uid FROM members a JOIN members b ON b.code = a.code WHERE a.uid = ? UNION SELECT DISTINCT b.uid FROM results a JOIN results b ON b.code = a.code WHERE a.uid = ?) k JOIN users u ON u.id = k.uid
+      friends: this.sql.exec<Dressed & { id: string; name: string; games: number }>(`SELECT u.pid AS id, u.name, u.crest, u.color, (SELECT COUNT(*) FROM results a JOIN results b ON b.code = a.code WHERE a.uid = f.uid AND b.uid = f.other) AS games
+        FROM friends f JOIN users u ON u.id = f.other WHERE f.uid = ? ORDER BY games DESC, u.name COLLATE NOCASE`, uid).toArray().map(dress),
+      incoming: list('SELECT u.pid AS id, u.name, u.crest, u.color FROM requests r JOIN users u ON u.id = r.src WHERE r.dst = ? ORDER BY r.created DESC', uid),
+      outgoing: list('SELECT u.pid AS id, u.name, u.crest, u.color FROM requests r JOIN users u ON u.id = r.dst WHERE r.src = ? ORDER BY r.created DESC', uid),
+      known: list(`SELECT u.pid AS id, u.name, u.crest, u.color FROM (SELECT DISTINCT b.uid FROM members a JOIN members b ON b.code = a.code WHERE a.uid = ? UNION SELECT DISTINCT b.uid FROM results a JOIN results b ON b.code = a.code WHERE a.uid = ?) k JOIN users u ON u.id = k.uid
         WHERE u.id <> ? AND NOT EXISTS (SELECT 1 FROM friends f WHERE f.uid = ? AND f.other = u.id) AND NOT EXISTS (SELECT 1 FROM requests r WHERE (r.src = ? AND r.dst = u.id) OR (r.dst = ? AND r.src = u.id)) ORDER BY u.name COLLATE NOCASE LIMIT 12`, uid, uid, uid, uid, uid, uid),
     };
   }
@@ -233,7 +242,7 @@ export class Hub extends DurableObject<Env> {
     if (this.limited('s' + uid, 60)) return err('Trop de parties envoyées. Réessaie dans une heure.', 429);
     const a = r?.archive, n = Array.isArray(r?.seats) ? r.seats.length : 0;
     if (!/^S[a-z0-9]{4,12}$/.test(String(r?.id)) || n < 2 || n > 5 || !a || !Array.isArray(a.frames) || a.frames.length > 400 || !a.frames.every((f) => typeof f === 'string' && /^[.0-4]{1,1000}$/.test(f)) || !Array.isArray(a.tally) || a.tally.length !== n) return err('Partie illisible.');
-    const seats = r.seats.map((x, i): SeatResult => ({ name: cleanName(String(x?.name ?? '')) || 'Joueur', bot: i > 0, rank: Math.max(1, int(x?.rank, n)), ...(i === 0 && x?.quit ? { quit: true } : {}) }));
+    const seats = r.seats.map((x, i): SeatResult => ({ name: cleanName(String(x?.name ?? '')) || 'Joueur', bot: i > 0, rank: Math.max(1, int(x?.rank, n)), ...cleanLook(x), ...(i === 0 && x?.quit ? { quit: true } : {}) }));
     const tally = a.tally.map((t): Tally => ({ conquests: int(t?.conquests, 1e5), destroyed: int(t?.destroyed, 1e7), lost: int(t?.lost, 1e7), chests: int(t?.chests, 1e4) }));
     const map = String(a.map).replace(/[^a-z0-9-]/gi, '').slice(0, 40), code = `solo:${uid}:${r.id}`, now = Date.now(), ended = int(r.ended, now) || now;
     this.record({ code, solo: true, ended, mode: isMode(r.mode) ? r.mode : 'conquete', map, theme: r.theme === 'spatial' ? 'spatial' : 'fantastique', turns: int(r.turns, 1000), by: r.by === 'collines' || r.by === 'elimination' || r.by === 'mission' ? r.by : null, seats }, [{ uid, seat: 0, tally: tally[0] }]);
@@ -244,19 +253,19 @@ export class Hub extends DurableObject<Env> {
     return this.sql.exec<{ code: string }>("SELECT m.code FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND json_extract(g.summary, '$.status') = 'over' AND NOT EXISTS (SELECT 1 FROM results r WHERE r.uid = m.uid AND r.code = m.code) LIMIT 20", uid).toArray().map((r) => r.code);
   }
   profile(uid: string): Profile {
-    const u = this.one<{ name: string; login: string | null; recovery: string | null; created: number }>('SELECT name, login, recovery, created FROM users WHERE id = ?', uid)!;
+    const u = this.one<Dressed & { name: string; login: string | null; recovery: string | null; created: number }>('SELECT name, login, recovery, created, crest, color FROM users WHERE id = ?', uid)!;
     const rows = this.sql.exec('SELECT ended, humans, players, mode, turns, rank, won, quit, conquests, destroyed, lost, chests FROM results WHERE uid = ? ORDER BY ended, id', uid).toArray().map((r) => ({ ...r, won: !!r.won, quit: !!r.quit }) as unknown as ResultRow);
     // Bilan face à chaque ami : qui a fini devant l'autre dans les parties communes.
-    const rivals = this.sql.exec<{ name: string; games: number; wins: number; losses: number }>(`SELECT u.name, COUNT(*) AS games, SUM(a.quit < b.quit OR (a.quit = b.quit AND a.rank < b.rank)) AS wins, SUM(a.quit > b.quit OR (a.quit = b.quit AND a.rank > b.rank)) AS losses
-      FROM results a JOIN results b ON b.code = a.code AND b.uid <> a.uid JOIN users u ON u.id = b.uid WHERE a.uid = ? GROUP BY b.uid ORDER BY games DESC, wins DESC LIMIT 30`, uid).toArray();
-    return { me: { name: u.name, account: !!u.login }, since: u.created, recovery: !!u.recovery, rivals,
+    const rivals = this.sql.exec<Dressed & { name: string; games: number; wins: number; losses: number }>(`SELECT u.name, u.crest, u.color, COUNT(*) AS games, SUM(a.quit < b.quit OR (a.quit = b.quit AND a.rank < b.rank)) AS wins, SUM(a.quit > b.quit OR (a.quit = b.quit AND a.rank > b.rank)) AS losses
+      FROM results a JOIN results b ON b.code = a.code AND b.uid <> a.uid JOIN users u ON u.id = b.uid WHERE a.uid = ? GROUP BY b.uid ORDER BY games DESC, wins DESC LIMIT 30`, uid).toArray().map(dress);
+    return { me: { name: u.name, account: !!u.login, ...cleanLook(u) }, since: u.created, recovery: !!u.recovery, rivals,
       stats: { tous: statsOf(rows), amis: statsOf(rows.filter((r) => r.humans > 1)), ia: statsOf(rows.filter((r) => r.humans === 1)) } };
   }
   /** Tous les comptes. Seules comptent les parties en ligne à plusieurs humains : le solo est déclaré par l'appareil, donc falsifiable. */
   ranking(uid: string): Ranked[] {
-    const rows = this.sql.exec<{ id: string; name: string; games: number; wins: number }>(`SELECT u.id, u.name, COUNT(r.id) AS games, COALESCE(SUM(r.won), 0) AS wins
+    const rows = this.sql.exec<Dressed & { id: string; name: string; games: number; wins: number }>(`SELECT u.id, u.name, u.crest, u.color, COUNT(r.id) AS games, COALESCE(SUM(r.won), 0) AS wins
       FROM users u LEFT JOIN results r ON r.uid = u.id AND r.solo = 0 AND r.humans > 1 WHERE u.login IS NOT NULL GROUP BY u.id`).toArray();
-    return rankPlayers(rows.filter((r) => !isTestName(r.name)).map((r) => ({ name: r.name, games: r.games, wins: r.wins, me: r.id === uid })));
+    return rankPlayers(rows.filter((r) => !isTestName(r.name)).map((r) => ({ name: r.name, games: r.games, wins: r.wins, ...cleanLook(r), me: r.id === uid })));
   }
   private past(r: PastRow): PastGame {
     const seats: SeatResult[] = JSON.parse(r.seats); seats[r.seat].me = true;

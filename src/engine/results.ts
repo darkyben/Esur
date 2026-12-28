@@ -1,3 +1,4 @@
+import { cleanLook, type Look } from './look';
 import type { GameEvent, GameState } from './types';
 
 /** Compteurs d'un joueur, cumulés tour après tour. */
@@ -70,12 +71,12 @@ export function statsOf(rows: ResultRow[]): Stats {
 }
 
 /** Une ligne du classement. `rank` est nul tant que le joueur n'a fini aucune partie. */
-export interface Ranked { rank: number | null; name: string; wins: number; losses: number; me?: boolean }
+export interface Ranked extends Look { rank: number | null; name: string; wins: number; losses: number; me?: boolean }
 /** Comptes créés pour essayer le jeu : gardés, mais absents du classement. */
 export const isTestName = (name: string) => /^(tests?|essai)([\s\d_.-]|$)/i.test(name);
 /** Du meilleur au moins bon : le plus de victoires, puis le moins de défaites. À égalité parfaite, même rang. */
-export function rankPlayers(rows: { name: string; games: number; wins: number; me?: boolean }[]): Ranked[] {
-  const list = rows.map((r): Ranked => ({ rank: null, name: r.name, wins: r.wins, losses: r.games - r.wins, ...(r.me ? { me: true } : {}) })), played = (r: Ranked) => r.wins + r.losses > 0;
+export function rankPlayers(rows: (Look & { name: string; games: number; wins: number; me?: boolean })[]): Ranked[] {
+  const list = rows.map((r): Ranked => ({ rank: null, name: r.name, wins: r.wins, losses: r.games - r.wins, ...cleanLook(r), ...(r.me ? { me: true } : {}) })), played = (r: Ranked) => r.wins + r.losses > 0;
   list.sort((a, b) => Number(played(b)) - Number(played(a)) || b.wins - a.wins || a.losses - b.losses || a.name.localeCompare(b.name, 'fr'));
   list.forEach((r, i) => { const p = list[i - 1]; if (played(r)) r.rank = p && p.wins === r.wins && p.losses === r.losses ? p.rank : i + 1; });
   return list;

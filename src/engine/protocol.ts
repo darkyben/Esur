@@ -1,7 +1,9 @@
 import type { Stats, Tally } from './results';
+import type { ColorId, Look } from './look';
 import type { GameMode, Orders, SeenEvent, Settings, View, WinBy } from './types';
 export type Theme = 'fantastique' | 'spatial';
-export interface Seat { name: string; bot: boolean; committed: boolean }
+/** `crest` : blason choisi (absent : tiré du nom). `color` : couleur dans cette partie (absente des anciennes : celle de la place). */
+export interface Seat { name: string; bot: boolean; committed: boolean; crest?: string; color?: ColorId }
 export interface Replay { turn: number; owner: number[]; armies: (number | null)[]; /** coffres connus avant la résolution */ creeps?: number[]; events: SeenEvent[] }
 export interface Packet {
   code: string; status: 'lobby' | 'playing' | 'over'; theme: Theme; me: number; host: boolean;
@@ -34,16 +36,16 @@ export interface GameSummary { code: string; status: Packet['status']; theme: Th
 /** Une invitation reçue, tant que la partie n'a pas commencé. */
 export interface Invite { code: string; by: string; map: string; mode: Settings['mode']; names: string[] }
 /** `id` : identifiant public d'un joueur, sans valeur secrète. */
-export interface Person { id: string; name: string }
+export interface Person extends Look { id: string; name: string }
 export interface Friends { link: string; friends: (Person & { games: number })[]; incoming: Person[]; outgoing: Person[]; /** déjà croisés en partie */ known: Person[] }
-export interface Me { name: string; account: boolean }
+export interface Me extends Look { name: string; account: boolean }
 /** Un joueur dans une partie finie. `me` désigne celui qui lit. */
-export interface SeatResult { name: string; bot: boolean; rank: number; quit?: boolean; me?: boolean }
+export interface SeatResult extends Look { name: string; bot: boolean; rank: number; quit?: boolean; me?: boolean }
 /** Une ligne d'historique. */
 export interface PastGame { id: number; ended: number; solo: boolean; code: string | null; mode: Settings['mode']; map: string; theme: Theme; turns: number; rank: number; won: boolean; quit: boolean; by: WinBy | null; seats: SeatResult[] }
 /** Le film d'une partie finie : un cliché par tour à partir du tour `from`, et les compteurs de chaque joueur (null si la partie date d'avant les statistiques). */
 export interface Archive { map: string; from: number; frames: string[]; tally: Tally[] | null }
-export interface Rival { name: string; games: number; wins: number; losses: number }
+export interface Rival extends Look { name: string; games: number; wins: number; losses: number }
 export interface Profile { me: Me; since: number; recovery: boolean; stats: Record<StatScope, Stats>; rivals: Rival[] }
 export type StatScope = 'tous' | 'amis' | 'ia';
 /** Une partie solo terminée, envoyée par l'appareil qui l'a jouée. */

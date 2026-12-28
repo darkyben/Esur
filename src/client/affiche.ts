@@ -2,6 +2,7 @@ import { FACTIONS, MAPS, type MapDef } from '../engine/engine';
 import type { Film } from '../engine/film';
 import { MODE_NAMES, type Theme } from '../engine/protocol';
 import { folkIcon } from './art';
+import { crestImage } from './crest';
 import { MapView, type Scene } from './mapview';
 import type { Timeline } from './timeline';
 
@@ -23,7 +24,7 @@ export const finished = (line: Timeline, t: number) => line.at(t) === line.story
 
 export class Poster {
   canvas = document.createElement('canvas'); private c: CanvasRenderingContext2D; private map: MapView; private back = document.createElement('canvas');
-  private icons: (HTMLImageElement | null)[] = []; private col: (n: string) => string; private f: Film; private s: number;
+  private icons: (HTMLImageElement | HTMLCanvasElement | null)[] = []; private col: (n: string) => string; private f: Film; private s: number;
 
   private constructor(private line: Timeline, public height: number) {
     this.f = line.story.film; const s = this.s = height / H; this.canvas.width = Math.round(W * s); this.canvas.height = height; this.c = this.canvas.getContext('2d', { alpha: false })!;
@@ -36,7 +37,7 @@ export class Poster {
   static async make(line: Timeline, height: number): Promise<Poster> {
     await Promise.all(['700 40px Aleo', '700 40px "Barlow Semi Condensed"', '500 40px "Barlow Semi Condensed"'].map((x) => document.fonts.load(x).catch(() => [])));
     const p = new Poster(line, height);
-    p.icons = await Promise.all(p.f.seats.map(async (x) => { if (x.faction === 'aucun') return null; const i = new Image(); i.src = folkIcon(x.faction); try { await i.decode(); return i; } catch { return null; } }));
+    p.icons = await Promise.all(p.f.seats.map(async (x, k) => { if (x.faction === 'aucun') return crestImage(x, p.col('p' + k)); const i = new Image(); i.src = folkIcon(x.faction); try { await i.decode(); return i; } catch { return null; } }));
     return p;
   }
   /** Tout ce qui ne bouge pas. */

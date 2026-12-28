@@ -77,7 +77,7 @@ export class MapView {
   /** `fixed` : taille imposée et aucun geste, pour dessiner la carte ailleurs qu'à l'écran (voir `shot`). */
   constructor(private root: HTMLElement, private map: MapDef, private theme: Theme, private fixed?: { w: number; h: number; scale: number }) {
     const st = getComputedStyle(document.documentElement), v = (n: string) => hex(st.getPropertyValue('--' + n));
-    this.pc = [0, 1, 2, 3, 4].map((i) => v('p' + i));
+    this.pc = this.players();
     this.col = { sea: v('sea'), shelf: v('shelf'), shelf2: v('shelf2'), land: v('land'), fog: v('fog-a'), panel: v('panel'), accent: v('accent') };
     this.font = st.getPropertyValue('--body');
     const T = map.territories;
@@ -98,6 +98,9 @@ export class MapView {
     document.fonts?.ready.then(() => { this.sprites.clear(); this.dirty(); });
   }
   destroy() { cancelAnimationFrame(this.raf); cancelAnimationFrame(this.anim); clearTimeout(this.idle); this.ro?.disconnect(); this.fxs.splice(0).forEach((f) => f.done?.()); }
+  private players() { const st = getComputedStyle(document.documentElement); return [0, 1, 2, 3, 4].map((i) => hex(st.getPropertyValue('--p' + i))); }
+  /** Un joueur a changé de couleur en cours de partie. */
+  recolor() { const pc = this.players(); if (String(pc) === String(this.pc)) return; this.pc = pc; this.sprites.clear(); this.baseOk = false; this.dirty(); }
   /** Couleur d'une zone, pour l'interface autour de la carte. */
   colorOf(r: number) { return css(this.zoneColor[r]); }
 
