@@ -2,7 +2,7 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => e.waitUntil((async () => {
-  let n = { title: 'ESUR', body: 'Un tour est joué. Viens voir la résolution.', url: '/', tag: 'esur' };
+  let n = { title: 'LASTOMBÉ', body: 'Un tour est joué. Viens voir la résolution.', url: '/', tag: 'esur' };
   try { const r = await fetch('/api/inbox'); if (r.ok) n = { ...n, ...(await r.json()) }; } catch { /* texte par défaut */ }
   await self.registration.showNotification(n.title, { body: n.body, tag: n.tag, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: n.url } });
 })()));

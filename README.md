@@ -1,4 +1,4 @@
-# ESUR
+# LASTOMBÉ
 
 RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets et résolution simultanée, pour 2 à 5 amis. Mobile d'abord, jouable sur PC.
 
@@ -63,6 +63,8 @@ npm run typecheck
 ## Mettre en ligne (offre gratuite de Cloudflare)
 
 Jeu en ligne : https://esur.darky-ben.workers.dev
+
+Le jeu s'appelait ESUR. Ce nom reste dans l'adresse, le Worker, le cookie, les clés du navigateur (`esur:`) et le sel des mots de passe : le changer ferait perdre parties, connexions et comptes. Logo et icône : `tools/logo.py`.
 
 Chaque push sur `main` est vérifié (types, tests, build) puis publié par GitHub Actions (`.github/workflows/deploy.yml`). Le dépôt doit avoir les secrets `CLOUDFLARE_API_TOKEN` (modèle « Edit Cloudflare Workers ») et `CLOUDFLARE_ACCOUNT_ID` ; sans le jeton, la publication est sautée avec un avertissement.
 

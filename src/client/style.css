@@ -2,7 +2,7 @@
   --p0: #cf3f36; --p1: #e2a72e; --p2: #3d84d9; --p3: #9b5fd0; --p4: #1fa595;
   --sea: #0e2a33; --shelf: #1a4450; --shelf2: #143742; --land: #8b8a6c; --land-line: #5d5d48; --region: #1c211b; --fog-a: #37423f; --fog-b: #2e3836;
   --bg: #0e2a33; --panel: #17231f; --panel2: #223029; --line: #3c4d43; --ink: #f3ecda; --dim: #b3b9a6; --accent: #e8b94a; --accent-ink: #251a04; --ok: #9bd07a; --ko: #ff9a80; --mid: #ffd27a;
-  --display: 'Aleo', Georgia, serif; --body: 'Barlow Semi Condensed', system-ui, sans-serif; --logo: 'Grenze Gotisch', Georgia, serif; --r: 9px; --num: 700;
+  --display: 'Aleo', Georgia, serif; --body: 'Barlow Semi Condensed', system-ui, sans-serif; --logo: var(--display); --r: 9px; --num: 700;
   color-scheme: dark;
 }
 [data-theme='spatial'] {
@@ -32,7 +32,7 @@ input[type='text'], input[type='password'] { width: 100%; min-height: 50px; padd
 
 /* Barre de menu, hors partie */
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px; min-height: 60px; padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left)); background: var(--panel); border-bottom: 1px solid var(--line); }
-.brand { font: 600 34px/1 var(--logo); color: var(--accent); padding: 4px 16px 4px 0; min-height: 44px; } .topbar nav { flex: 1; display: flex; gap: 4px; min-width: 0; }
+.brand { font: 700 25px/1 var(--logo); color: var(--accent); padding: 4px 16px 4px 0; min-height: 44px; } .topbar nav { flex: 1; display: flex; gap: 4px; min-width: 0; }
 .nav { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 14px; font-weight: 700; color: var(--dim); position: relative; border-radius: var(--r); } .nav:hover, .nav[aria-current] { color: var(--ink); } .nav[aria-current]::after { content: ''; position: absolute; inset: auto 14px 0; height: 3px; border-radius: 3px; background: var(--accent); }
 .gl { display: grid; place-items: center; flex: none; } .player { min-width: 0; flex: 0 1 auto; } .player span:last-child { overflow: hidden; text-overflow: ellipsis; } .enter { display: flex; gap: 8px; }
 @media (max-width: 640px) { .topbar { padding-left: 6px; padding-right: 8px; gap: 4px; } .brand { display: none; } .topbar nav { gap: 0; } .nav { flex-direction: column; justify-content: center; gap: 2px; padding: 0 7px; font-size: 12px; line-height: 1.15; } .nav[aria-current]::after { inset: auto 8px -4px; } .topbar .btn { padding: 0 10px; min-height: 44px; } .player { max-width: 132px; } }
@@ -42,8 +42,7 @@ input[type='text'], input[type='password'] { width: 100%; min-height: 50px; padd
 .backdrop { position: fixed; inset: 0; overflow: hidden; background: var(--sea); } .backdrop svg { width: 100%; height: 100%; opacity: .55; }
 .bd-land { fill: var(--shelf); } .bd-line { fill: none; stroke: var(--sea); stroke-width: 3; }
 .column { position: relative; width: min(460px, 100%); display: grid; gap: 22px; align-content: start; }
-.logo { padding: 6vh 0 6px; } .logo h1 { font: 600 clamp(92px, 30vw, 150px)/.8 var(--logo); letter-spacing: .01em; color: var(--accent); } .logo p { margin-top: 18px; font-size: 1.15em; max-width: 24ch; }
-[data-theme='spatial'] .logo h1 { font-weight: 700; font-size: clamp(74px, 24vw, 124px); letter-spacing: .04em; }
+.logo { --l: min(100vw, 600px); padding: 0 0 6px; text-align: center; } .logo h1 { margin: 0; } .logo img { display: block; width: var(--l); max-width: none; height: auto; margin-inline: calc((100% - var(--l)) / 2); } .logo p { margin: 10px auto 0; font-size: 1.15em; max-width: 26ch; }
 .sub { font: 600 32px/1 var(--display); } .foot { align-items: end; }
 .games { display: grid; gap: 8px; } .games, .column { grid-template-columns: minmax(0, 1fr); } .gamerow { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 60px; padding: 8px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); } .gamerow strong, .gamerow small { display: block; } .gamerow strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gamerow small { color: var(--dim); } .gamerow.act { border-color: var(--accent); } .gamerow em { font-style: normal; font-weight: 700; color: var(--accent); }
 .th { width: 12px; height: 28px; border-radius: 3px; background: #8b8a6c; } .th.spatial { background: #4b9bff; }
