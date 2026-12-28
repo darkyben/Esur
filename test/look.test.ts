@@ -30,5 +30,7 @@ it('un choix inconnu est ignoré, et chaque blason a son image', () => {
   expect(cleanLook({ crest: '../x', color: 'constructor' })).toEqual({}); expect(cleanLook(null)).toEqual({});
   for (const c of Object.keys(CRESTS)) expect(existsSync(`public/blasons/${c}.webp`), c).toBe(true);
   for (const n of [...BOT_NAMES, 'ben', '']) expect(CRESTS[crestOf(n)], n).toBeTruthy();
+  // Les écus gris retirés : la version peinte, sinon un classique. Jamais un écu gris.
+  expect(cleanLook({ crest: 't-loup' })).toEqual({ crest: 'c-loup' }); expect(crestOf('ben', 't-cavalier')).toBe('c-cheval'); expect(cleanLook({ crest: 't-plume' })).toEqual({}); expect(crestOf('ben', 't-plume')).toBe(crestOf('ben')); expect(crestOf('ben')).toMatch(/^c-/);
   expect(crestOf('ben (IA)')).toBe(crestOf('ben'));
 });

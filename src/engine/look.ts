@@ -12,18 +12,25 @@ export interface Look { crest?: string; color?: ColorId }
 export const SEAT_COLORS: ColorId[] = ['rouge', 'or', 'bleu', 'violet', 'turquoise'];
 
 export const isColor = (c: unknown): c is ColorId => typeof c === 'string' && Object.hasOwn(COLORS, c);
+/** Anciens écus gris sans équivalent direct parmi les classiques. */
+const HEIRS: Record<string, string> = { cavalier: 'cheval', belier: 'taureau', fauve: 'lion', 'double-hache': 'hache', chevron: 'chevrons', bandes: 'bande' };
+/** Un blason toujours proposé. Les écus gris (`t-…`), retirés à la demande de ben, deviennent leur version peinte quand elle existe. */
+const currentCrest = (c: unknown): string | undefined => {
+  if (typeof c !== 'string') return; const old = c.startsWith('t-') ? c.slice(2) : null, id = old === null ? c : 'c-' + (HEIRS[old] ?? old);
+  return Object.hasOwn(CRESTS, id) ? id : undefined;
+};
 /** Ne garde que des choix connus, quelle que soit leur provenance. */
 export const cleanLook = (l: { crest?: unknown; color?: unknown } | null | undefined): Look => ({
-  ...(typeof l?.crest === 'string' && Object.hasOwn(CRESTS, l.crest) ? { crest: l.crest } : {}), ...(isColor(l?.color) ? { color: l.color } : {}),
+  ...(currentCrest(l?.crest) ? { crest: currentCrest(l?.crest) } : {}), ...(isColor(l?.color) ? { color: l.color } : {}),
 });
 
-const BOT_CRESTS: Record<string, string> = { Morgane: 't-lune', 'Gwenc’hlan': 't-serpent', Nominoë: 't-couronne', Dahut: 't-vagues', Merlin: 't-etoile' };
-const TINTED = Object.keys(CRESTS).filter((c) => c.startsWith('t-'));
+const BOT_CRESTS: Record<string, string> = { Morgane: 'c-lune', 'Gwenc’hlan': 'c-serpent', Nominoë: 'c-couronne', Dahut: 'c-vagues', Merlin: 'c-etoile' };
+const CLASSIC = Object.keys(CRESTS).filter((c) => c.startsWith('c-'));
 /** Le blason à montrer : celui du joueur ou, s'il n'a rien choisi, un blason tiré de son nom, toujours le même. */
 export function crestOf(name: string, crest?: string): string {
-  if (crest && Object.hasOwn(CRESTS, crest)) return crest;
+  const mine = currentCrest(crest); if (mine) return mine;
   const n = name.replace(/ \(IA\)$/, ''); let k = 7; for (const c of n) k = (k * 31 + c.codePointAt(0)!) >>> 0;
-  return BOT_CRESTS[n] ?? TINTED[k % TINTED.length];
+  return BOT_CRESTS[n] ?? CLASSIC[k % CLASSIC.length];
 }
 
 type Lab = [number, number, number];

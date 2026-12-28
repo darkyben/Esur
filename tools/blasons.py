@@ -1,10 +1,9 @@
-"""Blasons des joueurs : découpe les plus beaux écus des deux planches de ben.
+"""Blasons des joueurs : découpe les écus des deux planches de ben.
 
-Usage : python3 tools/blasons.py gris.jpeg couleurs.jpeg   (numpy et Pillow, images de 2688 x 1512)
+Usage : python3 tools/blasons.py couleurs.jpeg nous.jpeg   (numpy et Pillow, images de 2688 x 1512)
 Écrit public/blasons/*.webp et la liste des blasons (src/engine/blasons.ts).
 
-Les écus gris (`t-…`) prennent la couleur du joueur : leur fond est rendu transparent, il ne garde que ses ombres,
-et l'interface peint la couleur dessous (voir `crest` dans src/client/crest.ts). Les écus peints (`c-…`) restent tels quels.
+`n-…` : les vingt écus faits pour ben et ses amis. `c-…` : les classiques.
 """
 import sys
 from pathlib import Path
@@ -16,16 +15,16 @@ OUT = ROOT / 'public/blasons'
 W, H = 92, 110  # un écu et sa marge
 
 # Numéro de la case (de gauche à droite, puis de haut en bas, à partir de 0), nom du fichier, nom affiché.
-GRIS = """14 lion Lion|147 aigle Aigle|3 loup Loup|4 cerf Cerf|2 ours Ours|79 sanglier Sanglier|54 dragon Dragon|39 griffon Griffon|41 cheval Cheval|34 cavalier Cavalier|150 belier Bélier|73 araignee Araignée|131 serpent Serpent|44 fauve Fauve
-24 epees Épées croisées|31 epee Épée|22 marteau Marteau|84 double-hache Double hache|198 hache Hache|12 trident Trident|149 lances Lances croisées|62 casque Casque
-33 couronne Couronne|48 tour Tour|111 enclume Enclume|116 cle Clé|18 lys Fleur de lys|218 calice Calice|212 sablier Sablier|32 barre Barre de navire|132 balance Balance|59 plume Plume|267 fer Fer à cheval|210 lanterne Lanterne|101 cloche Cloche|114 engrenage Engrenage
-61 arbre Arbre|194 epi Épi|183 feuille Feuille|113 flamme Flamme|219 vagues Vagues|195 montagne Montagne|85 lune Lune|182 soleil Soleil|23 etoile Étoile|160 flocon Flocon
-97 ecartele Écartelé|81 sautoir Sautoir|102 chevron Chevron|140 chevrons Chevrons|270 bandes Bandes"""
 COULEURS = """0 lion Lion d’or|50 lion-noir Lion noir|33 aigle Aigle d’or|117 aigle-noir Aigle noir|62 faucon Faucon|3 loup Loup|61 renard Loup rouge|2 ours Ours d’or|57 ours-noir Ours noir|5 cerf Cerf|4 ramure Ramure|10 sanglier Sanglier|73 taureau Taureau|32 licorne Licorne|16 cheval Cheval|40 cheval-cabre Cheval cabré|206 dragon Dragon|99 griffon Griffon|29 serpent Serpent|216 araignee Araignée|203 pieuvre Pieuvre|294 chauve-souris Chauve-souris
 25 epees Épées croisées|7 epee Épée|26 hache Hache|83 arc Arc|78 casque Casque|64 enclume Enclume|69 torche Torche|198 gantelet Gantelet
 111 couronne Couronne|48 tour Tour|209 chateau Château|91 forteresse Forteresse|34 lys Fleur de lys|66 calice Calice|224 balance Balance|303 sablier Sablier|200 ancre Ancre|299 barre Barre de navire|290 coquille Coquille|283 fer Fer à cheval
 93 arbre Arbre|131 chene Chêne d’or|88 feuille Feuille|87 gland Gland|94 flamme Flamme|265 montagne Montagne|251 vagues Vagues|98 lune Lune|121 soleil Soleil|60 etoile Étoile|110 flocon Flocon|278 eclair Éclair
 18 ecartele Écartelé|191 damier Damier|113 losanges Losanges|116 chevrons Chevrons|194 sautoir Sautoir|38 bande Bande"""
+# Quatre rangées de cinq écus, de gauche à droite.
+NOUS = """pingouin-roi Pingouin roi|pingouin-casque Pingouin casqué|pingouin-chevalier Pingouin chevalier|pingouin-pecheur Pingouin pêcheur|pingouin Pingouin
+poussin-casque Poussin casqué|poussin-bagarreur Poussin bagarreur|poussin-roi Poussin roi|poussin-soleil Poussin soleil|poussin-banniere Poussin à la bannière
+piano-etoiles Piano aux étoiles|piano-notes Clavier et notes|piano-roi Clavier couronné|piano-lys Clavier et clé de sol|piano-aile Piano ailé
+hermine-couronne Hermine couronnée|gwenn-ha-du Gwenn ha Du|croix-noire Croix noire aux hermines|hermine-passante Hermine passante|triskell Triskell"""
 liste = lambda s: [(int(a), b, c) for a, b, c in (x.split(' ', 2) for x in s.replace('\n', '|').split('|'))]
 
 
@@ -49,33 +48,30 @@ def gabarit(im, rangs, seuil):
     return Image.fromarray((plein * 255).astype('u1'))
 
 
-def retrait(m, n):
-    for _ in range(n): m = m.filter(ImageFilter.MinFilter(3))
-    return np.asarray(m.filter(ImageFilter.GaussianBlur(.7))).astype(float) / 255
+def nous(im):
+    """Les vingt écus de la troisième planche, plus grands : découpés à leur taille, puis réduits."""
+    L, T = 324, 344; case = lambda r, c: np.asarray(im.crop((x := round((262.4 + 368.8 * c) * 1.344) - L // 2, y := round((44, 314.3, 584.8, 856.5)[r] * 1.344), x + L, y + T))).astype(float)
+    e = [case(r, c) for r in range(4) for c in range(5)]
+    # Le titre de la planche déborde sur le haut du premier piano : ce coin du cadre est repris au pingouin roi, qui a le même.
+    e[10][:34] = e[0][:34]
+    d = np.median([np.abs(v - np.median(v[-8:, :40].reshape(-1, 3), 0)).max(2) for v in e], 0); d = (d + d[:, ::-1]) / 2; dedans = d > 38; plein = np.zeros_like(dedans)
+    for y in range(T):
+        k = np.flatnonzero(dedans[y])
+        if len(k) > 3: plein[y, k[0]:k[-1] + 1] = True
+    m = np.asarray(Image.fromarray((plein * 255).astype('u1')).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1))); y0, y1 = np.flatnonzero(plein.any(1))[[0, -1]]; x0, x1 = np.flatnonzero(plein.any(0))[[0, -1]]; print('écu', x1 - x0, y1 - y0)
+    for v in e:
+        q = Image.fromarray(np.dstack([v, m]).astype('u1')).crop((x0, y0, x1 + 1, y1 + 1)).resize((131, 154), Image.LANCZOS); o = Image.new('RGBA', (138, 165)); o.paste(q, (3, 5)); yield o
 
 
-pas = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
-
-
-def main(gris, couleurs):
-    g, c = (Image.open(f).convert('RGB') for f in (gris, couleurs)); OUT.mkdir(parents=True, exist_ok=True)
+def main(couleurs, amis):
+    c = Image.open(couleurs).convert('RGB'); OUT.mkdir(parents=True, exist_ok=True)
     for v in OUT.glob('*.webp'): v.unlink()
     noms = []
-    def ecrire(nom, rgb, a): Image.fromarray(np.dstack([rgb, a * 255]).clip(0, 255).round().astype('u1')).save(OUT / f'{nom}.webp', quality=86, method=6)
-    m = gabarit(g, 12, 95); bord = retrait(m, 0); champ = retrait(m, 9)
-    # Le métal du fond est plus clair en haut à gauche : on compare chaque écu au fond sombre le plus courant à cet endroit.
-    fond = np.percentile([case(g, n, 12, 95).mean(2) for n in range(264)], 30, 0); fond = np.asarray(Image.fromarray(fond.astype('u1')).filter(ImageFilter.GaussianBlur(5))).astype(float)
-    for n, nom, titre in liste(GRIS):
-        l = case(g, n, 12, 95).mean(2); argent = np.median((l - fond)[champ > .9]) > 40  # fond d'argent, motif sombre
-        clair = pas(l - fond, *((8, 34) if argent else (34, 66)))
-        ombre = np.clip(1 - l / fond, 0, .85); reflet = np.clip((l - fond) / 160, 0, .2)  # relief du fond, posé sur la couleur
-        voile = np.maximum(ombre, reflet); a = clair + (1 - clair) * voile
-        teinte = (clair * np.clip(l * 1.18, 0, 250) + (1 - clair) * voile * np.where(reflet > ombre, 255, 0)) / np.maximum(a, 1e-3)
-        alpha = champ * a + (1 - champ); v = (teinte * a * champ + l * (1 - champ)) / np.maximum(alpha, 1e-3)
-        ecrire('t-' + nom, np.dstack([v] * 3), alpha * bord); noms.append(('t-' + nom, titre))
-    m = gabarit(c, 13, 80); bord = retrait(m, 0)
-    for n, nom, titre in liste(COULEURS): ecrire('c-' + nom, case(c, n, 13, 80), bord); noms.append(('c-' + nom, titre))
-    (ROOT / 'src/engine/blasons.ts').write_text("// Écrit par tools/blasons.py : les blasons proposés aux joueurs (public/blasons).\n/** Identifiant et nom. `t-…` prend la couleur du joueur, `c-…` garde ses propres couleurs. */\nexport const CRESTS: Record<string, string> = {\n" + ''.join(f"  '{a}': '{b}',\n" for a, b in noms) + '};\n')
+    def ecrire(nom, titre, im): im.save(OUT / f'{nom}.webp', quality=86, method=6); noms.append((nom, titre))
+    for x, im in zip(NOUS.replace('\n', '|').split('|'), nous(Image.open(amis).convert('RGB'))): ecrire('n-' + x.split(' ', 1)[0], x.split(' ', 1)[1], im)
+    bord = np.asarray(gabarit(c, 13, 80).filter(ImageFilter.GaussianBlur(.7)))
+    for n, nom, titre in liste(COULEURS): ecrire('c-' + nom, titre, Image.fromarray(np.dstack([case(c, n, 13, 80), bord]).astype('u1')))
+    (ROOT / 'src/engine/blasons.ts').write_text("// Écrit par tools/blasons.py : les blasons proposés aux joueurs (public/blasons).\n/** Identifiant et nom. `n-…` : faits pour ben et ses amis. `c-…` : classiques. */\nexport const CRESTS: Record<string, string> = {\n" + ''.join(f"  '{a}': '{b}',\n" for a, b in noms) + '};\n')
     p = [v.stat().st_size for v in OUT.glob('*.webp')]; print(len(p), 'blasons', round(sum(p) / 1024), 'Ko, moyenne', round(sum(p) / len(p) / 1024, 1), 'Ko')
 
 
