@@ -31,7 +31,7 @@ const ICONS: Record<string, string> = {
   right: 'M9 5l7 7-7 7', skip: 'M3 5l8 7-8 7zM12.500 5l8 7-8 7z', grip: 'M5 8h14M5 12h14M5 16h14',
   hill: 'M12 2l2.6 6 6.4.6-4.800 4.300 1.400 6.300L12 16l-5.600 3.200 1.400-6.300L3 8.600 9.400 8z', bell: 'M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4', bot: 'M5 9h14v10H5zM12 9V5M9 13v2M15 13v2',
   cible: 'M12 20a8 8 0 100-16 8 8 0 000 16zM12 15a3 3 0 100-6 3 3 0 000 6zM12 1.500v5M12 17.500v5M1.500 12h5M17.500 12h5',
-  chest: 'M3 11c0-4 2-6 4-6h10c2 0 4 2 4 6v8H3zM3 11h18M12 9v5', user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-5 4-7 8-7s8 2 8 7',
+  bag: 'M4 11h16l-1.5 9h-13zM7 11c0-9 10-9 10 0M4 11l8 5 8-5', chest: 'M3 11c0-4 2-6 4-6h10c2 0 4 2 4 6v8H3zM3 11h18M12 9v5', user: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-5 4-7 8-7s8 2 8 7',
 };
 export function icon(name: string, size = 20): SVGElement {
   return s('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'ic' }, s('path', { d: ICONS[name] }));

@@ -33,12 +33,14 @@ export class GameScreen {
   private hud = h('header', { class: 'hud' }); private ilot = h('nav', { class: 'ilot', 'aria-label': 'Commandes du tour' }); private dock = h('section', { class: 'dock', 'aria-label': 'Ordres' }); private side = h('aside', { class: 'side' });
   /** Petit écran : languettes repliées au bord droit, les ordres en haut et les joueurs en bas. Celle du bas est dans `dock`. */
   private flapO = h('section', { class: 'flap flap-ordres', 'aria-label': 'Ordres donnés' }); private flapJ = h('section', { class: 'flap flap-joueurs', 'aria-label': 'Joueurs' }); private low: Tab = 'zones'; private sorting = false;
+  /** Petit écran : la sacoche, à droite de l'îlot. Sur grand écran, les cartes sont toujours affichées dans la colonne. */
+  private bag = h('button', { class: 'bag', onclick: () => this.toggleTab('cartes') });
   private cap = h('div', { class: 'caption', role: 'status' });
   private clock = 0; private turnKey = ''; private rp = { playing: true, speed: store.get('speed', 1), skip: false, step: false, back: false, all: false, abort: 0 };
 
   constructor(private ses: Session, private exit: () => void, private enter: (to: string | Session) => void) {
     const p = ses.packet, stage = h('div', { class: 'stage' });
-    this.root = h('main', { class: 'game' }, stage, this.hud, this.ilot, this.side, this.cap,
+    this.root = h('main', { class: 'game' }, stage, this.hud, this.ilot, this.bag, this.side, this.cap,
       h('div', { class: 'zoom' }, this.ib('fit', 'Voir toute la carte', () => this.view.fit()), h('button', { class: 'ib', 'aria-label': 'Zoomer', onclick: () => this.view.zoomBy(1.5) }, '+'), h('button', { class: 'ib', 'aria-label': 'Dézoomer', onclick: () => this.view.zoomBy(1 / 1.5) }, '−')), this.flapO, this.flapJ, this.dock, this.bubble);
     document.documentElement.dataset.theme = p.theme;
     document.body.replaceChildren(this.root);
@@ -262,7 +264,7 @@ export class GameScreen {
     if (this.wide || this.locked || this.mode !== 'plan' || document.querySelector('.veil') || store.get('aide:' + this.phase, false)) return; store.set('aide:' + this.phase, true);
     toast({ renforts: 'Touche tes régions : +1 armée. Appui long : choisir le nombre.', ordres: 'Touche une de tes régions, puis une flèche.', explorer: 'Touche des régions pour voir leurs liens.' }[this.phase]);
   }
-  private draw() { if (this.sorting) return; this.drawFlaps(); this.drawHud(); this.drawIlot(); this.drawMap(); this.drawDock(); this.drawSide(); this.drawBubble(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); this.placeBubble(true); }
+  private draw() { if (this.sorting) return; this.drawFlaps(); this.drawHud(); this.drawIlot(); this.drawBag(); this.drawMap(); this.drawDock(); this.drawSide(); this.drawBubble(); this.root.classList.toggle('replaying', this.mode === 'replay'); this.root.classList.toggle('picking', !!this.picking); this.measure(); this.placeBubble(true); }
 
   private hillOwners: number[] | null = null;
   /** Les territoires de ma mission. Partie finie : ceux du vainqueur, pour comprendre sa victoire. */
@@ -302,6 +304,15 @@ export class GameScreen {
         big('Valider', 'check', this.confirm, 'go', this.busy || !!this.picking)));
     const time = replay || over ? '' : this.timeLeft();
     this.ilot.replaceChildren(h('div', { class: 'head' }, this.ib('back', 'Quitter vers l’accueil', this.leave, 'sm'), h('div', { class: 'turn' }, h('strong', {}, `Tour ${replay ? this.p.replay!.turn : v.turn}`), h('span', { class: 'clock' }, replay ? (this.wide ? 'Résolution' : '') : over ? 'Terminée' : time))), ...kids.flat());
+  }
+  /** Cartes en main, sans celles déjà jouées ce tour. */
+  private hand() { return this.v.cards.length - this.draft.cards.length; }
+  private drawBag() {
+    const n = this.hand(), label = `Tes cartes (${n})`;
+    this.bag.hidden = this.wide || this.mode !== 'plan' || !!this.picking || this.p.status === 'over'; if (this.bag.hidden) return;
+    this.bag.setAttribute('aria-label', label); this.bag.setAttribute('aria-expanded', String(this.tab === 'cartes')); this.bag.title = label;
+    if (!this.bag.firstChild) this.bag.append(art('besace', 'bag', 34));
+    this.bag.querySelector('em')?.remove(); if (n > 0) this.bag.append(h('em', {}, n));
   }
   // ---------- Premier tour : choix du peuple ----------
   private folk: HTMLElement | null = null;
@@ -484,7 +495,7 @@ export class GameScreen {
       else if (this.phase === 'explorer') line = sel !== null && this.exploreDock();
       else if (sel !== null && this.edit === null && this.dep === null) line = this.phase === 'ordres' ? this.orderDock(sel)[0] : v.owner[sel] !== this.p.me && this.info(sel);
     }
-    const todo = free ? this.todo().length : 0, cards = v.cards.length - this.draft.cards.length;
+    const todo = free ? this.todo().length : 0, cards = this.hand();
     const foot = h('div', { class: 'foot-bar' }, h('span', {}, todo > 0 && !low && h('button', { class: 'btn primary next', 'aria-label': `Prochaine unité sans ordre (${todo})`, title: 'Prochaine unité sans ordre', onclick: this.next }, icon('next', 17), h('em', {}, todo))),
       !this.picking && h('button', { class: 'lang low', 'aria-expanded': String(!!low), 'aria-label': 'Zones, cartes et journal', onclick: () => this.toggleTab(low ?? this.low) }, h('span', {}, 'Menu'), cards > 0 && h('em', {}, cards), icon(low ? 'down' : 'up', 15)));
     this.dock.replaceChildren(...[line && h('div', { class: 'strip' }, line), foot, low && h('div', { class: 'low-body' }, h('div', { class: 'tabs' }, this.tabBtn('zones', 'Zones'), this.tabBtn('cartes', 'Cartes', cards), this.tabBtn('journal', 'Journal')), h('div', { class: 'sheet' }, this.panel(low)))].filter((x) => !!x) as Node[]);
