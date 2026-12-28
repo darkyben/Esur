@@ -1,7 +1,8 @@
 // IA qui réfléchit : elle essaie plusieurs plans, joue quelques tours imaginaires avec les vraies règles, garde le meilleur.
 // Comme elle s'appuie sur le moteur, elle tient compte des pouvoirs de chaque peuple sans réglage particulier.
 import { MAPS, distances, incomeOf, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type View } from '../engine/engine';
-import { botOrders, type Bias, type Genome } from './bot';
+import { GENE_KEYS, botOrders, type Bias, type Genome } from './bot';
+import { exp, log, pow } from './calc';
 import { genomeFor } from './genomes';
 import { follow, newMemory, wary, type Memory } from './memory';
 
@@ -11,7 +12,7 @@ export interface Budget { /** Plans essayés. */ plans: number; /** Mondes imagi
 export const GAME_BUDGET: Budget = { plans: 16, worlds: 1, depth: 2, limit: 250 };
 
 /** Poids de l'évaluation : territoires, armées, renforts, une colline, deux collines (en Mission : avancée, une seule cible manquante), cartes ; puis leur variation au fil des tours. */
-const W = {
+export const W = {
   conquete: [1.712, 1.608, 0.957, 0, 0, 0.401, -3.025, 0.496, 4.64, 0, 0, -0.368],
   mission: [1.305, 1.188, 1.384, 0.168, 0.008, 0.323, 0.907, 1.144, 2.22, -0.165, 0.19, -0.276],
   collines: [1.755, 1.078, 0.681, 0.473, 0.568, 0.228, -3.21, 0.629, 4.649, -0.203, -0.087, -0.226],
@@ -23,8 +24,8 @@ export function progress(s: Pick<GameState, 'settings' | 'owner'>, p: number, mi
   return [near.reduce((a, d) => a + 1 / (1 + d), 0), +(near.filter((d) => d === 0).length === mission.length - 1)];
 }
 /** Avancée moyenne d'un joueur dont la mission est inconnue, selon sa part de la carte. */
-const typical = (share: number) => PROGRESS[0] + PROGRESS[1] * Math.log(share * 200 + 1);
-const PROGRESS = [-0.484, 0.642];
+const typical = (share: number) => PROGRESS[0] + PROGRESS[1] * log(share * 200 + 1);
+export const PROGRESS = [-0.484, 0.642];
 /** Chances de victoire estimées de `me`. */
 export function outlook(s: GameState, me: number): number {
   if (s.winner !== null) return s.winner === me ? 1 : 0;
@@ -36,15 +37,15 @@ export function outlook(s: GameState, me: number): number {
     if (!p.alive) return -Infinity;
     const h = s.settings.mode === 'collines' ? map.hills.filter((t) => s.owner[t] === i).length : 0;
     const [a, b] = s.settings.mode !== 'mission' ? [+(h === 1), +(h === 2)] : i === me && p.mission ? progress(s, i, p.mission) : [typical(terr[i] / s.owner.length), 0];
-    const f = [Math.log((terr[i] / s.owner.length) * 200 + 1), Math.log(arm[i] + 1), Math.log(incomeOf(s, i) + 1), a, b, p.cards.length];
+    const f = [log((terr[i] / s.owner.length) * 200 + 1), log(arm[i] + 1), log(incomeOf(s, i) + 1), a, b, p.cards.length];
     return f.reduce((a, x, k) => a + x * (w[k] + ph * w[k + 6]), 0);
   });
-  const m = Math.max(...z), e = z.map((x) => Math.exp(x - m));
+  const m = Math.max(...z), e = z.map((x) => exp(x - m));
   return e[me] / e.reduce((a, x) => a + x, 0);
 }
 
 /** Mondes possibles suivis en parallèle. */
-const WORLDS = 12;
+export const WORLDS = 12;
 interface Plan { genome: Genome; bias?: Bias; noise: number }
 /** Des façons de jouer très différentes, puis des variantes au hasard. */
 function plans(v: View, g: Genome, count: number, rand: () => number, last?: number[]): Plan[] {
@@ -60,7 +61,7 @@ function plans(v: View, g: Genome, count: number, rand: () => number, last?: num
   if (v.settings.mode !== 'conquete') out.push({ genome: mul({ hill: 6, hillPull: 6 }), noise: 0 });
   const mine = v.owner.flatMap((o, t) => (o === me ? [t] : []));
   while (out.length < count) {
-    const r = { ...g }; for (const k in r) r[k as keyof Genome] *= Math.exp((rand() + rand() + rand() - 1.5) * 1.1);
+    const r = { ...g }; for (const k of GENE_KEYS) r[k] *= exp((rand() + rand() + rand() - 1.5) * 1.1);
     // Un secteur de la carte à privilégier
     const c = mine[Math.floor(rand() * mine.length)], reach = 2 + Math.floor(rand() * 4), k = 1 + rand() * 3;
     out.push({ genome: rand() < 0.5 ? r : g, bias: rand() < 0.75 ? at((t) => (D[c][t] <= reach ? k : 1)) : undefined, noise: 0.1 });
@@ -109,7 +110,7 @@ export function thinkOrders(v: View, b: Budget, rand: () => number, memory: Memo
     const tests = Array.from({ length: Math.max(4, b.worlds * 3) }, imagined); let ref = tests.map((w) => play(w, orders, best.p));
     const ranked = list.slice().sort((a, c) => c.sum - a.sum);
     for (let e = 0; e < b.edits; e++) {
-      const donor = ranked[Math.floor(rand() ** 1.5 * ranked.length)]; if (donor === best && e < 4) continue;
+      const donor = ranked[Math.floor(pow(rand(), 1.5) * ranked.length)]; if (donor === best && e < 4) continue;
       const c = mine[Math.floor(rand() * mine.length)], reach = 1 + Math.floor(rand() * 4), child = graft(orders, donor.orders, (t) => D[c][t] <= reach, budget);
       let gain = 0; const got: number[] = [];
       for (let k = 0; k < tests.length; k++) { got.push(play(tests[k], child, best.p)); gain += got[k] - ref[k]; if (k === 1 && gain < -0.02) break; }

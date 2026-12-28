@@ -1,4 +1,5 @@
 // Mémoire de l'IA : ce qu'elle a vu les tours précédents, et ce qu'elle en déduit. Elle ne lit que des `View`.
+import { log } from './calc';
 import { CREEP_ARMIES, CREEP_SHARE, FACTIONS, MAPS, NEUTRAL, UNKNOWN, attackRate, distances, fight, resolveTurn, sanitize, viewFor, wildDefenseRate, type GameState, type Orders, type View } from '../engine/engine';
 import { botOrders, type Genome } from './bot';
 
@@ -22,7 +23,7 @@ export function wary(m: Memory, v: View): View {
   return { ...v, armies: v.armies.map((a, t) => { const x = m.odd![t]; return x && x.until > v.turn && v.owner[t] === NEUTRAL && a !== null ? Math.max(a, x.n) : a; }) };
 }
 /** Part de la carte et armées d'un joueur moyen, relevées sur des parties d'IA. */
-const SHARE = [0.022, 0.05, 0.088, 0.112, 0.135, 0.155, 0.172, 0.187, 0.2, 0.212, 0.222, 0.231], ARMIES = [20, 18, 18, 21, 24.5, 28, 33, 39, 46, 53, 60, 66];
+export const SHARE = [0.022, 0.05, 0.088, 0.112, 0.135, 0.155, 0.172, 0.187, 0.2, 0.212, 0.222, 0.231], ARMIES = [20, 18, 18, 21, 24.5, 28, 33, 39, 46, 53, 60, 66];
 const at = (a: number[], t: number) => (t <= a.length ? a[t - 1] : a[a.length - 1] * (1 + (t - a.length) * (a === SHARE ? 0.04 : 0.16)));
 
 /** Zones déjà complétées, pour les Marchands : on connaît leur nombre et celles qu'on tient, le reste est de l'histoire ancienne. */
@@ -63,7 +64,7 @@ export function imagine(v: View, m: Memory, rand: () => number): GameState {
       if (v.armies[t] !== null) { known += armies[t]; continue; }
       const front = T[t].adj.some((a) => owner[a] >= 0 && owner[a] !== p), age = v.turn - m.seen[t];
       if (m.seen[t] && armies[t] >= 0 && age <= 2 && !sure[t]) { known += armies[t]; continue; }
-      blur.push(t); const x = (front ? 2.5 : 1) * -Math.log(1 - rand() * 0.98); w.push(x); sum += x;
+      blur.push(t); const x = (front ? 2.5 : 1) * -log(1 - rand() * 0.98); w.push(x); sum += x;
     }
     const total = (0.6 * at(ARMIES, v.turn) + 0.4 * myA) * (0.7 + 0.6 * rand()), rest = Math.max(blur.length * 0.8, total - known);
     blur.forEach((t, k) => { armies[t] = Math.max(FACTIONS[v.players[p].faction].guard ? 1 : 0, Math.round((rest * w[k]) / sum)); });

@@ -27,6 +27,7 @@ jobs:
           cache: npm
       - run: npm ci --no-fund --no-audit
       - run: npm run typecheck
+      # Règles, puis parité : le moteur Rust des simulations doit appliquer exactement les mêmes règles que le jeu.
       - run: npm test
       - run: npm run build
       - name: Publier sur Cloudflare

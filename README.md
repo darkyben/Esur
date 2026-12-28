@@ -42,7 +42,8 @@ Sous 1000 px de large, la carte passe d'abord : îlot réduit en haut à gauche,
 ```sh
 npm install
 npm run dev        # construit le client et lance le serveur local
-npm test           # règles, brouillard, cartes
+npm test           # règles, brouillard, cartes, puis parité avec le moteur Rust
+npm run parite     # la parité seule, environ 30 secondes
 npm run typecheck
 ```
 
@@ -69,9 +70,12 @@ Un Worker, ses fichiers statiques et deux classes de Durable Objects SQLite. Les
 | `src/ai` | IA. Elle ne reçoit que la vue d'un joueur, jamais l'état complet. |
 | `src/client` | Interface : carte SVG, planification, résolution animée. |
 | `src/worker` | `Hub` (joueurs, sessions, notifications) et `Game` (une partie). |
+| `sim` | Moteur de simulation en Rust : mêmes règles et même IA, environ 8 fois plus rapide. Voir [docs/moteur-rust.md](docs/moteur-rust.md). |
 | `tools` | Construction de la carte, entraînement, mesures d'équilibre. |
 
 ## Équilibrer
+
+Les simulations tournent sur le moteur Rust (`sim/`), compilé tout seul au premier lancement ; il faut [Rust](https://rustup.rs). Toute règle changée dans `src/engine` ou `src/ai` doit l'être aussi dans `sim/src`, sinon `npm test` échoue et rien n'est mis en ligne : la marche à suivre est dans [docs/moteur-rust.md](docs/moteur-rust.md).
 
 ```sh
 npm run train -- 60 collines    # auto-jeu : 60 générations
@@ -91,8 +95,8 @@ npm run balance -- 1000 japon   # une seule carte
 Les races à l'essai sont décrites dans `tools/races.ts`, jamais dans le jeu. Un joueur l'a, trois non, tous avec la même IA ; résultats dans `docs/races.json`.
 
 ```sh
-node tools/run.mjs tools/races-test.ts 2000 réflexe nains   # premier tri, 10 secondes
-node tools/run.mjs tools/races-test.ts 600 16,1,2 nains     # avec réflexion, quelques minutes
+node tools/run.mjs tools/races-test.ts 2000 réflexe nains   # premier tri, 2 secondes
+node tools/run.mjs tools/races-test.ts 600 16,1,2 nains     # avec réflexion, moins d'une minute
 ```
 
 Fiabilité constatée : ±1 renfort par tour se détecte, de même que la garde obligatoire. Le verdict tient pour les pouvoirs passifs qui ne changent pas la façon de jouer. Quand `tools/races-train.ts` améliore nettement une race (cas de la Nuée), son score dépend de la façon de jouer : il faut de vraies parties.
