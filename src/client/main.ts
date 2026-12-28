@@ -174,8 +174,8 @@ function route() {
   const g = location.pathname.match(/^\/profil(?:\/partie\/(\d+))?$/);
   const f = location.pathname.match(/^\/ami\/([a-f0-9]{20})$/);
   const c = location.pathname.match(/^\/cartes(?:\/(\w+))?$/);
-  if (up && c) return showMaps(c[1]);
-  if (up && location.pathname === '/peuples') return showFolks();
+  if (c) return showMaps(c[1]);
+  if (location.pathname === '/peuples') return showFolks();
   if (up && f) { home(); return identify(() => void acceptLink(host, f[1])); }
   if (up && me && location.pathname === '/amis') return void friendsPage(host);
   if (up && me && g) return void (g[1] ? past(host, Number(g[1])) : profile(host));
