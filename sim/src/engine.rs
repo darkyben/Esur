@@ -500,7 +500,7 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
         let free: Vec<usize> = (0..map.n).filter(|&t| s.owner[t] == NEUTRAL && !map.t[t].hill && !s.creeps.is_some_and(|k| k.has(t))).collect();
         let calm: Vec<usize> = free.iter().copied().filter(|&t| map.t[t].adj.iter().all(|&a| s.owner[a] == NEUTRAL)).collect();
         let top = leaders(&s); let rich: Vec<usize> = (0..map.n).filter(|&t| s.owner[t] >= 0 && top.contains(&(s.owner[t] as u8)) && !map.t[t].hill).collect();
-        let pool = if !calm.is_empty() { calm } else if !free.is_empty() { free } else if rich.len() > 1 { rich } else { vec![] };
+        let pool = if !calm.is_empty() { calm } else if !free.is_empty() { free } else { rich };
         if pool.is_empty() { continue }
         let t = pool[s.rng.below(pool.len())];
         s.players[p].reborn = Some(true); s.owner[t] = p as i8; s.armies[t] = n;

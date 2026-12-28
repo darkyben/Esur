@@ -292,11 +292,11 @@ describe('Corbeaux, Régicides, Ermites, Phénix', () => {
     s.owner.fill(NEUTRAL); s.armies.fill(2); for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; } return s;
   };
   const play = (s: GameState, ...o: Partial<Orders>[]) => resolveTurn(s, s.players.map((_, p) => sanitize(s, p, { ...none, ...o[p] })));
-  it('les Corbeaux gagnent 1 par combat entre deux autres, pas les leurs ni ceux contre les neutres, et 3 au plus', () => {
+  it('les Corbeaux gagnent 1 par combat entre deux autres, pas les leurs ni ceux contre les neutres, et 2 au plus', () => {
     const s = trio(['corbeaux', 'aucun', 'aucun'], { brest: [0, 9], rennes: [1, 30], vitre: [2, 9] });
     const r = play(s, { moves: [mv('brest', 'lesneven', 4)] }, { moves: [mv('rennes', 'vitre', 2), mv('rennes', 'fougeres', 4)] }, { moves: [mv('vitre', 'rennes', 1)] }).state;
     expect([viewFor(r, 0).gains, viewFor(r, 0).income]).toEqual([2, 7]); expect(viewFor(play(r).state, 0).income).toBe(5); expect(viewFor(r, 1).gains).toBeUndefined();
-    s.players[0].gains = 9; expect(viewFor(s, 0).income).toBe(8);
+    s.players[0].gains = 9; expect(viewFor(s, 0).income).toBe(7);
   });
   it('les Régicides frappent à 0,7 le seul joueur en tête, et plus personne quand c’est eux', () => {
     const p = { rennes: [0, 20], vitre: [1, 20], fougeres: [1, 1] } as Record<string, [number, number]>, hit = (s: GameState) => 20 - play(s, { moves: [mv('rennes', 'vitre', 10)] }).state.armies[at('vitre')];
@@ -392,26 +392,26 @@ describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', 
     const r = run(s, { moves: [mv('rennes', 'fougeres', 1)] }, { moves: [mv('vitre', 'rennes', 20)] }).state; expect(30 - r.armies[at('vitre')]).toBe(Math.round(29 * 0.5));
     expect(30 - run(s, {}, { moves: [mv('vitre', 'rennes', 25)] }).state.armies[at('vitre')]).toBe(21);
   });
-  it('un territoire des Volatils tue 2 armées chez ses voisins ennemis, pas chez les neutres ni chez eux', () => {
+  it('un territoire des Volatils tue 1 armée chez ses voisins ennemis, pas chez les neutres ni chez eux', () => {
     const s = duel(['aucun', 'volatils'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }); for (const a of near) if (a !== at('rennes')) { s.owner[a] = NEUTRAL; s.armies[a] = 5; }
     const mine = near.find((a) => a !== at('rennes'))!; s.owner[mine] = 1; const r = run(s, { moves: [mv('rennes', 'vitre', 10)] });
-    expect(r.state.armies[at('rennes')]).toBe(18); expect(r.state.armies[at('vitre')]).toBe(9); expect(r.state.armies[mine]).toBe(5); expect(r.all.filter((e) => e.k === 'effet')).toEqual([{ k: 'effet', p: 1, type: 'explosion', t: at('vitre') }]);
+    expect(r.state.armies[at('rennes')]).toBe(19); expect(r.state.armies[at('vitre')]).toBe(10); expect(r.state.armies[mine]).toBe(5); expect(r.all.filter((e) => e.k === 'effet')).toEqual([{ k: 'effet', p: 1, type: 'explosion', t: at('vitre') }]);
   });
-  it('l’Hydre repousse autour de ce qu’elle perd', () => {
-    const s = duel(['aucun', 'hydre'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }), kin = near.filter((a) => a !== at('rennes')); for (const a of kin) { s.owner[a] = 1; s.armies[a] = 4; }
-    const r = run(s, { moves: [mv('rennes', 'vitre', 10)] }).state; expect(kin.map((a) => r.armies[a])).toEqual(kin.map(() => 5)); expect(r.armies[at('brest')]).toBe(5 + +kin.includes(at('brest')));
+  it('l’Hydre repousse chez le voisin le moins défendu de ce qu’elle perd', () => {
+    const s = duel(['aucun', 'hydre'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }), kin = near.filter((a) => a !== at('rennes')); kin.forEach((a, i) => { s.owner[a] = 1; s.armies[a] = 9 - i; });
+    const r = run(s, { moves: [mv('rennes', 'vitre', 10)] }).state; expect(kin.map((a) => r.armies[a])).toEqual(kin.map((_, i) => 9 - i + +(i === kin.length - 1))); expect(kin.length).toBeGreaterThan(1);
   });
   it('les terres des Maudits rongent leur nouveau maître trois tours, et se taisent si les Maudits les reprennent', () => {
     let s = run(duel(['aucun', 'maudits'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }), { moves: [mv('rennes', 'vitre', 10)] }).state; const seen = [s.armies[at('vitre')]];
-    expect(viewFor(s, 0).curses).toEqual([{ t: at('vitre'), by: 1, left: 2 }]); for (let k = 0; k < 3; k++) { s = run(s, {}).state; seen.push(s.armies[at('vitre')]); } expect(seen).toEqual([8, 7, 6, 6]); expect(viewFor(s, 0).curses).toBeUndefined();
+    expect(viewFor(s, 0).curses).toEqual([{ t: at('vitre'), by: 1, left: 2 }]); for (let k = 0; k < 3; k++) { s = run(s, {}).state; seen.push(s.armies[at('vitre')]); } expect(seen).toEqual([9, 8, 7, 7]); expect(viewFor(s, 0).curses).toBeUndefined();
     s = run(duel(['aucun', 'maudits'], { rennes: [0, 30], vitre: [1, 1], fougeres: [1, 40] }), { moves: [mv('rennes', 'vitre', 10)] }, { moves: [mv('fougeres', 'brest', 1), mv('fougeres', 'vitre', 39)] }).state;
     if (map.territories[at('fougeres')].adj.includes(at('vitre'))) { expect(s.owner[at('vitre')]).toBe(1); expect(s.curses ?? []).toEqual([]); }
   });
   it('les Parasites touchent la moitié du plus gros bonus voisin, sans trahir un joueur déguisé', () => {
     const big = map.regions.slice().sort((a, b) => b.value - a.value)[0], edge = big.members.flatMap((t) => map.territories[t].adj).find((t) => !big.members.includes(t))!;
     const go = (f: string) => { const s = duel(['parasites', f], {}); hold(s, big, 1); s.owner[edge] = 0; return s; };
-    expect(viewFor(go('aucun'), 0).income).toBe(5 + Math.floor(big.value / 2 + 0.5)); expect(viewFor(go('aucun'), 1).income).toBe(5 + big.value); expect(viewFor(go('changelins'), 0).income).toBe(5);
-    const far = go('aucun'); far.owner[edge] = NEUTRAL; far.owner[map.territories.findIndex((_, t) => distances(map)[t][big.members[0]] > 4)] = 0; expect(viewFor(far, 0).income).toBe(5);
+    expect(viewFor(go('aucun'), 0).income).toBe(4 + Math.floor(big.value / 2 + 0.5)); expect(viewFor(go('aucun'), 1).income).toBe(5 + big.value); expect(viewFor(go('changelins'), 0).income).toBe(4);
+    const far = go('aucun'); far.owner[edge] = NEUTRAL; far.owner[map.territories.findIndex((_, t) => distances(map)[t][big.members[0]] > 4)] = 0; expect(viewFor(far, 0).income).toBe(4);
   });
   it('les Marchands ouvrent un coffre toutes les 3 zones, chacune comptée une fois', () => {
     const s = duel(['marchands', 'aucun'], { brest: [1, 5] }), z = map.regions.filter((r) => !r.members.includes(at('brest'))); hold(s, z[0], 0); hold(s, z[1], 0);

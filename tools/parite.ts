@@ -151,6 +151,7 @@ const FREE: [extrait: string, raison: string][] = [
   ['if (b < 0) continue;', 'aucun front : le joueur possède toute la carte, la partie est finie'],
   ['others.length)] : NEUTRAL', 'plus aucun adversaire : la partie est finie'], ['foes.length)] : NEUTRAL', 'plus aucun adversaire : la partie est finie'], ['s.creeps ?? []', 'une vue porte toujours la liste des coffres'],
   ['sanitize(w, i, m.orders) : null', 'les mondes n’existent qu’après un premier ordre'], ['/ l.length) : null', 'les mondes suivis respectent toujours ce qui est visible'],
+  ['if (!pool.length) return;', 'renaissance impossible : ni neutre, ni territoire hors colline chez un joueur en tête, donc tous les autres déguisés'],
   ['a.deploy[0] ?? b.deploy[0]', 'un plan dépense toujours tout ce qu’il peut'], ['(a, c) => c.sum > a.sum ? c : a', 'il ne reste qu’un plan à la fin du tri'],
 ];
 let reached: Uint8Array | null = null, source = '';

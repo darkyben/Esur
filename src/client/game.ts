@@ -573,7 +573,7 @@ export class GameScreen {
       case 'annule': return `Ordre annulé, ${this.tn(e.from)} vers ${this.tn(e.to)} : ${e.why === 'perdu' ? 'territoire perdu' : 'plus d’armée disponible'}`;
       case 'effet': {
         const at = e.t !== undefined ? this.tn(e.t) : 'Un territoire';
-        return e.type === 'explosion' ? `${at} explose à la figure des voisins` : e.type === 'repousse' ? `${at} tombe, ses voisins repoussent` : e.t !== undefined ? `${at} ronge son nouveau maître` : `La malédiction${e.p >= 0 ? ` de ${me ? 'ton peuple' : this.who(e.p)}` : ''} ronge les terres prises`;
+        return e.type === 'explosion' ? `${at} explose à la figure des voisins` : e.type === 'repousse' ? `${at} tombe, un voisin repousse` : e.t !== undefined ? `${at} ronge son nouveau maître` : `La malédiction${e.p >= 0 ? ` de ${me ? 'ton peuple' : this.who(e.p)}` : ''} ronge les terres prises`;
       }
       case 'demasque': return me ? 'Ton déguisement tombe' : `${W} se démasque : c’étaient ${FACTIONS.changelins.name}`;
       case 'renait': return `${me ? 'Tu renais' : `${W} renaît`} de ses cendres${e.t !== undefined ? ` à ${this.tn(e.t)}` : ''} avec ${plural(e.n, 'armée')}`.replace('Tu renais de ses', 'Tu renais de tes');
