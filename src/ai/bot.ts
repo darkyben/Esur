@@ -1,5 +1,6 @@
 // IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
+import { pow } from './calc';
 import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, UNKNOWN, attackRate, chooseFaction, distances, fight, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
@@ -13,7 +14,7 @@ export type Genome = Record<keyof typeof GENES, number>;
 export const GENE_KEYS = Object.keys(GENES) as (keyof typeof GENES)[];
 
 /** Valeur d'une armée gagnée au tour suivant, à la même échelle que `region` pour une zone d'une armée. */
-const GAIN_WORTH = 4;
+export const GAIN_WORTH = 4;
 const foeDefense = (f: FactionDef) => f.steady ?? f.defense;
 /** Intention d'un plan : multiplicateur d'intérêt par territoire, en plus des poids. */
 export type Bias = ArrayLike<number>;
@@ -53,7 +54,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   for (const h of hills) if (v.owner[h] >= 0) hillOwner.set(v.owner[h], (hillOwner.get(v.owner[h]) ?? 0) + 1);
   const value = new Array<number>(n).fill(0);
   const regionLeft = map.regions.map((r) => r.members.reduce((a, t) => a + (v.owner[t] === me ? 0 : 1 + army[t] * 0.25), 0));
-  const regionPull = regionLeft.map((left, r) => (noZones ? 0 : (g.region * map.regions[r].value) / Math.pow(Math.max(1, left), g.regionFocus)));
+  const regionPull = regionLeft.map((left, r) => (noZones ? 0 : (g.region * map.regions[r].value) / pow(Math.max(1, left), g.regionFocus)));
   const regionHeld = map.regions.map((r) => { const o = v.owner[r.members[0]]; return o >= 0 && o !== me && r.members.every((t) => v.owner[t] === o); });
   for (let t = 0; t < n; t++) {
     if (v.owner[t] === me || v.owner[t] === UNKNOWN) continue;
@@ -135,7 +136,8 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   }
 
   // Défense puis poussée avec le reste du déploiement
-  const need2 = own.filter((t) => threat[t] > 0).sort((a, b) => (goal.has(b) ? 100 : 0) + threat[b] - (goal.has(a) ? 100 : 0) - threat[a]);
+  const urgency = (t: number) => (goal.has(t) ? 100 : 0) + threat[t];
+  const need2 = own.filter((t) => threat[t] > 0).sort((a, b) => urgency(b) - urgency(a));
   let def = Math.round(budget * g.defendShare);
   for (const t of need2) { const x = Math.min(def, budget, Math.max(0, Math.ceil(wants(t) - stock[t]))); if (x > 0) { deployed[t] += x; stock[t] += x; budget -= x; def -= x; } }
   if (budget > 0) {
