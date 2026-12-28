@@ -269,7 +269,7 @@ export class GameScreen {
     const hills = this.p.settings.mode === 'collines' ? h('div', { class: 'hills', title: `Tenir les trois collines en fin de tour donne la victoire. Chaque colline tenue : ${this.hillCost()} par tour` }, this.map.hills.map((t) => {
       const o = owner[t]; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), 'aria-label': `${this.tn(t)} : ${this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.dep = null; this.draw(); } } }, icon('hill', 17));
     })) : null;
-    const goals = this.goals, mine = goals === v.mission ? 'Ta mission secrète' : `La mission de ${this.who(v.winner!)}`;
+    const goals = this.goals, mine = v.winBy === 'mission' && goals !== v.mission ? `La mission de ${this.who(v.winner!)}` : 'Ta mission secrète';
     const mission = goals.length ? h('div', { class: 'hills goals', title: `${mine} : tenir ces ${goals.length} territoires à la fin d’un tour donne la victoire` }, goals.map((t) => {
       const o = owner[t], me = o === this.p.me; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), title: `${mine} : ${this.tn(t)}`, 'aria-label': `${mine}, ${this.tn(t)} : ${o === UNKNOWN ? 'dans le brouillard' : this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.dep = null; this.region = null; this.draw(); } } }, icon(me ? 'check' : 'cible', 17));
     })) : null;
