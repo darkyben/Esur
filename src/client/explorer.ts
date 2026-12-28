@@ -74,6 +74,6 @@ export const folksPage = (host: Host, play: () => void) => catalog(host, { title
 export function chestsPage(host: Host, play: () => void) {
   const types = CARD_TYPES.filter((c) => DEFAULTS.chest[c] > 0);
   catalog(host, { title: 'Coffres', headline: `ESUR : ${types.length} cartes de coffre`, play,
-    intro: `Avec les creeps activés, prendre un territoire gardé te donne son coffre : une carte au hasard parmi ces ${types.length}.`,
+    intro: `Avec les creeps activés, prendre un territoire gardé te donne son coffre : une carte au hasard parmi ces ${types.length}. Tu la gardes et tu la joues quand tu veux, sauf la Patate chaude, qui se déclenche aussitôt.`,
     items: types.map((c) => ({ pic: (size) => cardArt(c, size), name: CARDS[c].name, desc: CARDS[c].desc })) });
 }

@@ -1,4 +1,4 @@
-import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, LURE_ARMIES, LURE_TURNS, MISSION_SIZE, NEUTRAL, PACT_ARMIES, PACT_DEBT, PACT_DUE, PLAYABLE, UNKNOWN, attackRate, fight, guardOf, mended, shardsOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import { CALL_MAX, CARD_TYPES, COVER_BACK, COVER_COST, CREEP_ARMIES, DEFAULTS, FACTIONS, FUSE_TURNS, HUNT_CHESTS, MAPS, LURE_ARMIES, LURE_TURNS, MISSION_SIZE, NEUTRAL, PACT_ARMIES, PACT_DEBT, PACT_DUE, PLAYABLE, POTATO_COST, SAVE_BACK, SAVE_COST, SAVE_TURNS, UNKNOWN, attackRate, called, cardArmies, fight, guardOf, mended, shardsOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Film } from '../engine/film';
 import type { Packet } from '../engine/protocol';
 import { art, cardArt, modeArt, folkArt, powerArt } from './art';
@@ -15,6 +15,15 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
   rempart: { name: 'Rempart', desc: 'Un de tes territoires défend à 1,0 au lieu de 0,7 pendant ce tour.', pick: ['Choisis le territoire à protéger'] },
   leurre: { name: 'Leurre', desc: `Pendant ${LURE_TURNS} tours, les autres voient ${LURE_ARMIES} armées de trop sur un de tes territoires.`, pick: ['Choisis le territoire à gonfler'] },
   pacte: { name: 'Pacte du diable', desc: `+${PACT_ARMIES} armées à placer ce tour-ci. Ensuite, le diable en reprend ${PACT_DUE} par tour, jusqu’à ${PACT_DEBT}.`, pick: [] },
+  quitte: { name: 'Quitte ou double', desc: 'À pile ou face : tes renforts de ce tour sont doublés, ou tous perdus.', pick: [] },
+  placement: { name: 'Placement', desc: `Coûte ${SAVE_COST} renforts ce tour-ci. Dans ${SAVE_TURNS} tours, tu en reçois ${SAVE_BACK}.`, pick: [] },
+  assurance: { name: 'Assurance', desc: `Coûte ${COVER_COST} renforts. Chaque territoire perdu ce tour-ci t’en rend ${COVER_BACK} au tour suivant.`, pick: [] },
+  embuscade: { name: 'Embuscade', desc: 'Les autres croient un de tes territoires vide, jusqu’à ce qu’on l’attaque ou que ses armées en sortent.', pick: ['Choisis le territoire à cacher'] },
+  patate: { name: 'Patate chaude', desc: `Jouée aussitôt : −${POTATO_COST} renforts par tour. Prends un territoire à un joueur pour la lui refiler.`, pick: [] },
+  retard: { name: 'Bombe à retardement', desc: `Posée où tu veux, visible de tous. ${FUSE_TURNS} tours plus tard, elle rase le territoire, qui redevient neutre.`, pick: ['Choisis n’importe quel territoire'] },
+  tresor: { name: 'Chasse au trésor', desc: `À la fin du tour, ${HUNT_CHESTS} coffres gardés apparaissent chez des neutres. Tout le monde les voit.`, pick: [] },
+  colons: { name: 'Colons', desc: 'Parie sur un territoire que tu ne vois pas. Neutre, il est à toi. Sinon, aucun renfort ce tour-ci.', pick: ['Choisis un territoire que tu ne vois pas'] },
+  appel: { name: 'Appel aux armes', desc: `Tes territoires vides reçoivent 1 armée chacun, utilisable tout de suite. ${CALL_MAX} au plus, le front d’abord.`, pick: [] },
 };
 type Mode = 'explorer' | 'renforts' | 'ordres';
 const MODES: [Mode, string, string, string][] = [['explorer', 'Explorer', 'eclaireur', 'oeil'], ['renforts', 'Renforts', 'renfort', 'tour'], ['ordres', 'Ordres', 'ordre', 'fleche']];
@@ -108,19 +117,29 @@ export class GameScreen {
   get locked() { return !!this.v.offer || this.p.seats[this.p.me]?.committed || this.p.status === 'over' || !this.v.players[this.p.me]?.alive; }
 
   // ---------- Calculs de planification ----------
-  private budget() { return this.draft.cards.reduce((a, c) => { const t = this.typeOf(c.id); return a + (t === 'renfort' ? this.p.settings.reinforceValue : t === 'pacte' ? PACT_ARMIES : 0); }, this.v.income); }
+  private budget() { return this.draft.cards.reduce((a, c) => a + cardArmies(this.p.settings, this.typeOf(c.id)), this.v.income); }
   private left() { return this.budget() - this.draft.deploy.reduce((a, d) => a + d.n, 0); }
   private added(t: number) { return this.draft.deploy.find((d) => d.t === t)?.n ?? 0; }
   /** Armées attendues sur un de mes territoires après renforts, bombes et échanges prévus. */
   private strength(t: number): number {
     const sw = this.draft.cards.find((c) => c.target2 !== undefined && (c.target === t || c.target2 === t));
     const src = sw ? (sw.target === t ? sw.target2! : sw.target!) : t;
-    return (this.v.armies[src] ?? 0) + this.added(src);
+    return (this.v.armies[src] ?? 0) + this.added(src) + (this.fed().has(src) ? 1 : 0);
   }
-  /** Armées imaginaires que les autres verront ici : leurres en place, et ceux prévus ce tour-ci. */
-  private fake(t: number) {
+  private feed: { v: unknown; n: number; set: Set<number> } | null = null;
+  /** Mes territoires vides que les Appels aux armes prévus vont remplir. */
+  private fed(): Set<number> {
+    const n = this.planned('appel').length; if (this.feed?.v === this.v && this.feed.n === n) return this.feed.set;
+    const armies = this.v.armies.slice(), set = new Set<number>();
+    for (let k = 0; k < n; k++) for (const t of called(this.map, this.v.owner, armies, this.p.me)) { armies[t] = 1; set.add(t); }
+    this.feed = { v: this.v, n, set }; return set;
+  }
+  private planned(type: CardType) { return this.draft.cards.filter((c) => this.typeOf(c.id) === type); }
+  /** Effectif que les autres verront ici s'il est faux, à cause d'un Leurre ou d'une Embuscade, en place ou prévus ce tour-ci. */
+  private shown(t: number): number | null {
     const d = this.draft.cards, sw = d.find((c) => c.target2 !== undefined && (c.target === t || c.target2 === t)), src = sw ? (sw.target === t ? sw.target2! : sw.target!) : t;
-    return (this.v.lures?.find((l) => l.t === src)?.n ?? 0) + d.filter((c) => c.target === src && this.typeOf(c.id) === 'leurre').length * LURE_ARMIES;
+    const old = this.v.lures?.find((l) => l.t === src), hide = this.planned('embuscade').some((c) => c.target === src), more = this.planned('leurre').filter((c) => c.target === src).length * LURE_ARMIES;
+    return more ? this.strength(t) + more + (hide ? 0 : old?.n ?? 0) : hide || old?.zero ? 0 : old ? this.strength(t) + old.n : null;
   }
   private enemy(t: number) { const a = this.v.armies[t]; if (a === null) return null; return this.draft.cards.some((c) => c.target === t && this.typeOf(c.id) === 'bombe') ? Math.floor(a / 2) : a; }
   private typeOf(id: number) { return this.v.cards.find((k) => k.id === id)?.type; }
@@ -217,12 +236,21 @@ export class GameScreen {
   private holdHere = () => { if (this.sel === null) return; this.draft.hold.push(this.sel); this.save(); if (this.todo().length) this.next(); else { this.select(null); this.draw(); } };
   private showRegion(r: number | null) { this.region = r; this.sel = null; this.edit = null; this.dep = null; if (r !== null) { if (!this.wide) this.tab = null; this.draw(); this.measure(); this.view.fit(true, this.map.regions[r].members); } else this.draw(); }
   private startCard(c: Card) {
-    if (!CARDS[c.type].pick.length) { this.draft.cards.push({ id: c.id }); toast('Carte jouée : ' + CARDS[c.type].name); if (c.type === 'renfort' || c.type === 'pacte') { this.phase = 'renforts'; } this.tab = null; return this.changed(); }
+    const gain = cardArmies(this.p.settings, c.type); if (-gain > this.left()) return toast(`Il faut ${-gain} renforts pas encore placés pour jouer cette carte`);
+    if (CARDS[c.type].pick.length && !this.pickableFor(c, []).size) return toast('Aucun territoire possible pour cette carte');
+    if (!CARDS[c.type].pick.length) { this.draft.cards.push({ id: c.id }); toast('Carte jouée : ' + CARDS[c.type].name); if (gain > 0) { this.phase = 'renforts'; } this.tab = null; return this.changed(); }
     this.picking = { card: c, got: [] }; this.tab = null; this.sel = this.edit = this.dep = null; this.draw(); this.view.fit();
   }
-  private cancelCard(id: number) { this.draft.cards = this.draft.cards.filter((c) => c.id !== id); while (this.left() < 0) { const d = this.draft.deploy.at(-1)!; this.setDeploy(d.t, d.n + Math.max(this.left(), -d.n)); } this.trim(); this.changed(); }
-  private pickable(): Set<number> {
-    const { card, got } = this.picking!, own = new Set(this.mine());
+  private cancelCard(id: number) { this.draft.cards = this.draft.cards.filter((c) => c.id !== id); while (this.left() < 0) {
+    const d = this.draft.deploy.at(-1); if (d) { this.setDeploy(d.t, d.n + Math.max(this.left(), -d.n)); continue; }
+    const paid = this.draft.cards.filter((c) => cardArmies(this.p.settings, this.typeOf(c.id)) < 0).pop(); if (!paid) break; this.draft.cards = this.draft.cards.filter((c) => c !== paid); // plus de quoi payer cette carte
+  } this.trim(); this.changed(); }
+  private pickable() { return this.pickableFor(this.picking!.card, this.picking!.got); }
+  private pickableFor(card: Card, got: number[]): Set<number> {
+    const own = new Set(this.mine()), aimed = new Set(this.planned(card.type).map((c) => c.target!)), T = this.map.territories;
+    if (card.type === 'retard') { this.v.fuses?.forEach((f) => aimed.add(f.t)); return new Set(T.flatMap((_, t) => (aimed.has(t) ? [] : [t]))); }
+    if (card.type === 'colons') return new Set(T.flatMap((x, t) => (this.v.owner[t] === UNKNOWN && !aimed.has(t) && !this.v.creeps?.includes(t) && !(this.view.showHills && x.hill) ? [t] : [])));
+    if (card.type === 'embuscade') { this.v.lures?.forEach((l) => l.zero && aimed.add(l.t)); aimed.forEach((t) => own.delete(t)); }
     if (card.type === 'bombe') return new Set([...own].flatMap((t) => this.map.territories[t].adj).filter((t) => !own.has(t)));
     got.forEach((t) => own.delete(t)); return own;
   }
@@ -288,7 +316,7 @@ export class GameScreen {
     this.hud.replaceChildren(...[
       h('div', { class: 'hud-top' }, hills, mission, this.ib('menu', 'Menu de la partie', this.menu)),
       this.wide && h('div', { class: 'seats' }, this.p.seats.map((s, i) => h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: v.players[i].faction !== 'aucun' ? FACTIONS[v.players[i].faction].name + ' : ' + FACTIONS[v.players[i].faction].desc : undefined },
-        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'en tête', title: 'En tête : ton attaque est à 0,7 contre lui' }, icon('hill', 14)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13))))].filter((x) => !!x));
+        h('i', {}), h('span', {}, i === this.p.me ? 'Toi' : s.name), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'en tête', title: 'En tête : ton attaque est à 0,7 contre lui' }, icon('hill', 14)), v.players[i].potato && h('span', { class: 'lead', role: 'img', 'aria-label': 'a la Patate chaude', title: 'A la Patate chaude' }, icon('patate', 15)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13))))].filter((x) => !!x));
   }
   /** L'îlot : toujours en haut à gauche, il dit où on en est et porte les commandes du moment. */
   private drawIlot() {
@@ -371,8 +399,9 @@ export class GameScreen {
       targets = new Set(this.map.territories[sel].adj);
       if (!this.edit) for (const t of targets) if (!d.moves.some((m) => m.from === sel && m.to === t)) arrows.unshift({ from: sel, to: t, n: null, kind: kind(t) });
     }
-    const fake = new Map<number, number>(); if (plan) for (const t of this.mine()) { const n = this.fake(t); if (n) fake.set(t, armies[t]! + n); }
-    this.view.render({ owner: v.owner, armies, me: this.p.me, added, fake, todo: !this.locked && this.phase === 'ordres' ? new Set(this.todo()) : undefined, creeps: new Set(v.creeps), goals: new Set(this.goals), selected: this.phase === 'explorer' ? this.links : sel !== null ? new Set([sel]) : undefined, targets, arrows, region: this.region, links: this.phase === 'explorer' ? this.links : undefined });
+    const fake = new Map<number, number>(); if (plan) for (const t of this.mine()) { const n = this.shown(t); if (n !== null) fake.set(t, n); }
+    const fuses = new Map(v.fuses?.map((f) => [f.t, f.until - v.turn + 1])); if (plan) for (const c of this.planned('retard')) fuses.set(c.target!, FUSE_TURNS + 1);
+    this.view.render({ owner: v.owner, armies, me: this.p.me, added, fake, todo: !this.locked && this.phase === 'ordres' ? new Set(this.todo()) : undefined, creeps: new Set(v.creeps), fuses, goals: new Set(this.goals), selected: this.phase === 'explorer' ? this.links : sel !== null ? new Set([sel]) : undefined, targets, arrows, region: this.region, links: this.phase === 'explorer' ? this.links : undefined });
   }
 
   /** Curseur de la bulle. `mark` : effectif minimal pour prendre la région, surligné comme sur war.app. */
@@ -536,12 +565,23 @@ export class GameScreen {
     return h('div', { class: 'line' }, h('div', { class: 'grow' }, this.info(this.sel), this.wide && h('p', {}, 'Voisins : ' + this.map.territories[this.sel].adj.map((t) => this.tn(t)).join(', '))), this.links.size > 1 && h('button', { class: 'btn small', onclick: () => { this.links.clear(); this.sel = null; this.draw(); } }, 'Effacer'));
   }
   private hillCost() { const n = this.p.settings.hillIncome ?? DEFAULTS.hillIncome; return `${n < 0 ? '−' : '+'}${plural(Math.abs(n), 'renfort')}`; }
-  /** Ce que voient les autres d'un territoire où j'ai posé un leurre. */
-  private lureSays(t: number) { const l = this.v.lures?.find((x) => x.t === t), left = l ? l.until - this.v.turn + 1 : 0; return `les autres en voient ${this.strength(t) + this.fake(t)}${left ? left > 1 ? `, encore ${left} tours` : ', dernier tour' : ''}`; }
+  /** Ce que voient les autres d'un territoire où j'ai posé un leurre ou une embuscade. */
+  private lureSays(t: number) { const l = this.v.lures?.find((x) => x.t === t), left = l ? l.until - this.v.turn + 1 : 0; return this.shown(t) === 0 ? 'les autres le croient vide' : `les autres en voient ${this.shown(t)}${left ? left > 1 ? `, encore ${left} tours` : ', dernier tour' : ''}`; }
   private debt() { const { debt, due } = this.v; return debt ? `Le diable t’a repris ${plural(due!, 'renfort')} ce tour-ci.${debt > due! ? ` Tu lui en dois encore ${debt - due!}.` : ' Ta dette est payée.'}` : ''; }
+  private fuseSays(t: number) { const f = this.v.fuses?.find((x) => x.t === t), n = f ? f.until - this.v.turn : 0; return f ? `explose à la fin ${n > 1 ? `du tour ${f.until}` : n ? 'du prochain tour' : 'de ce tour'}` : ''; }
+  /** Ce que mes cartes changent à mes renforts, puis ce qui est en place sur la carte. */
+  private incomeNotes() {
+    const v = this.v, now = v.credit?.filter((c) => c.turn === v.turn) ?? [], potato = v.players[this.p.me].potato;
+    return [this.debt(), ...now.map((c) => `${CARDS[c.from].name} : ${c.n} renforts de plus ce tour-ci, déjà comptés.`), potato && `Tu as la Patate chaude : −${potato * POTATO_COST} renforts par tour. Prends un territoire à un joueur pour la lui refiler.`].flatMap((x) => (x ? [h('p', { class: 'note' }, x)] : []));
+  }
+  private cardNotes() {
+    const v = this.v;
+    return [...(v.credit ?? []).filter((c) => c.turn > v.turn).map((c) => `${CARDS[c.from].name} : ${c.n} renforts de plus au tour ${c.turn}.`), ...v.players.flatMap((q, i) => (q.potato && i !== this.p.me ? [`${this.who(i)} a la Patate chaude.`] : [])),
+      ...(v.lures ?? []).map((l) => `${l.zero ? 'Embuscade' : 'Leurre'} à ${this.tn(l.t)} : ${this.lureSays(l.t)}.`), ...(v.fuses ?? []).map((f) => `Bombe à retardement à ${this.tn(f.t)} : ${this.fuseSays(f.t)}.`)].map((x) => h('p', { class: 'note' }, x));
+  }
   private info(t: number) {
     const o = this.v.owner[t], a = this.v.armies[t], r = this.map.territories[t].region;
-    return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${o === this.p.me && this.glued(t) ? ` dont ${plural(this.glued(t), 'bloquée')} ce tour-ci` : ''}${o === this.p.me && this.fake(t) ? ` (${this.lureSays(t)})` : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)));
+    return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${o === this.p.me && this.glued(t) ? ` dont ${plural(this.glued(t), 'bloquée')} ce tour-ci` : ''}${o === this.p.me && this.shown(t) !== null ? ` (${this.lureSays(t)})` : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.fuseSays(t) && ` · Bombe : ${this.fuseSays(t)}`}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)));
   }
   private deployDock(sel: number | null) {
     const left = this.left(), touch = matchMedia('(pointer: coarse)').matches;
@@ -572,12 +612,12 @@ export class GameScreen {
     const v = this.v, me = this.p.me;
     if (t === 'zones') {
       const rows = this.map.regions.map((R, r) => { const o = R.members.map((m) => v.owner[m]), n = o.filter((x) => x === me).length, full = o[0] >= 0 && o.every((x) => x === o[0]) ? o[0] : -1; return { R, r, o, n, full }; }).sort((a, b) => b.n / b.R.members.length - a.n / a.R.members.length || b.R.value - a.R.value);
-      return h('div', {}, h('p', { class: 'note' }, `Tenir tous les territoires d’une zone donne son bonus à chaque tour. Tu reçois ${plural(v.income, 'armée')} par tour${this.view.showHills ? `, chaque colline tenue comptant pour ${this.hillCost()}` : ''}${v.owed ? `. Ce tour-ci, un pouvoir adverse t’en a coûté ${v.owed}` : ''}.`), v.debt && h('p', { class: 'note' }, this.debt()), this.folkNow() && h('p', { class: 'note' }, h('b', {}, FACTIONS[v.players[me].faction].name + '. '), this.folkNow()),
+      return h('div', {}, h('p', { class: 'note' }, `Tenir tous les territoires d’une zone donne son bonus à chaque tour. Tu reçois ${plural(v.income, 'armée')} par tour${this.view.showHills ? `, chaque colline tenue comptant pour ${this.hillCost()}` : ''}${v.owed ? `. Ce tour-ci, un pouvoir adverse t’en a coûté ${v.owed}` : ''}.`), this.incomeNotes(), this.folkNow() && h('p', { class: 'note' }, h('b', {}, FACTIONS[v.players[me].faction].name + '. '), this.folkNow()),
         h('div', { class: 'zlist' }, rows.map((z) => h('button', { class: 'zrow' + (z.full === me ? (v.broken?.includes(z.r) ? ' spoiled' : ' full') : ''), onclick: () => this.showRegion(z.r) }, h('b', { style: { background: this.view.colorOf(z.r) } }, z.R.value), h('span', { class: 'grow' }, this.rn(z.r), v.broken?.includes(z.r) && h('small', {}, ' bonus cassé')), h('span', { class: 'pips' }, z.o.map((x) => h('i', { class: x === UNKNOWN ? 'fogged' : x < 0 ? 'neutral' : 'p' + x })))))));
     }
     if (t === 'cartes') {
       const need = shardsOf(this.p.settings, v.players[me].faction);
-      return h('div', { class: 'cards' }, v.debt && h('p', { class: 'note' }, this.debt()), v.lures?.map((l) => h('p', { class: 'note' }, `Leurre à ${this.tn(l.t)} : ${this.lureSays(l.t)}.`)), v.cards.map((c) => {
+      return h('div', { class: 'cards' }, this.incomeNotes(), this.cardNotes(), v.cards.map((c) => {
         const used = this.draft.cards.find((x) => x.id === c.id);
         return h('div', { class: 'card' + (used ? ' used' : '') }, cardArt(c.type), h('div', { class: 'grow' }, h('strong', {}, CARDS[c.type].name), h('p', {}, used?.target !== undefined ? 'Cible : ' + [used.target, used.target2].filter((x) => x !== undefined).map((x) => this.tn(x!)).join(' et ') : CARDS[c.type].desc)),
           !this.locked && h('button', { class: 'btn small', onclick: () => (used ? this.cancelCard(c.id) : this.startCard(c)) }, used ? 'Annuler' : 'Jouer'));
@@ -598,15 +638,18 @@ export class GameScreen {
   private say(e: SeenEvent) { return tell(e, { me: this.p.me, who: (p) => this.who(p), tn: (t) => this.tn(t) }); }
   private renderReplay(owner: number[], armies: (number | null)[]) {
     const arrows = this.rp.all ? this.p.replay!.events.flatMap((e): Arrow[] => (e.k === 'move' && e.from !== null ? [{ from: e.from, to: e.to, n: e.n, kind: e.result === 'transfert' ? 'transfert' : 'attaque' }] : [])) : undefined;
-    this.view.render({ owner, armies, me: this.p.me, arrows, creeps: this.replayChests, goals: new Set(this.goals) }); this.hillOwners = null;
+    this.view.render({ owner, armies, me: this.p.me, arrows, creeps: this.replayChests, fuses: this.replayFuses, goals: new Set(this.goals) }); this.hillOwners = null;
   }
-  /** Pendant la résolution : les coffres pas encore ouverts à ce stade. */
-  private replayChests: Set<number> | undefined;
+  /** Pendant la résolution : les coffres pas encore ouverts à ce stade, et les bombes à retardement pas encore explosées. */
+  private replayChests: Set<number> | undefined; private replayFuses: Map<number, number> | undefined;
   private chestsAt(i: number) {
     const ev = this.p.replay!.events, now = this.v.creeps ?? [], opened = ev.flatMap((e) => (e.k === 'coffre' && !this.map.territories[e.hill].hill ? [e.hill] : []));
     // Un coffre disparaît quand on le voit s'ouvrir, sinon quand la région réapparaît sans lui.
     const gone = (t: number) => { const o = ev.findIndex((e) => e.k === 'coffre' && e.hill === t); return o >= 0 ? o : ev.findIndex((e) => e.patch.some(([x]) => x === t)); };
-    this.replayChests = new Set((this.p.replay!.creeps ?? [...now, ...opened]).filter((t) => { if (now.includes(t)) return true; const at = gone(t); return at < 0 || at >= i; }));
+    // Un coffre de Chasse au trésor n'existe qu'à partir de son annonce.
+    const had = this.p.replay!.creeps, turn = this.p.replay!.turn, born = new Map(ev.flatMap((e, k) => (e.k === 'tresor' ? e.ts.filter((t) => !had?.includes(t)).map((t): [number, number] => [t, k]) : [])));
+    this.replayFuses = new Map([...(this.v.fuses ?? []).filter((f) => { const k = ev.findIndex((e) => e.k === 'card' && e.type === 'retard' && e.t === f.t); return f.until < turn + FUSE_TURNS || (k >= 0 && k < i); }).map((f): [number, number] => [f.t, f.until - turn + 1]), ...ev.flatMap((e, k): [number, number][] => (e.k === 'boum' && k >= i ? [[e.t, 1]] : []))]);
+    this.replayChests = new Set([...new Set([...(had ?? [...now, ...opened]), ...born.keys()])].filter((t) => { if (born.has(t)) return born.get(t)! < i; if (now.includes(t)) return true; const at = gone(t); return at < 0 || at >= i; }));
   }
   private redrawReplay() { const s = this.view.scene; if (s) this.renderReplay(s.owner, s.armies); this.drawIlot(); }
   private toggle() { if (this.waiting) return void this.replay(); this.rp.playing = !this.rp.playing; this.rp.all = false; this.redrawReplay(); }
@@ -639,7 +682,7 @@ export class GameScreen {
     const play = async (e: SeenEvent) => {
       const k = this.rp.speed, show = () => { patch(e); this.renderReplay(owner, armies); this.drawHud(); };
       if (e.k === 'vue') { const t = this.say(e); if (!t) return show(); const ids = e.patch.filter(([, o]) => o >= 0).map(([x]) => x); if (ids.length === 1) await look(ids); caption(t, -1); show(); ids.forEach((x) => this.view.pulse(x, e.patch.find((q) => q[0] === x)![1], 800 / k)); return pause(800); }
-      const at = e.k === 'deploy' ? [e.t] : e.k === 'move' ? (e.from === null ? [e.to] : [e.from, e.to]) : e.k === 'card' ? [e.t, e.t2].filter((x): x is number => x !== undefined) : e.k === 'coffre' ? [e.hill] : (e.k === 'renait' || e.k === 'effet' || e.k === 'leurre') && e.t !== undefined ? [e.t] : e.k === 'annule' ? [e.from, e.to] : [];
+      const at = e.k === 'deploy' ? [e.t] : e.k === 'move' ? (e.from === null ? [e.to] : [e.from, e.to]) : e.k === 'card' ? [e.t, e.t2].filter((x): x is number => x !== undefined) : e.k === 'coffre' ? [e.hill] : e.k === 'tresor' ? e.ts : (e.k === 'renait' || e.k === 'effet' || e.k === 'leurre' || e.k === 'embuscade' || e.k === 'boum') && e.t !== undefined ? [e.t] : e.k === 'annule' ? [e.from, e.to] : [];
       if (e.k === 'victoire' || e.k === 'elimine') { this.view.fit(true); last = ''; }
       if (at.length) await look(at);
       if (dead() || this.rp.skip) return;
@@ -654,14 +697,16 @@ export class GameScreen {
       } else if (e.k === 'effet') {
         const hit = e.type !== 'repousse'; if ((e.type === 'explosion' || e.type === 'poignard') && e.t !== undefined) this.view.pulse(e.t, 'echec', 700 / k);
         e.patch.forEach(([t, o, a]) => { if (o < 0) return; this.view.pulse(t, hit ? 'echec' : o, 900 / k); const d = a !== null && armies[t] !== null ? a - armies[t]! : 0; if (d) this.view.float(t, (d > 0 ? '+' : '−') + Math.abs(d), o, 1100 / k); });
-      } else if (e.k === 'leurre') { this.view.pulse(e.t, 'echec', 900 / k);
+      } else if (e.k === 'leurre' || e.k === 'embuscade' || e.k === 'boum') { this.view.pulse(e.t, 'echec', 900 / k); if (e.k === 'boum' && armies[e.t]) this.view.float(e.t, '−' + armies[e.t], -1, 1100 / k);
+      } else if (e.k === 'tresor') { e.ts.forEach((t) => this.view.pulse(t, e.p, 1000 / k));
+      } else if (e.k === 'card' && e.type === 'appel') { e.patch.forEach(([t, o]) => { this.view.pulse(t, o, 900 / k); this.view.float(t, '+1', o, 1100 / k); });
       } else if (e.k === 'demasque') { e.patch.forEach(([t, o]) => { if (o === e.p) this.view.pulse(t, o, 1000 / k); });
       } else if (e.k === 'card' && e.t !== undefined) { this.view.pulse(e.t, e.type === 'bombe' ? 'echec' : e.p, 900 / k); if (e.n) this.view.float(e.t, '−' + e.n, -1, 1100 / k); }
       show();
       await pause(e.k === 'move' ? (e.result === 'transfert' ? 350 : 750) : e.k === 'annule' || e.k === 'fragment' ? 600 : 1000);
     };
     for (let i = 0; i < ev.length && !this.rp.skip && !dead(); i++) {
-      this.rp.step = false; this.chestsAt(ev[i].k === 'coffre' ? i + 1 : i); await play(ev[i]);
+      this.rp.step = false; this.chestsAt(['coffre', 'tresor', 'boum', 'card'].includes(ev[i].k) ? i + 1 : i); await play(ev[i]);
       if (!silent(ev[i])) while (!this.rp.playing && !cutShort()) await sleep(40);
       if (!this.rp.back || dead()) continue;
       // Reculer : on repart de l'état du début du tour et on rejoue sans image jusqu'à l'action d'avant.
@@ -698,7 +743,7 @@ export class GameScreen {
     const e = list[0]; if (!e || e.k !== 'coffre' || !e.type) return;
     const c = CARDS[e.type], loot = h('div', { class: 'loot', hidden: true }, cardArt(e.type, 88), h('strong', {}, c.name), h('p', {}, c.desc));
     const chest = h('button', { class: 'chest', 'aria-label': 'Ouvrir le coffre', onclick: () => { chest.classList.add('open'); chest.setAttribute('disabled', ''); setTimeout(() => { loot.hidden = false; chest.hidden = true; btn.hidden = false; btn.focus(); }, 420); } }, art('coffre', 'chest', 96), h('span', {}, 'Touche pour ouvrir'));
-    const btn = h('button', { class: 'btn primary', hidden: true, onclick: () => { box.remove(); if (list.length > 1) this.openChests(list.slice(1)); } }, list.length > 1 ? 'Coffre suivant' : 'Garder la carte');
+    const btn = h('button', { class: 'btn primary', hidden: true, onclick: () => { box.remove(); if (list.length > 1) this.openChests(list.slice(1)); } }, list.length > 1 ? 'Coffre suivant' : e.type === 'patate' ? 'Continuer' : 'Garder la carte');
     const box = h('div', { class: 'veil' }, h('div', { class: 'modal center', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Coffre' }, h('h2', {}, `Coffre : ${this.tn(e.hill)}`), chest, loot, btn));
     document.body.append(box); chest.focus();
   }
@@ -710,7 +755,8 @@ export function tell(e: SeenEvent, at: { me: number; who: (p: number) => string;
   const me = 'p' in e && e.p === at.me, W = me && ['move', 'coffre'].includes(e.k) && !(e.k === 'move' && e.result === 'transfert') ? 'Tu' : 'p' in e ? who(e.p) : '', q = (n: number | null) => (n === null ? '?' : n);
   switch (e.k) {
     case 'deploy': return `${W} : +${q(e.n)} à ${tn(e.t)}`;
-    case 'card': return `${W} : ${CARDS[e.type].name}${e.t !== undefined ? ' sur ' + tn(e.t) : ''}${e.t2 !== undefined ? (e.t !== undefined ? ' et ' : ' sur ') + tn(e.t2) : ''}${e.n ? ` (${plural(e.n, 'armée détruite', 'armées détruites')})` : ''}`;
+    case 'card': if (e.won !== undefined) return e.type === 'quitte' ? `${W} : Quitte ou double, renforts ${e.won ? 'doublés' : 'perdus'}` : e.won ? `${W} : Colons à ${tn(e.t!)}, le territoire était neutre` : `${W} : Colons à ${tn(e.t!)}, pari perdu, aucun renfort ce tour-ci`;
+      return `${W} : ${CARDS[e.type].name}${e.t !== undefined ? ' sur ' + tn(e.t) : ''}${e.t2 !== undefined ? (e.t !== undefined ? ' et ' : ' sur ') + tn(e.t2) : ''}${e.n ? ` (${plural(e.n, 'armée détruite', 'armées détruites')})` : ''}`;
     case 'move': return e.result === 'transfert' ? `${W} : ${q(e.n)} vers ${tn(e.to)}` : e.result === 'conquete' ? `${W} ${me ? 'prends' : 'prend'} ${tn(e.to)} avec ${q(e.n)} (pertes : ${q(e.lostA)})` : `${W} ${me ? 'échoues' : 'échoue'} devant ${tn(e.to)} (pertes : ${q(e.lostA)}, en face : ${q(e.lostD)})`;
     case 'annule': return `Ordre annulé, ${tn(e.from)} vers ${tn(e.to)} : ${e.why === 'perdu' ? 'territoire perdu' : 'plus d’armée disponible'}`;
     case 'effet': {
@@ -720,6 +766,10 @@ export function tell(e: SeenEvent, at: { me: number; who: (p: number) => string;
     case 'maudit': return `${me ? 'Pouvoir adverse' : W} : ${plural(e.n, 'renfort')} en moins au prochain tour`;
     case 'demasque': return me ? 'Ton déguisement tombe' : `${W} se démasque : c’étaient ${FACTIONS.changelins.name}`;
     case 'leurre': return e.why === 'pris' ? me ? `Ton leurre à ${tn(e.t)} tombe avec le territoire` : `C’était un leurre : ${tn(e.t)} avait bien moins d’armées` : `${me ? 'Ton leurre se dissipe' : 'C’était un leurre, il se dissipe'} à ${tn(e.t)}`;
+    case 'embuscade': return `${me ? 'Ton embuscade se découvre' : 'Embuscade !'} ${me ? 'à ' : ''}${tn(e.t)}${me ? '' : ' n’était pas vide'}`;
+    case 'patate': return e.from !== undefined ? me ? `${who(e.from)} te refile la Patate chaude` : `${e.from === at.me ? 'Tu refiles' : `${who(e.from)} refile`} la Patate chaude à ${who(e.p)}` : `${me ? 'Tu tires' : `${who(e.p)} tire`} la Patate chaude d’un coffre`;
+    case 'boum': return `La bombe à retardement rase ${tn(e.t)}`;
+    case 'tresor': return `Chasse au trésor : ${plural(e.ts.length, 'coffre')} ${e.ts.length > 1 ? 'apparaissent' : 'apparaît'}`;
     case 'renait': return `${me ? 'Tu renais' : `${W} renaît`} de ses cendres${e.t !== undefined ? ` à ${tn(e.t)}` : ''} avec ${plural(e.n, 'armée')}`.replace('Tu renais de ses', 'Tu renais de tes');
     case 'elimine': return me ? 'Tu es éliminé' : `${W} est éliminé`;
     case 'coffre': return `${W} ${me ? 'ouvres' : 'ouvre'} le coffre de ${tn(e.hill)}${e.type ? ' : ' + CARDS[e.type].name : ''}`;
@@ -750,7 +800,7 @@ export function rules(p?: Packet) {
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
     (!s || s.mode === 'mission') && h('p', {}, h('b', {}, 'La mission secrète. '), `Chaque joueur reçoit ${MISSION_SIZE} territoires éparpillés, différents de ceux des autres et connus de lui seul. Tenir les siens à la fin d’un tour donne la victoire, comme éliminer tout le monde. Si deux joueurs réussissent au même tour, celui qui a le plus de territoires gagne, puis le plus d’armées.`),
     (!s || s.mode === 'collines') && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),
-    s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre. Tout le monde connaît leur place dès le départ, même dans le brouillard. Si un coffre est pris hors de ta vue, il reste affiché jusqu’à ce que tu revoies la région. Celui qui prend la région gagne une carte au hasard, une seule fois.`),
+    s?.creep && h('p', {}, h('b', {}, 'Les creeps. '), `Certains neutres ont ${CREEP_ARMIES} défenseurs et gardent un coffre. Tout le monde connaît leur place dès le départ, même dans le brouillard. Si un coffre est pris hors de ta vue, il reste affiché jusqu’à ce que tu revoies la région. Celui qui prend la région gagne une carte au hasard, une seule fois : ${CARD_TYPES.filter((c) => s.chest[c] ?? DEFAULTS.chest[c]).map((c) => CARDS[c].name).join(', ')}.`),
     s?.factions && h('p', {}, h('b', {}, 'Les peuples (à l’essai). '), 'Au premier tour, chacun choisit entre trois peuples tirés au hasard. Ils restent secrets jusqu’à la fin de ce tour.'),
     s?.factions && PLAYABLE.map((f) => h('p', { class: 'folk-rule' }, folkArt(f, 40), h('span', {}, h('b', {}, FACTIONS[f].name + '. '), FACTIONS[f].desc, FACTIONS[f].lore && h('em', {}, ' ' + FACTIONS[f].lore))))));
 }

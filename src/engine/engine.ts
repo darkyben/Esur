@@ -3,7 +3,7 @@ import { bretagne2 } from './maps/bretagne2';
 import { japon } from './maps/japon';
 import { taiwan } from './maps/taiwan';
 import { tremac } from './maps/tremac';
-import type { CardType, Decoy, FactionDef, FactionId, GameEvent, GameMode, GameState, Lure, MapDef, Orders, Patch, PlayerState, SeenEvent, Settings, Stuck, View } from './types';
+import type { CardType, Credit, Decoy, FactionDef, FactionId, GameEvent, GameMode, GameState, Lure, MapDef, Orders, Patch, PlayerState, SeenEvent, Settings, Stuck, View } from './types';
 export * from './types';
 
 export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan, tremac };
@@ -13,14 +13,14 @@ export const isMap = (id: unknown): id is string => typeof id === 'string' && OF
 export const GAME_MODES: GameMode[] = ['conquete', 'collines', 'mission'];
 export const isMode = (m: unknown): m is GameMode => GAME_MODES.includes(m as GameMode);
 export const NEUTRAL = -1, UNKNOWN = -2;
-export const CARD_TYPES: CardType[] = ['renfort', 'echange', 'bombe', 'eclaireur', 'rempart', 'leurre', 'pacte'];
+export const CARD_TYPES: CardType[] = ['renfort', 'echange', 'bombe', 'eclaireur', 'rempart', 'leurre', 'pacte', 'quitte', 'placement', 'assurance', 'embuscade', 'patate', 'retard', 'tresor', 'colons', 'appel'];
 
 /** Règles par défaut de war.app : 0,6 / 0,7, sans hasard, arrondi au plus proche. Sans garde obligatoire (option de war.app). */
 export const DEFAULTS: Settings = {
   mode: 'collines', fog: 'normal', mapId: 'bretagne2',
   attack: 0.6, defense: 0.7, baseIncome: 5, startArmies: 5, order: 'aleatoire', guard: false,
   piecesPerCard: 4, reinforceValue: 5,
-  chest: { renfort: 1, echange: 1, bombe: 1, eclaireur: 1, rempart: 1, leurre: 1, pacte: 1 },
+  chest: { renfort: 1, echange: 1, bombe: 1, eclaireur: 1, rempart: 1, leurre: 1, pacte: 1, quitte: 1, placement: 1, assurance: 1, embuscade: 1, patate: 1, retard: 1, tresor: 1, colons: 1, appel: 1 },
   factions: false, hillIncome: -2, creep: false,
 };
 export const CREEP_ARMIES = 4;
@@ -74,6 +74,25 @@ export const RAMPART_DEFENSE = 1;
 export const LURE_ARMIES = 10, LURE_TURNS = 3;
 /** Pacte du diable : armées reçues tout de suite, dette, et part de la dette reprise à chaque tour. */
 export const PACT_ARMIES = 10, PACT_DEBT = 12, PACT_DUE = 3;
+/** Placement : renforts mis de côté, renforts rendus, et au bout de combien de tours. */
+export const SAVE_COST = 6, SAVE_BACK = 10, SAVE_TURNS = 3;
+/** Assurance : prix, et renforts rendus au tour suivant pour chaque territoire perdu. */
+export const COVER_COST = 2, COVER_BACK = 2;
+/** Patate chaude : renforts perdus à chaque tour par celui qui la tient. */
+export const POTATO_COST = 2;
+/** Bombe à retardement : nombre de tours où tout le monde la voit venir. */
+export const FUSE_TURNS = 3;
+/** Coffres d'une Chasse au trésor. */
+export const HUNT_CHESTS = 3;
+/** Appel aux armes : nombre de territoires vides qui reçoivent une armée, au plus. */
+export const CALL_MAX = 8;
+/** Les territoires vides de `p` qu'un Appel aux armes remplit : ceux du front d'abord. */
+export function called(map: MapDef, owner: number[], armies: (number | null)[], p: number): number[] {
+  const list = owner.flatMap((o, t) => (o === p && armies[t] === 0 ? [t] : [])), front = (t: number) => map.territories[t].adj.some((a) => owner[a] !== p);
+  return [...list.filter(front), ...list.filter((t) => !front(t))].slice(0, CALL_MAX);
+}
+/** Renforts qu'une carte ajoute ou coûte le tour où on la joue. */
+export const cardArmies = (cfg: Settings, type?: CardType) => (type === 'renfort' ? cfg.reinforceValue : type === 'pacte' ? PACT_ARMIES : type === 'placement' ? -SAVE_COST : type === 'assurance' ? -COVER_COST : 0);
 
 export function nextRandom(s: { rng: number }): number {
   s.rng = (s.rng + 0x6d2b79f5) | 0;
@@ -237,9 +256,10 @@ function wildNeighbours(s: GameState, p: number): number {
 export const shardsOf = (cfg: Settings, faction: FactionId) => FACTIONS[faction].shards ?? cfg.piecesPerCard;
 /** Renforts d'un joueur avant ce que le diable lui reprend. */
 function grossIncome(s: GameState, p: number): number {
-  const { faction, gains = 0, owed = 0 } = s.players[p], f = FACTIONS[faction];
+  const { faction, gains = 0, owed = 0, potato = 0, credit } = s.players[p], f = FACTIONS[faction];
   let v = s.settings.baseIncome + (f.income ?? 0) - owed + Math.floor(gains * (f.perGain ?? 0)) + Math.min(f.feast ?? 0, gains);
   v += Math.floor(gains * (f.grudge ?? 0)) + gains * (f.plunder ?? 0);
+  v -= potato * POTATO_COST; for (const c of credit ?? []) if (c.turn === s.turn) v += c.n;
   if (f.peace && !gains) v += f.peace;
   if (f.gore) v += Math.floor(gains / f.gore);
   if (f.grove) v += Math.floor(wildNeighbours(s, p) / f.grove);
@@ -324,7 +344,7 @@ function project(s: GameState, p: number, vis: boolean[], hush = false): [number
 /** Armées imaginaires que `p` croit voir en plus dans la région `t`. Le même mensonge pour tous les autres joueurs. */
 function swollen(s: GameState, t: number, p: number): number {
   const l = s.lures?.find((x) => x.t === t);
-  return l && s.owner[t] === l.p && fooled(s, p, [l.p]) ? l.n : 0;
+  return l && s.owner[t] === l.p && fooled(s, p, [l.p]) ? (l.zero ? -s.armies[t] : l.n) : 0;
 }
 /** Les effectifs de `who` sont-ils cachés à `p` ? */
 const masked = (s: GameState, who: number, p: number) => who >= 0 && who !== p && s.winner === null && s.players[p]?.alive && !!FACTIONS[s.players[who].faction].hidden;
@@ -347,11 +367,11 @@ export function viewFor(s: GameState, p: number): View {
   const me = s.players[p];
   return {
     settings: s.settings, turn: s.turn, me: p, owner, armies,
-    players: s.players.map(({ alive, faction, out, guise, reborn }, i) => (hush && i !== p ? { alive, faction: 'aucun', out, hush } : { alive, faction: disguised(s, i) && fooled(s, p, [i]) ? guise ?? 'aucun' : faction, out, ...(reborn ? { reborn } : {}) })),
+    players: s.players.map(({ alive, faction, out, guise, reborn, potato }, i) => (hush && i !== p ? { alive, faction: 'aucun', out, hush } : { alive, faction: disguised(s, i) && fooled(s, p, [i]) ? guise ?? 'aucun' : faction, out, ...(reborn ? { reborn } : {}), ...(potato ? { potato } : {}) })),
     ...(mustChoose(s, p) ? { offer: me.offer } : {}),
     cards: me?.cards ?? [], pieces: me?.pieces ?? 0, income: me?.alive ? incomeOf(s, p) : 0,
     ...(me?.zones ? { zones: me.zones.length } : {}), ...(me?.owed ? { owed: me.owed } : {}), ...(me?.been ? { been: me.been } : {}), ...(s.stuck?.some((x) => s.owner[x.t] === p) ? { stuck: s.stuck.filter((x) => s.owner[x.t] === p) } : {}), ...brokenFor(s, p),
-    ...(me?.gains !== undefined ? { gains: me.gains } : {}), ...(me?.debt ? { debt: me.debt, due: dueOf(s, p) } : {}), ...(s.lures?.some((x) => x.p === p) ? { lures: s.lures.filter((x) => x.p === p) } : {}), ...(disguised(s, p) ? { disguised: true as const } : {}), ...(me && FACTIONS[me.faction].regicide ? { crown: crownFor(leaders(s), p) } : {}),
+    ...(me?.gains !== undefined ? { gains: me.gains } : {}), ...(me?.debt ? { debt: me.debt, due: dueOf(s, p) } : {}), ...(s.lures?.some((x) => x.p === p) ? { lures: s.lures.filter((x) => x.p === p) } : {}), ...(me?.credit ? { credit: me.credit } : {}), ...(s.fuses ? { fuses: s.fuses } : {}), ...(disguised(s, p) ? { disguised: true as const } : {}), ...(me && FACTIONS[me.faction].regicide ? { crown: crownFor(leaders(s), p) } : {}),
     creeps: knownChests(s, p, vis),
     ...(me?.mission ? { mission: me.mission } : {}),
     ...(me?.mission && s.winner !== null ? { missions: s.players.map((x) => x.mission ?? []) } : {}),
@@ -369,15 +389,23 @@ export function sanitize(s: GameState, p: number, raw: unknown): Orders {
   const mine = (t: number) => s.owner[t] === p;
   let budget = incomeOf(s, p);
   const used = new Set<number>();
-  for (const c of list(o.cards)) {
+  const priced = (c: any) => cardArmies(s.settings, me.cards.find((k) => k.id === c.id)?.type) < 0, asked = list(o.cards);
+  // Les cartes qui coûtent des renforts passent en dernier : les autres ont pu en donner.
+  for (const c of [...asked.filter((c) => !priced(c)), ...asked.filter(priced)]) {
     const card = me.cards.find((k) => k.id === c.id);
     if (!card || used.has(card.id)) continue;
     if (card.type === 'bombe' && !(T(c.target) && !mine(c.target) && map.territories[c.target].adj.some(mine))) continue;
-    if ((card.type === 'rempart' || card.type === 'leurre') && !(T(c.target) && mine(c.target))) continue;
+    if ((card.type === 'rempart' || card.type === 'leurre' || card.type === 'embuscade') && !(T(c.target) && mine(c.target))) continue;
     if (card.type === 'echange' && !(T(c.target) && T(c.target2) && c.target !== c.target2 && mine(c.target) && mine(c.target2))) continue;
-    used.add(card.id);
-    if (card.type === 'renfort') budget += s.settings.reinforceValue;
-    if (card.type === 'pacte') budget += PACT_ARMIES;
+    if (card.type === 'retard' && !(T(c.target) && !s.fuses?.some((x) => x.t === c.target))) continue;
+    // Colons : un pari sur un territoire dont on ne sait rien. Un coffre annoncerait un neutre.
+    if (card.type === 'colons') {
+      if (!T(c.target) || s.settings.fog !== 'normal' || (s.settings.mode === 'collines' && map.territories[c.target].hill)) continue;
+      const vis = visibleSet(s, p); if (vis[c.target] || knownChests(s, p, vis).includes(c.target)) continue;
+    }
+    if ((card.type === 'retard' || card.type === 'colons') && out.cards.some((k) => k.target === c.target && me.cards.find((x) => x.id === k.id)!.type === card.type)) continue;
+    const change = cardArmies(s.settings, card.type); if (budget + change < 0) continue;
+    used.add(card.id); budget += change;
     out.cards.push({ id: card.id, ...(c.target !== undefined && T(c.target) ? { target: c.target } : {}), ...(card.type === 'echange' ? { target2: c.target2 } : {}) });
   }
   for (const d of list(o.deploy)) {
@@ -417,6 +445,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   // Le diable se sert avant tout le reste, comme `incomeOf` l'a annoncé.
   s.players.forEach((pl, p) => { if (!pl.debt) return; pl.debt -= dueOf(s, p); if (!pl.debt) delete pl.debt; });
   const lead = s.crown ?? leaders(s); delete s.crown;
+  const ambush = (t: number) => !!s.lures?.some((l) => l.t === t && l.zero);
   /** Enregistre un événement pour chaque joueur autorisé à le voir. `sham` : la région touchée ne montrait pas la vérité, et ce que les joueurs trompés croient y voir détruit. `fake` : armées imaginaires d'un Leurre qui arrive, à montrer comme des renforts. */
   const emit = (e: GameEvent, where: number[], who: 'tous' | 'acteur' | 'vue' = 'vue', sham?: Decoy | null, fake = 0) => {
     const empty = e.k === 'deploy' && !e.n; // un Leurre sans aucun renfort : il ne se passe rien pour ceux qui savent
@@ -432,8 +461,10 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       const actor = 'p' in e && e.p === p, see = (t: number) => vis[p][t] || vis2[p][t];
       const secret = 'p' in e && !actor && disguised(s, e.p) && fooled(s, p, []);
       const taken = fake > 0 && fooled(s, p, ['p' in e ? e.p : -1]);
+      // Rien de ce qui entre dans une Embuscade ne se voit.
+      const dark = !actor && (e.k === 'deploy' ? ambush(e.t) : e.k === 'move' && e.result === 'transfert' && ambush(e.to)) && fooled(s, p, []);
       let show = who === 'tous' || actor || (who === 'vue' && !secret && where.some(see)), ev = e;
-      if (empty && !taken) show = false;
+      if ((empty && !taken) || dark) show = false;
       if (taken && ev.k === 'deploy') ev = { ...ev, n: ev.n! + fake };
       if (show && !actor) {
         const hide = masked(s, e.p, p);
@@ -474,13 +505,23 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   /** Tue `n` armées hors combat ; s'il n'y en a pas assez de vraies, les imaginaires tombent. */
   const cull = (t: number, n: number) => {
     const k = Math.min(n, s.armies[t]), l = s.lures?.find((x) => x.t === t); s.armies[t] -= k;
-    if (l) { l.n -= n - k; if (l.n <= 0) dropLure(t); }
+    if (l && !l.zero) { l.n -= n - k; if (l.n <= 0) dropLure(t); }
+  };
+
+  /** Le piège se découvre : on attaque la région, ou ses armées en sortent. */
+  const spring = (t: number) => { if (ambush(t)) { const l = dropLure(t)!; emit({ k: 'embuscade', p: l.p, t }, [t]); } };
+  /** Un butin de coffre : une carte en main, sauf la Patate chaude, qui se déclenche aussitôt. */
+  const receive = (p: number, type: CardType, hill?: number) => {
+    const pl = s.players[p];
+    if (type === 'patate') { pl.potato = (pl.potato ?? 0) + 1; return () => emit({ k: 'patate', p }, [], 'tous'); }
+    pl.cards.push({ id: cardId(pl), type, from: 'coffre', turn: s.turn + 1, ...(hill !== undefined ? { hill } : {}) }); return () => {};
   };
 
   // 1. Cartes instantanées
   s.scouting = [];
   if (s.creeps) for (const pl of s.players) pl.chests ??= s.creeps; // partie commencée avant les coffres visibles de tous
-  const scoutNext: number[] = [], lures: Lure[] = [];
+  const scoutNext: number[] = [], lures: Lure[] = [], times = s.players.map(() => 1), covers = s.players.map(() => 0); const hunts: number[] = [];
+  const promise = (p: number, c: Credit) => (s.players[p].credit = [...(s.players[p].credit ?? []), c]);
   const play = (p: number, type: CardType, f: (c: { target?: number; target2?: number }) => void) => {
     for (const c of orders[p].cards) {
       const i = s.players[p].cards.findIndex((k) => k.id === c.id);
@@ -492,6 +533,19 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
     play(p, 'renfort', () => emit({ k: 'card', p, type: 'renfort' }, [], 'acteur'));
     play(p, 'eclaireur', () => { scoutNext.push(p); emit({ k: 'card', p, type: 'eclaireur' }, [], 'acteur'); });
     play(p, 'rempart', (c) => { rampart.add(c.target!); emit({ k: 'card', p, type: 'rempart', t: c.target }, [c.target!]); });
+    // Chacun de ses territoires vides à cet instant : les armées servent dès ce tour, comme des renforts.
+    play(p, 'appel', () => { const list = called(map, s.owner, s.armies, p); for (const t of list) s.armies[t]++; emit({ k: 'card', p, type: 'appel' }, list.filter((t) => !ambush(t))); });
+    play(p, 'embuscade', (c) => { const t = c.target!; dropLure(t); (s.lures ??= []).push({ p, t, n: 0, until: s.turn + 999, zero: true }); emit({ k: 'card', p, type: 'embuscade', t }, [], 'acteur'); });
+    play(p, 'retard', (c) => { if (!s.fuses?.some((x) => x.t === c.target)) (s.fuses ??= []).push({ t: c.target!, until: s.turn + FUSE_TURNS }); emit({ k: 'card', p, type: 'retard', t: c.target }, [], 'tous'); });
+    play(p, 'placement', () => { promise(p, { turn: s.turn + SAVE_TURNS, n: SAVE_BACK, from: 'placement' }); emit({ k: 'card', p, type: 'placement' }, [], 'acteur'); });
+    play(p, 'assurance', () => { covers[p]++; emit({ k: 'card', p, type: 'assurance' }, [], 'acteur'); });
+    play(p, 'tresor', () => { hunts.push(p); emit({ k: 'card', p, type: 'tresor' }, [], 'acteur'); });
+    play(p, 'colons', (c) => {
+      const t = c.target!, won = s.owner[t] === NEUTRAL;
+      if (won) { s.owner[t] = p; delete s.decoy?.[t]; if (FACTIONS[s.players[p].faction].haunt && !s.players[p].been!.includes(t)) s.players[p].been!.push(t); } else times[p] = 0;
+      emit({ k: 'card', p, type: 'colons', t, won }, [t], won ? 'vue' : 'acteur'); noteChests(s);
+    });
+    play(p, 'quitte', () => { const won = nextRandom(s) < 0.5; times[p] *= won ? 2 : 0; emit({ k: 'card', p, type: 'quitte', won }, [], 'acteur'); });
     play(p, 'pacte', () => { s.players[p].debt = (s.players[p].debt ?? 0) + PACT_DEBT; emit({ k: 'card', p, type: 'pacte' }, [], 'acteur'); });
     play(p, 'leurre', (c) => { lures.push({ p, t: c.target!, n: LURE_ARMIES, until: s.turn + LURE_TURNS }); emit({ k: 'card', p, type: 'leurre', t: c.target }, [], 'acteur'); });
   }
@@ -502,12 +556,13 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       for (const l of lures) if (l.t === t && l.p === p && l.n) { const old = dropLure(t); fake += l.n; (s.lures ??= []).push({ ...l, n: l.n + (old?.n ?? 0) }); l.n = 0; }
       return fake;
     };
-    for (const d of orders[p].deploy) { s.armies[d.t] += d.n; emit({ k: 'deploy', p, t: d.t, n: d.n }, [d.t], 'vue', null, setLure(d.t)); }
+    // Quitte ou double et Colons décident de tous les renforts du tour.
+    if (times[p]) for (const d of orders[p].deploy) { const n = d.n * times[p]; s.armies[d.t] += n; emit({ k: 'deploy', p, t: d.t, n }, [d.t], 'vue', null, setLure(d.t)); }
     for (const l of lures) if (l.p === p && l.n) emit({ k: 'deploy', p, t: l.t, n: 0 }, [l.t], 'vue', null, setLure(l.t));
   }
   // 3. Bombes, 4. échanges
   for (const p of order) play(p, 'bombe', (c) => {
-    const t = c.target!, n = Math.ceil(s.armies[t] / 2), def = s.owner[t]; if (def >= 0 && !disguised(s, def)) unmask(p);
+    const t = c.target!, n = Math.ceil(s.armies[t] / 2), def = s.owner[t]; if (def >= 0 && !disguised(s, def)) unmask(p); spring(t);
     const sham = shamOf(s, t), hurt = Math.ceil((sham?.n ?? 0) / 2); if (sham || disguised(s, p)) keepUp(p, t, hurt, false);
     // Une bombe divise ce que l'on voit : le mensonge est divisé comme le reste.
     const lure = s.lures?.find((x) => x.t === t), shown = s.armies[t] + (lure?.n ?? 0);
@@ -531,6 +586,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       const n = Math.min(m.n, fresh[m.from] + again[m.from], s.armies[m.from] - guardOf(s, s.players[p].faction));
       if (n <= 0) { emit({ k: 'annule', p, from: m.from, to: m.to, why: 'vide' }, [], 'acteur'); continue; }
       const useAgain = Math.min(n, again[m.from]), useFresh = n - useAgain, def = s.owner[m.to];
+      spring(m.from); if (def !== p) spring(m.to);
       left.add(m.from); again[m.from] -= useAgain; fresh[m.from] -= useFresh;
       if (def === p) {
         s.armies[m.from] -= n; s.armies[m.to] += n;
@@ -564,11 +620,12 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       const trick = r.captured && dropLure(m.to); if (trick) emit({ k: 'leurre', p: trick.p, t: m.to, why: 'pris' }, [m.to]);
       if (r.captured && s.creeps?.includes(m.to)) {
         s.creeps = s.creeps.filter((t) => t !== m.to); const type = drawChest(s, p);
-        s.players[p].cards.push({ id: cardId(s.players[p]), type, from: 'coffre', turn: s.turn + 1, hill: m.to });
-        emit({ k: 'coffre', p, hill: m.to, type }, [m.to]);
+        const then = receive(p, type, m.to); emit({ k: 'coffre', p, hill: m.to, type }, [m.to]); then();
       }
       if (face >= 0) { kills[p] += r.lostD; kills[face] += r.lostA; }
       struck.add(m.from); if (r.captured) struck.add(m.to);
+      // Prendre un territoire à un joueur lui refile les patates chaudes.
+      if (r.captured && face >= 0 && s.players[p].potato) { s.players[face].potato = (s.players[face].potato ?? 0) + s.players[p].potato!; delete s.players[p].potato; emit({ k: 'patate', p: face, from: p }, [], 'tous'); }
       if (r.captured && foe) {
         const next = map.territories[m.to].adj, hurt = foe.blast ? next.filter((a) => s.owner[a] >= 0 && s.owner[a] !== def && !disguised(s, s.owner[a]) && looks(a, def) > 0) : [], kin = foe.regrow ? next.filter((a) => s.owner[a] === def).sort((a, b) => s.armies[a] - s.armies[b] || a - b).slice(0, foe.heads ?? 99) : [];
         if (hurt.length) {
@@ -592,11 +649,29 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
     const sick = f.plague ? prey.filter((t) => looks(t, p) >= f.plague!) : []; for (const t of sick) cull(t, 1);
     if (sick.length) emit({ k: 'effet', p, type: 'peste', ...(sick.length === 1 ? { t: sick[0] } : {}) }, sick);
   });
+  // Bombes à retardement : le territoire est rasé, à qui qu'il soit. Le dernier territoire d'un joueur ne perd que ses armées.
+  for (const { t, until } of s.fuses ?? []) if (until <= s.turn) {
+    const o = s.owner[t]; dropLure(t); delete s.decoy?.[t]; caught = caught.filter((x) => x.t !== t); s.armies[t] = 0;
+    if (o >= 0 && s.owner.filter((x) => x === o).length > 1) { s.owner[t] = NEUTRAL; lost[o]++; }
+    emit({ k: 'boum', p: -1, t }, [], 'tous');
+  }
+  if (s.fuses) { s.fuses = s.fuses.filter((x) => x.until > s.turn); if (!s.fuses.length) delete s.fuses; }
+  for (const p of hunts) {
+    const free = map.territories.flatMap((x, t) => (s.owner[t] === NEUTRAL && !x.hill && !s.creeps?.includes(t) && !s.decoy?.[t] && !s.fuses?.some((f) => f.t === t) ? [t] : []));
+    const ts = shuffle(free, s).slice(0, HUNT_CHESTS).sort((a, b) => a - b); if (!ts.length) continue;
+    for (const t of ts) s.armies[t] = Math.max(s.armies[t], CREEP_ARMIES);
+    const add = (l: number[] = []) => [...new Set([...l, ...ts])].sort((a, b) => a - b);
+    for (const pl of s.players) pl.chests = add(pl.chests); s.creeps = add(s.creeps); emit({ k: 'tresor', p, ts }, [], 'tous');
+  }
+  s.players.forEach((pl, p) => {
+    if (covers[p] && lost[p]) promise(p, { turn: s.turn + 1, n: covers[p] * lost[p] * COVER_BACK, from: 'assurance' });
+    if (pl.credit) { pl.credit = pl.credit.filter((c) => c.turn > s.turn); if (!pl.credit.length) delete pl.credit; }
+  });
   s.players.forEach((pl, p) => { delete pl.owed; if (owed[p]) { pl.owed = owed[p]; emit({ k: 'maudit', p, n: owed[p] }, [], 'acteur'); } });
   s.players.forEach((pl, p) => {
     const every = FACTIONS[pl.faction].guild; if (!every || !pl.alive) return;
     const done = pl.zones ?? [], news = map.regions.flatMap((_, r) => (!done.includes(r) && holds(s, r, p) ? [r] : [])); pl.zones = [...done, ...news];
-    for (let k = done.length + 1; k <= pl.zones.length; k++) if (k % every === 0) { const type = drawChest(s, p); pl.cards.push({ id: cardId(pl), type, from: 'coffre', turn: s.turn + 1 }); emit({ k: 'coffre', p, hill: map.regions[pl.zones[k - 1]].members[0], type }, [], 'acteur'); }
+    for (let k = done.length + 1; k <= pl.zones.length; k++) if (k % every === 0) { const type = drawChest(s, p); const then = receive(p, type); emit({ k: 'coffre', p, hill: map.regions[pl.zones[k - 1]].members[0], type }, [], 'acteur'); then(); }
   });
   s.players.forEach((pl, p) => {
     const n = FACTIONS[pl.faction].rebirth; if (!n || pl.reborn || !pl.alive || s.owner.includes(p)) return;
@@ -636,8 +711,8 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
 /** Butin imposé par joueur, uniquement pour mesurer chaque butin en simulation. */
 export const chestOverride: { table: (CardType | null)[] | null } = { table: null };
 function drawChest(s: GameState, p: number): CardType {
-  // Une carte qui ne servirait à rien ne sort pas : la Longue-vue sans brouillard, le Leurre quand les effectifs sont déjà cachés.
-  const odds = (c: CardType) => ((c === 'eclaireur' && s.settings.fog === 'aucun') || (c === 'leurre' && FACTIONS[s.players[p].faction].hidden) ? 0 : s.settings.chest[c] ?? DEFAULTS.chest[c]);
+  // Une carte qui ne servirait à rien ne sort pas : la Longue-vue sans brouillard, les Colons quand les couleurs sont visibles, le Leurre et l'Embuscade quand les effectifs sont déjà cachés.
+  const odds = (c: CardType) => ((c === 'eclaireur' && s.settings.fog === 'aucun') || (c === 'colons' && s.settings.fog !== 'normal') || ((c === 'leurre' || c === 'embuscade') && FACTIONS[s.players[p].faction].hidden) ? 0 : s.settings.chest[c] ?? DEFAULTS.chest[c]);
   let x = nextRandom(s) * CARD_TYPES.reduce((a, c) => a + odds(c), 0);
   const forced = chestOverride.table?.[p];
   if (forced) return forced;
@@ -646,5 +721,5 @@ function drawChest(s: GameState, p: number): CardType {
 }
 
 function structuredCloneFast(s: GameState): GameState {
-  return { ...s, owner: s.owner.slice(), armies: s.armies.slice(), scouting: s.scouting.slice(), ...(s.decoy ? { decoy: { ...s.decoy } } : {}), ...(s.lures ? { lures: s.lures.map((l) => ({ ...l })) } : {}), players: s.players.map((p) => ({ ...p, cards: p.cards.slice() })) };
+  return { ...s, owner: s.owner.slice(), armies: s.armies.slice(), scouting: s.scouting.slice(), ...(s.decoy ? { decoy: { ...s.decoy } } : {}), ...(s.lures ? { lures: s.lures.map((l) => ({ ...l })) } : {}), ...(s.fuses ? { fuses: s.fuses.slice() } : {}), players: s.players.map((p) => ({ ...p, cards: p.cards.slice() })) };
 }

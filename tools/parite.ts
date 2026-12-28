@@ -56,15 +56,18 @@ function shake(s: GameState) {
   const n = s.owner.length, P = s.players.length, T = MAPS[s.settings.mapId].territories, spread = maybe(0.5);
   if (maybe(0.5)) for (let t = 0; t < n; t++) if (maybe(0.6)) { let o = int(P + 1) - 1; if (spread) { const a = s.owner[pick(T[t].adj)]; if (a >= 0) o = a; } if (o < 0 || s.players[o].alive) { s.owner[t] = o; s.armies[t] = int(maybe(0.1) ? 40 : 8); if (o >= 0 && s.creeps?.includes(t)) s.creeps = s.creeps.filter((x) => x !== t); } }
   if (maybe(0.25)) { const p = int(P); let left = 1 + int(2); s.owner.forEach((o, t) => { if (o === p && left-- <= 0) s.owner[t] = maybe(0.7) ? (p + 1) % P : -1; }); }
-  if (maybe(0.2)) { const goals = s.players[0].mission ?? MAPS[s.settings.mapId].hills, p = int(P); if (s.players[p].alive) for (const t of s.players[p].mission ?? goals) if (maybe(0.9)) { s.owner[t] = p; s.armies[t] = 9; } }
+  if (maybe(0.2)) { const goals = s.players[0].mission ?? MAPS[s.settings.mapId].hills, first = int(P), two = !!s.players[0].mission && maybe(0.4); for (const p of two ? [first, (first + 1) % P] : [first]) if (s.players[p].alive) for (const t of s.players[p].mission ?? goals) if (maybe(0.9)) { s.owner[t] = p; s.armies[t] = 9; } }
   s.players.forEach((q, p) => { // au bord de l'élimination ou de la renaissance, avec parfois des traces de déguisement
     const f = FACTIONS[q.faction]; if (!q.alive || !(f.rebirth || f.disguise) || maybe(0.5)) return;
     if (f.disguise && !q.bare) for (let k = int(4); k > 0; k--) { const t = int(n); if (s.owner[t] === -1) (s.decoy ??= {})[t] = { n: int(5), who: [p] }; }
     let last = -1; s.owner.forEach((o, t) => { if (o === p) { if (last < 0) { last = t; s.armies[t] = int(2); } else s.owner[t] = -1; } });
     if (last >= 0 && maybe(0.6)) { const foe = (p + 1) % P; if (s.players[foe].alive) for (const a of T[last].adj) { s.owner[a] = foe; s.armies[a] = 5 + int(9); } }
   });
-  if (maybe(0.3)) { const old = new Set(s.lures?.map((l) => l.t)), more = s.owner.flatMap((o, t) => (o >= 0 && s.players[o].alive && !old.has(t) && maybe(0.15) ? [{ p: o, t, n: 1 + int(12), until: s.turn + int(4) }] : [])); if (more.length) s.lures = [...(s.lures ?? []), ...more]; }
+  if (maybe(0.3)) { const old = new Set(s.lures?.map((l) => l.t)), more = s.owner.flatMap((o, t) => (o >= 0 && s.players[o].alive && !old.has(t) && maybe(0.15) ? [{ p: o, t, ...(maybe(0.3) ? { n: 0, zero: true, until: s.turn + 999 } : { n: 1 + int(12), until: s.turn + int(4) }) }] : [])); if (more.length) s.lures = [...(s.lures ?? []), ...more]; }
   if (maybe(0.2)) for (const p of s.players) if (p.alive && maybe(0.5)) p.debt = 1 + int(15);
+  if (maybe(0.2)) for (const p of s.players) if (p.alive && maybe(0.5)) p.credit = Array.from({ length: 1 + int(3) }, () => ({ turn: s.turn + int(3), n: 1 + int(10), from: maybe(0.5) ? 'placement' : 'assurance' }));
+  if (maybe(0.2)) for (const p of s.players) if (p.alive && maybe(0.5)) p.potato = 1 + int(2);
+  if (maybe(0.2)) { const old = new Set(s.fuses?.map((f) => f.t)); for (let k = 1 + int(8); k > 0; k--) { const t = int(n); if (!old.has(t)) { old.add(t); (s.fuses ??= []).push({ t, until: s.turn + int(3) }); } } }
   if (maybe(0.03)) { const p = int(P); s.owner.forEach((o, t) => { if (o < 0) s.owner[t] = p; }); }
   s.players.forEach((p, i) => { if (!p.alive) return; if (!s.owner.includes(i)) s.owner[int(n)] = i; while (maybe(0.55) && p.cards.length < 6) p.cards.push({ id: p.cards.reduce((a, c) => Math.max(a, c.id), 0) + 1, type: pick(CARD_TYPES), from: 'coffre', turn: s.turn }); });
 }
@@ -74,7 +77,7 @@ function wild(s: GameState, p: number): any {
   const T = MAPS[s.settings.mapId].territories, n = T.length, own = s.owner.flatMap((o, t) => (o === p ? [t] : [])), bad = (v: unknown) => (maybe(0.02) ? pick(JUNK) : v);
   const spot = () => (own.length && maybe(0.7) ? pick(own) : int(n)), foe = () => { const t = own.length ? pick(own) : int(n); return pick(T[t].adj); };
   if (maybe(0.01)) return pick(JUNK);
-  const cards = s.players[p].cards.filter(() => maybe(0.7)).map((c) => ({ id: bad(c.id), target: bad(c.type === 'bombe' ? foe() : spot()), ...(maybe(0.9) ? { target2: bad(spot()) } : {}) }));
+  const cards = s.players[p].cards.filter(() => maybe(0.7)).map((c) => ({ id: bad(c.id), target: bad(c.type === 'bombe' ? foe() : c.type === 'colons' || c.type === 'retard' ? int(n) : spot()), ...(maybe(0.9) ? { target2: bad(spot()) } : {}) }));
   const deploy = Array.from({ length: int(5) }, () => ({ t: bad(spot()), n: bad(1 + int(4)) }));
   const moves: any[] = []; let from = spot();
   for (let k = int(25); k > 0; k--) { const to = maybe(0.95) ? pick(T[from].adj) : spot(); moves.push({ from: bad(from), to: bad(to), n: bad(1 + int(maybe(0.3) ? 30 : 6)) }); from = maybe(0.3) ? to : spot(); }
@@ -205,7 +208,7 @@ let holes: string[] = [];
 try {
   numbers(); await campaign(SCALE); holes = await uncovered();
   // Les situations rares dépendent du hasard : on insiste avant de conclure qu'une règle n'est pas éprouvée.
-  for (let k = 0; k < 4 && holes.length && !failed; k++) { console.log(`  ${holes.length} morceau(x) de règle pas encore atteint(s), essais supplémentaires`); await campaign(1); holes = await uncovered(); }
+  for (let k = 0; k < 4 && holes.length && !failed; k++) { console.log(`  ${holes.length} morceau(x) de règle pas encore atteint(s), essais supplémentaires`); for (const h of holes) console.log('    ' + h.slice(0, 300)); await campaign(1); holes = await uncovered(); }
 } catch (e: any) { console.error('✗ Le moteur Rust refuse une demande : ' + e.message); failed++; }
 rust.close(); session.disconnect();
 if (!failed && holes.length) { console.error(`✗ ${holes.length} morceau(x) de règle que les essais n'atteignent jamais : la parité n'y est pas prouvée. Enrichir tools/parite.ts.`); for (const h of holes) console.error('    ' + h); }

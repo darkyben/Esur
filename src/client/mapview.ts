@@ -5,7 +5,7 @@ import { NS, motion, s as svg } from './ui';
 export interface Arrow { from: number; to: number; /** null : ordre possible, pas encore donné. */ n: number | null; kind: 'transfert' | 'attaque'; active?: boolean }
 export interface Scene {
   owner: number[]; armies: (number | null)[]; me: number;
-  added?: Map<number, number>; /** Effectif que les autres croient voir, sur mes territoires où j'ai posé un leurre. */ fake?: Map<number, number>; todo?: Set<number>; /** Territoires avec un coffre à prendre. */ creeps?: Set<number>; /** Territoires de la mission secrète. */ goals?: Set<number>; selected?: Set<number>; targets?: Set<number>; arrows?: Arrow[]; region?: number | null;
+  added?: Map<number, number>; /** Effectif que les autres croient voir, sur mes territoires où j'ai posé un leurre. */ fake?: Map<number, number>; todo?: Set<number>; /** Territoires avec un coffre à prendre. */ creeps?: Set<number>; /** Bombes à retardement : tours avant l'explosion, celui-ci compris. */ fuses?: Map<number, number>; /** Territoires de la mission secrète. */ goals?: Set<number>; selected?: Set<number>; targets?: Set<number>; arrows?: Arrow[]; region?: number | null;
   /** Mode exploration : liens à montrer depuis ces territoires. */
   links?: Set<number>;
 }
@@ -356,8 +356,9 @@ export class MapView {
       if (sc.todo?.has(t)) { c.beginPath(); c.arc(x, y, s * 1.42, 0, 7); c.setLineDash([s * 0.42, s * 0.32]); c.lineDashOffset = calm() ? 0 : -now / 60; c.lineWidth = 2.2; c.strokeStyle = '#fff'; c.stroke(); c.setLineDash([]); if (!calm()) live = true; }
       c.globalAlpha = dim ? 0.6 : 1; c.drawImage(spr, x - spr.width / 2 / this.dpr, y - spr.height / 2 / this.dpr, spr.width / this.dpr, spr.height / this.dpr); c.globalAlpha = 1;
       const add = sc.added?.get(t); if (add) this.text(c, '+' + add, x + s * 1.5, y - s * 0.95, Math.max(12, s * 0.95), '#9dff7a');
-      const lie = sc.fake?.get(t); if (lie && !far) this.text(c, `vu ${lie}`, x, y + s * 1.75, Math.max(11, s * 0.8), '#d9a8ff');
+      const lie = sc.fake?.get(t); if (lie !== undefined && !far) this.text(c, `vu ${lie}`, x, y + s * 1.75, Math.max(11, s * 0.8), '#d9a8ff');
     }
+    for (const [t, left] of sc.fuses ?? []) { const [x, y] = this.at(t), o = sc.owner[t], lone = o === UNKNOWN || (o === NEUTRAL && (far || sc.armies[t] === null)); if (this.on(x, y)) this.fuse(c, x - (lone ? 0 : s * 1.45), y - (lone ? 0 : s * 0.9), clamp(s * 0.8, 8, 12), left); }
     for (const a of arrows) if (a.n !== null) this.plate(c, a, !!a.active);
     for (const f of this.fxs) f.draw(c, clamp((now - f.t0) / f.ms, 0, 1));
     for (const e of this.effects) this.drawEffect(c, e);
@@ -419,6 +420,12 @@ export class MapView {
     c.beginPath(); c.moveTo(x - w, y - h * 0.1); c.quadraticCurveTo(x - w, y - h, x - w * 0.6, y - h); c.lineTo(x + w * 0.6, y - h); c.quadraticCurveTo(x + w, y - h, x + w, y - h * 0.1); c.closePath(); c.fillStyle = '#ffd34d'; c.fill(); c.stroke();
     c.beginPath(); c.rect(x - w, y - h * 0.1, w * 2, h); c.fillStyle = '#c98a1b'; c.fill(); c.stroke();
     c.beginPath(); c.rect(x - w * 0.2, y - h * 0.32, w * 0.4, h * 0.55); c.fillStyle = '#fff3c4'; c.fill(); c.stroke();
+  }
+  /** Bombe à retardement et son compte à rebours. */
+  private fuse(c: CanvasRenderingContext2D, x: number, y: number, r: number, left: number) {
+    c.beginPath(); c.moveTo(x + r * 0.5, y - r * 0.7); c.quadraticCurveTo(x + r * 0.9, y - r * 1.5, x + r * 1.5, y - r * 1.2); c.lineWidth = 3.4; c.strokeStyle = '#000'; c.stroke(); c.lineWidth = 1.6; c.strokeStyle = '#e8c98a'; c.stroke();
+    c.beginPath(); c.arc(x + r * 1.5, y - r * 1.2, r * 0.32, 0, 7); c.fillStyle = '#ffb02e'; c.fill();
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = left <= 1 ? '#b3160f' : '#1b1d22'; c.fill(); c.lineWidth = 1.8; c.strokeStyle = '#ff6a4d'; c.stroke(); this.text(c, String(left), x, y + 0.5, r * 1.35, '#fff');
   }
   showHills = true;
   /** Dézoomé, deux carrés peuvent se toucher : le plus gros bonus reste, l'autre revient en zoomant. */
