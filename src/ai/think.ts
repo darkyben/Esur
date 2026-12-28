@@ -10,11 +10,21 @@ export interface Budget { /** Plans essayés. */ plans: number; /** Mondes imagi
 /** Réglage du jeu : assez léger pour un téléphone et pour l'offre gratuite de Cloudflare. */
 export const GAME_BUDGET: Budget = { plans: 16, worlds: 1, depth: 2, limit: 250 };
 
-/** Poids de l'évaluation : territoires, armées, renforts, une colline, deux collines, cartes ; puis leur variation au fil des tours. */
+/** Poids de l'évaluation : territoires, armées, renforts, une colline, deux collines (en Mission : avancée, une seule cible manquante), cartes ; puis leur variation au fil des tours. */
 const W = {
   conquete: [1.712, 1.608, 0.957, 0, 0, 0.401, -3.025, 0.496, 4.64, 0, 0, -0.368],
+  mission: [1.305, 1.188, 1.384, 0.168, 0.008, 0.323, 0.907, 1.144, 2.22, -0.165, 0.19, -0.276],
   collines: [1.755, 1.078, 0.681, 0.473, 0.568, 0.228, -3.21, 0.629, 4.649, -0.203, -0.087, -0.226],
 };
+/** Avancée d'une mission : 1 par territoire tenu, moins pour ceux qui sont loin ; et s'il n'en manque qu'un. */
+export function progress(s: Pick<GameState, 'settings' | 'owner'>, p: number, mission: number[]): [number, number] {
+  const D = distances(MAPS[s.settings.mapId]), near = mission.map(() => 99);
+  s.owner.forEach((o, t) => { if (o === p) mission.forEach((g, i) => { near[i] = Math.min(near[i], D[g][t]); }); });
+  return [near.reduce((a, d) => a + 1 / (1 + d), 0), +(near.filter((d) => d === 0).length === mission.length - 1)];
+}
+/** Avancée moyenne d'un joueur dont la mission est inconnue, selon sa part de la carte. */
+const typical = (share: number) => PROGRESS[0] + PROGRESS[1] * Math.log(share * 200 + 1);
+const PROGRESS = [-0.484, 0.642];
 /** Chances de victoire estimées de `me`. */
 export function outlook(s: GameState, me: number): number {
   if (s.winner !== null) return s.winner === me ? 1 : 0;
@@ -25,7 +35,8 @@ export function outlook(s: GameState, me: number): number {
   const z = s.players.map((p, i) => {
     if (!p.alive) return -Infinity;
     const h = s.settings.mode === 'collines' ? map.hills.filter((t) => s.owner[t] === i).length : 0;
-    const f = [Math.log((terr[i] / s.owner.length) * 200 + 1), Math.log(arm[i] + 1), Math.log(incomeOf(s, i, p.faction, p.gains) + 1), +(h === 1), +(h === 2), p.cards.length];
+    const [a, b] = s.settings.mode !== 'mission' ? [+(h === 1), +(h === 2)] : i === me && p.mission ? progress(s, i, p.mission) : [typical(terr[i] / s.owner.length), 0];
+    const f = [Math.log((terr[i] / s.owner.length) * 200 + 1), Math.log(arm[i] + 1), Math.log(incomeOf(s, i, p.faction, p.gains) + 1), a, b, p.cards.length];
     return f.reduce((a, x, k) => a + x * (w[k] + ph * w[k + 6]), 0);
   });
   const m = Math.max(...z), e = z.map((x) => Math.exp(x - m));
@@ -46,7 +57,7 @@ function plans(v: View, g: Genome, count: number, rand: () => number, last?: num
   out.push({ genome: mul({ guard: 2, defendShare: 2, threshold: 3 }), noise: 0 });                         // tenir et accumuler
   out.push({ genome: mul({ enemy: 2, deny: 2, cost: 0.6, push: 1.3 }), noise: 0 });                        // frapper
   for (const f of foes) out.push({ genome: g, bias: at((t) => (v.owner[t] === f ? 2.5 : v.owner[t] >= 0 ? 0.3 : 1)), noise: 0 }); // une seule cible
-  if (v.settings.mode === 'collines') out.push({ genome: mul({ hill: 6, hillPull: 6 }), noise: 0 });
+  if (v.settings.mode !== 'conquete') out.push({ genome: mul({ hill: 6, hillPull: 6 }), noise: 0 });
   const mine = v.owner.flatMap((o, t) => (o === me ? [t] : []));
   while (out.length < count) {
     const r = { ...g }; for (const k in r) r[k as keyof Genome] *= Math.exp((rand() + rand() + rand() - 1.5) * 1.1);

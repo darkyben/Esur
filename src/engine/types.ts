@@ -1,7 +1,8 @@
 /** `eclaireur` est la Longue-vue : l'ancien nom reste pour les parties déjà commencées. */
 export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart';
 export type FogMode = 'normal' | 'leger' | 'aucun';
-export type GameMode = 'collines' | 'conquete';
+export type GameMode = 'collines' | 'conquete' | 'mission';
+export type WinBy = 'collines' | 'elimination' | 'mission';
 export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque';
 
 /** Pouvoirs passifs d'un peuple. Aucun ne demande de choix pendant le tour. */
@@ -49,7 +50,7 @@ export interface Settings {
 }
 
 export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
-export interface PlayerState { alive: boolean; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number; /** tour d'élimination */ out?: number }
+export interface PlayerState { alive: boolean; /** Mode Mission : ses territoires à tenir. Secret, voir `viewFor`. */ mission?: number[]; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number;
   /** -1 = neutre */
@@ -60,7 +61,7 @@ export interface GameState {
   scouting: number[];
   /** Territoires dont le coffre n'a pas encore été pris. Absent : partie d'avant le mode Creep. */
   creeps?: number[];
-  winner: number | null; winBy?: 'collines' | 'elimination';
+  winner: number | null; winBy?: WinBy;
 }
 
 export interface Move { from: number; to: number; n: number }
@@ -80,7 +81,7 @@ export type GameEvent =
   /** `hill` : territoire du coffre (une colline dans les anciennes parties, un creep sinon). */
   | { k: 'coffre'; p: number; hill: number; type: CardType | null }
   | { k: 'fragment'; p: number; complete: boolean }
-  | { k: 'victoire'; p: number; by: 'collines' | 'elimination' };
+  | { k: 'victoire'; p: number; by: WinBy };
 export type SeenEvent = GameEvent & { patch: Patch[] };
 
 /** Ce qu'un joueur a le droit de savoir. C'est la seule chose envoyée aux clients et aux IA. */
@@ -92,7 +93,11 @@ export interface View {
   /** Peuples proposés, tant que je n'ai pas choisi. */
   offer?: FactionId[];
   cards: Card[]; pieces: number; income: number;
+  /** Mode Mission : mes territoires à tenir. */
+  mission?: number[];
+  /** Partie finie : la mission de chacun est révélée. */
+  missions?: number[][];
   /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */
   creeps?: number[];
-  winner: number | null; winBy?: 'collines' | 'elimination';
+  winner: number | null; winBy?: WinBy;
 }

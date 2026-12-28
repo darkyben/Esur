@@ -58,7 +58,7 @@ export function imagine(v: View, m: Memory, rand: () => number): GameState {
     creeps: v.creeps?.filter((t) => { if (owner[t] !== NEUTRAL) return false; armies[t] = CREEP_ARMIES; return true; }), winner: null,
     players: v.players.map((p, i) => {
       const f = FACTIONS[p.faction], gains = f.perGain ? (i === me ? Math.max(0, Math.round((v.income - v.settings.baseIncome) / f.perGain)) : Math.round(3 + rand() * 6)) : undefined;
-      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains }
+      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains, mission: v.mission }
         : { alive: p.alive && owner.includes(i), faction: p.faction, cards: p.alive && v.turn > per && rand() < 1 / per ? [{ id: 90000 + i, type: 'renfort' as const, from: 'fragments' as const, turn: v.turn }] : [], pieces: Math.floor(rand() * per), gains };
     }),
   };

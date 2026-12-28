@@ -14,7 +14,7 @@ export function art(name: Icone, line: string, size = 44, cls = ''): HTMLElement
 export const CARD_ART: Record<CardType, Icone> = { renfort: 'plus-5', echange: 'cycle', bombe: 'bombe', eclaireur: 'longue-vue', rempart: 'mur' };
 export const cardArt = (t: CardType, size?: number) => art(CARD_ART[t], t, size);
 
-export const MODE_ART: Record<Settings['mode'], [Icone, string]> = { conquete: ['banniere-rouge', 'ordre'], collines: ['colline-couronne', 'hill'] };
+export const MODE_ART: Record<Settings['mode'], [Icone, string]> = { conquete: ['banniere-rouge', 'ordre'], collines: ['colline-couronne', 'hill'], mission: ['parchemin-scelle', 'cible'] };
 export const modeArt = (m: Settings['mode'], size?: number) => art(...MODE_ART[m], size);
 
 /** Pour chaque peuple : son emblème, l'image de son pouvoir, son icône au trait. Un peuple absent d'ici reçoit l'étoile. */

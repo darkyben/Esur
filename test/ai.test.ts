@@ -26,6 +26,12 @@ describe('IA qui réfléchit', () => {
       const o = s.players.map((_, p) => minds.orders(viewFor(s, p), rand)); m.orders = o[0]; s = resolveTurn(s, o, false).state;
     }
   });
+  it('ne remplit que sa propre mission, sans deviner celle des autres', () => {
+    let s = createGame(3, 6, { mapId: 'tremac', mode: 'mission' }); const rand = seeded(4), m = new Minds();
+    for (const w of follow(newMemory(viewFor(s, 0)), viewFor(s, 0), GENES, 4, rand)) expect(w.players.map((p) => p.mission)).toEqual([s.players[0].mission, undefined, undefined]);
+    for (let k = 0; k < 40 && s.winner === null; k++) s = resolveTurn(s, s.players.map((_, p) => m.orders(viewFor(s, p), rand, false)), false).state;
+    expect(s.winBy).toBe('mission');
+  });
   it('reprend sans souvenir en cours de partie, et repart de zéro pour une revanche', () => {
     let s = createGame(3, 3, { mapId: 'japon' }); const rand = seeded(3), m = new Minds();
     for (let k = 0; k < 4; k++) s = resolveTurn(s, s.players.map((_, p) => m.orders(viewFor(s, p), rand)), false).state;

@@ -5,7 +5,7 @@ import { NS, motion, s as svg } from './ui';
 export interface Arrow { from: number; to: number; /** null : ordre possible, pas encore donné. */ n: number | null; kind: 'transfert' | 'attaque'; active?: boolean }
 export interface Scene {
   owner: number[]; armies: (number | null)[]; me: number;
-  added?: Map<number, number>; todo?: Set<number>; /** Territoires avec un coffre à prendre. */ creeps?: Set<number>; selected?: Set<number>; targets?: Set<number>; arrows?: Arrow[]; region?: number | null;
+  added?: Map<number, number>; todo?: Set<number>; /** Territoires avec un coffre à prendre. */ creeps?: Set<number>; /** Territoires de la mission secrète. */ goals?: Set<number>; selected?: Set<number>; targets?: Set<number>; arrows?: Arrow[]; region?: number | null;
   /** Mode exploration : liens à montrer depuis ces territoires. */
   links?: Set<number>;
 }
@@ -15,6 +15,7 @@ const hex = (s: string): RGB => { const v = parseInt(s.trim().slice(1), 16); ret
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)) as RGB;
 const css = (c: RGB, a = 1) => (a === 1 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a})`);
 const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0];
+const GOLD: RGB = [255, 211, 77];
 const RED: RGB = [226, 38, 30], BLUE: RGB = [38, 116, 236];
 /** Couleurs de zones, bien distinctes entre elles ; deux zones voisines n'ont jamais la même. */
 const ZONES = ['#e0352b', '#18b52c', '#2f49e0', '#c81fd0', '#d8c400', '#12bcc4', '#f07d12', '#8a4be8', '#8fd61a', '#f0589c'].map(hex);
@@ -306,7 +307,7 @@ export class MapView {
       for (const a of sc.links) for (const b of T[a].adj) { const key = a < b ? a + '-' + b : b + '-' + a; if (done.has(key)) continue; done.add(key); const A = this.at(a), B = this.at(b), q = 1 - (1 - grow) ** 3, X = A[0] + (B[0] - A[0]) * q, Y = A[1] + (B[1] - A[1]) * q;
         c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 7; c.beginPath(); c.moveTo(...A); c.lineTo(X, Y); c.stroke(); c.strokeStyle = '#ffe95e'; c.lineWidth = 3.4; c.stroke(); }
     }
-    this.hills(c, sc); this.badges(c, sc);
+    this.hills(c, sc); this.badges(c, sc); this.marks(c, sc);
     const arrows = [...(sc.arrows ?? [])].sort((a, b) => +!!a.active - +!!b.active);
     // Les ordres possibles jaillissent de la région l'un après l'autre.
     let rank = 0; const age = now - this.since;
@@ -363,6 +364,19 @@ export class MapView {
       c.beginPath(); const P = this.theme === 'fantastique' ? [-17, 15, -17, -14, -11, -14, -11, -8, -6, -8, -6, -17, 6, -17, 6, -8, 11, -8, 11, -14, 17, -14, 17, 15] : [0, -20, 18, -10, 18, 10, 0, 20, -18, 10, -18, -10];
       for (let i = 0; i < P.length; i += 2) i ? c.lineTo(x + P[i] * u, y + P[i + 1] * u) : c.moveTo(x + P[0] * u, y + P[1] * u);
       c.closePath(); c.fillStyle = css(o >= 0 ? mix(this.pc[o], this.col.panel, 0.45) : this.col.panel); c.fill(); c.lineWidth = 3.6; c.strokeStyle = '#000'; c.stroke(); c.lineWidth = 1.8; c.strokeStyle = css(this.col.accent); c.stroke();
+    }
+  }
+  /** Territoires de la mission : contour doré et cible autour de l'effectif, visibles même dans le brouillard. */
+  private marks(c: CanvasRenderingContext2D, sc: Scene) {
+    if (!sc.goals?.size) return;
+    this.world(c, () => { for (const t of sc.goals!) { c.strokeStyle = 'rgba(0,0,0,.75)'; c.lineWidth = 5.5 / this.k; c.stroke(this.paths[t]); c.strokeStyle = css(GOLD); c.lineWidth = 2.6 / this.k; c.stroke(this.paths[t]); } });
+    const r = Math.max(13, this.tokenSize() * 1.75);
+    for (const t of sc.goals) {
+      const [x, y] = this.at(t), o = sc.owner[t]; if (!this.on(x, y)) continue;
+      c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = css(o >= 0 ? mix(this.pc[o], BLACK, 0.45) : this.col.panel, 0.88); c.fill();
+      const ring = () => { c.beginPath(); c.arc(x, y, r, 0, 7); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(x + a * r * 0.86, y + b * r * 0.86); c.lineTo(x + a * r * 1.32, y + b * r * 1.32); } };
+      ring(); c.lineWidth = 5; c.strokeStyle = '#000'; c.stroke(); ring(); c.lineWidth = 2.4; c.strokeStyle = css(GOLD); c.stroke();
+      if (o === UNKNOWN || (o === NEUTRAL && this.medR * this.k < 9)) { c.beginPath(); c.arc(x, y, r * 0.28, 0, 7); c.fillStyle = css(GOLD); c.fill(); }
     }
   }
   /** Petit coffre doré, au-dessus de l'effectif. */
