@@ -79,7 +79,7 @@ Les simulations tournent sur le moteur Rust (`sim/`), compilé tout seul au prem
 
 ```sh
 npm run train -- 60 collines    # auto-jeu : 60 générations
-npm run balance -- 4000         # mesures, écrites dans docs/equilibrage.json
+npm run balance -- 4000         # départs, coffres et peuples : 3 minutes, écrit dans docs/equilibrage.json
 npm run balance -- 1000 japon   # une seule carte
 ```
 
