@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, chooseFaction, createGame, distances, fight, incomeOf, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
+import { CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, chooseFaction, createGame, distances, fight, incomeOf, offered, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../src/engine/engine';
 import { botOrders, chooseMissing, GENES } from '../src/ai/bot';
 import { playGame } from '../src/ai/play';
 
@@ -423,7 +423,7 @@ describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', 
     expect([viewFor(s, 0).income, viewFor(s, 0).broken]).toEqual([5, [map.regions.indexOf(R)]]); s.owner[edge] = NEUTRAL; s.owner[map.territories.findIndex((_, t) => distances(map)[t][R.members[0]] > 4)] = 1; expect([viewFor(s, 0).income, viewFor(s, 0).broken]).toEqual([5 + R.value, undefined]);
   });
   it('sur des parties entières, le journal redonne la vue et la résolution est la même sans journal', () => {
-    const all = ['berserkers', 'volatils', 'hydre', 'maudits', 'parasites', 'marchands', 'fangeux', 'voile', 'changelins', 'phenix'] as const, kinds = new Set<string>();
+    const all = ['berserkers', 'volatils', 'hydre', 'maudits', 'parasites', 'marchands', 'fangeux', 'voile', 'changelins', 'phenix', 'pestiferes', 'assassins', 'spectres', 'araignees', 'gobelins', 'elfes'] as const, kinds = new Set<string>();
     for (let seed = 1; seed < 21; seed++) {
       let s = createGame(4, seed, { factions: true, creep: true, mode: seed % 2 ? 'conquete' : 'collines' }, [0, 3, 5, 7].map((k) => all[(seed + k) % all.length]));
       for (let k = 0; k < 25 && s.winner === null; k++) {
@@ -433,6 +433,64 @@ describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', 
         s = r.state;
       }
     }
-    expect([...kinds].sort()).toEqual(['explosion', 'maudit', 'repousse']);
+    expect([...kinds].sort()).toEqual(['explosion', 'maudit', 'peste', 'poignard', 'repousse']);
+  });
+});
+
+describe('Les quatorze peuples suivants', () => {
+  const table = (f: any[], p: Record<string, [number, number]>, opts: Partial<Settings> = {}) => {
+    const s = createGame(f.length, 1, { mapId: 'bretagne', order: 'cyclique', factions: true, mode: 'conquete', ...opts }, f); s.cycle = f.map((_, i) => i); s.turn = 3;
+    s.owner.fill(NEUTRAL); s.armies.fill(2); for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; } return s;
+  };
+  const go = (s: GameState, ...o: Partial<Orders>[]) => resolveTurn(s, s.players.map((_, p) => sanitize(s, p, { ...none, ...o[p] })));
+  const front = { rennes: [0, 30], vitre: [1, 1], brest: [1, 30] } as Record<string, [number, number]>, take = { moves: [mv('rennes', 'vitre', 10)] };
+  it('les Rancuniers touchent 1 renfort pour 2 territoires perdus', () => {
+    const lose = (extra: Record<string, [number, number]>, moves: any[]) => { const v = viewFor(go(table(['aucun', 'rancuniers'], { ...front, ...extra }), { moves }).state, 1); return [v.gains, v.income]; };
+    expect(lose({}, take.moves)).toEqual([1, 5]); expect(lose({ fougeres: [1, 1] }, [...take.moves, mv('rennes', 'fougeres', 10)])).toEqual([2, 6]);
+  });
+  it('les Moines gardent +2 tant qu’ils n’attaquent aucun joueur', () => {
+    const s = table(['moines', 'aucun'], front); expect(viewFor(s, 0).income).toBe(7); expect(viewFor(go(s, { moves: [mv('rennes', 'fougeres', 9)] }).state, 0).income).toBe(7);
+    const r = go(s, take).state; expect(viewFor(r, 0).income).toBe(5); expect(viewFor(go(r).state, 0).income).toBe(7);
+  });
+  it('les Pillards volent 1 renfort par joueur, pas par territoire', () => {
+    const r = go(table(['pillards', 'aucun'], { ...front, fougeres: [1, 1] }), { moves: [...take.moves, mv('rennes', 'fougeres', 10)] }).state; expect(viewFor(r, 0).gains).toBe(1); expect([viewFor(r, 1).income, viewFor(r, 1).owed]).toEqual([4, 1]);
+  });
+  it('les Ogres touchent 1 renfort pour 10 armées de joueurs tuées, en attaque comme en défense', () => {
+    const p = { rennes: [0, 40], vitre: [1, 40], brest: [1, 5] } as Record<string, [number, number]>; expect([viewFor(go(table(['ogres', 'aucun'], p), { moves: [mv('rennes', 'vitre', 20)] }).state, 0).gains, viewFor(go(table(['ogres', 'aucun'], p), {}, { moves: [mv('vitre', 'rennes', 40)] }).state, 0).gains]).toEqual([12, 28]);
+    const s = table(['ogres', 'aucun'], p); s.players[0].gains = 19; expect(viewFor(s, 0).income).toBe(6);
+  });
+  it('les Gnomes complètent une carte avec 3 fragments', () => {
+    const n = (f: string) => { const s = table([f, 'aucun'], front); s.players[0].pieces = 2; return go(s, take).state.players[0].cards.length; }; expect([n('gnomes'), n('aucun')]).toEqual([1, 0]);
+  });
+  it('les Druides comptent les neutres voisins, joueur déguisé compris', () => {
+    const s = table(['druides', 'aucun', 'changelins'], { brest: [1, 5] }), T = map.territories, own = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => k * 3).filter((t) => t !== at('brest')); for (const t of own) s.owner[t] = 0;
+    const near = () => T.filter((x, t) => s.owner[t] === NEUTRAL && x.adj.some((a) => own.includes(a))).length, n = near(); expect(n).toBeGreaterThan(8); const before = viewFor(s, 0).income;
+    const t = T.findIndex((x, t) => s.owner[t] === NEUTRAL && x.adj.some((a) => own.includes(a))); s.owner[t] = 2; expect(viewFor(s, 0).income).toBe(before); s.owner[t] = 1; expect(viewFor(s, 0).income).toBeLessThanOrEqual(before);
+  });
+  it('les Gobelins tirent leur attaque entre 0,5 et 0,9', () => {
+    const got = new Set<number>(); for (let k = 0; k < 200; k++) { const s = table(['gobelins', 'aucun'], { rennes: [0, 40], vitre: [1, 40], brest: [1, 5] }); s.rng = k * 7919; got.add(40 - go(s, { moves: [mv('rennes', 'vitre', 10)] }).state.armies[at('vitre')]); } expect([...got].sort()).toEqual([5, 6, 7, 8, 9]);
+  });
+  it('les Elfes bougent avant tout le monde, même avec leurs derniers ordres', () => {
+    const run2 = (f: string) => go(table(['aucun', f], { rennes: [0, 30], vitre: [1, 20], brest: [1, 5] }), { moves: [mv('rennes', 'vitre', 30)] }, { moves: [mv('brest', 'lesneven', 1), mv('vitre', 'rennes', 20)] }).all.filter((e) => e.k === 'move').map((e) => (e as any).p);
+    expect(run2('elfes')).toEqual([1, 1, 0]); expect(run2('aucun')[0]).toBe(0);
+  });
+  it('les Trolls récupèrent un tiers de leurs pertes s’ils tiennent', () => {
+    const left = (f: string) => go(table(['aucun', f], { rennes: [0, 40], vitre: [1, 40], brest: [1, 5] }), { moves: [mv('rennes', 'vitre', 20)] }).state.armies[at('vitre')]; expect([left('aucun'), left('trolls')]).toEqual([28, 32]);
+  });
+  it('les armées qui prennent un territoire aux Araignées y restent bloquées un tour, pas les renforts', () => {
+    const r = go(table(['aucun', 'araignees'], front), take).state, t = at('vitre'), n = r.armies[t]; expect(viewFor(r, 0).stuck).toEqual([{ t, n }]); expect(viewFor(r, 1).stuck).toBeUndefined();
+    const next = go(r, { deploy: [{ t, n: 3 }], moves: [mv('vitre', 'rennes', 99)] }).state; expect(next.armies[t]).toBe(n); expect(next.stuck).toBeUndefined(); expect(go(next, { moves: [mv('vitre', 'rennes', 99)] }).state.armies[t]).toBe(0);
+  });
+  it('les Paladins défendent à 0,9 dans une zone complète, 0,6 ailleurs', () => {
+    const lost = (whole: boolean) => { const s = table(['aucun', 'paladins'], { rennes: [0, 40], vitre: [1, 20], brest: [1, 5] }), R = map.regions[map.territories[at('vitre')].region]; if (whole) for (const t of R.members) s.owner[t] = 1; const src = map.territories[at('vitre')].adj.find((t) => !R.members.includes(t))!; s.owner[src] = 0; s.armies[src] = 40; return 40 - go(s, { moves: [{ from: src, to: at('vitre'), n: 20 }] }).state.armies[src]; };
+    expect([lost(true), lost(false)]).toEqual([18, 12]);
+  });
+  it('les Spectres voient toujours ce qu’ils ont perdu, et ne sont pas proposés sans brouillard', () => {
+    const p = { rennes: [0, 30], vitre: [1, 1], fougeres: [2, 9], brest: [1, 5] } as Record<string, [number, number]>, see = (f: string) => { const s = go(table(['aucun', f, 'aucun'], p), take).state; for (const a of map.territories[at('vitre')].adj) if (s.owner[a] === 1) s.owner[a] = NEUTRAL; return viewFor(s, 1).armies[at('vitre')]; };
+    expect([see('spectres'), see('aucun')]).toEqual([10 - 1, null]); expect(offered({ ...DEFAULTS, fog: 'aucun' })).not.toContain('spectres'); expect(offered({ ...DEFAULTS, fog: 'leger' })).toContain('spectres');
+  });
+  it('les Assassins frappent le voisin le mieux gardé, les Pestiférés tous ceux de 10 armées et plus', () => {
+    const p = { rennes: [0, 5], vitre: [1, 12], fougeres: [1, 10], brest: [1, 50] } as Record<string, [number, number]>, a = go(table(['assassins', 'aucun'], p)), b = go(table(['pestiferes', 'aucun'], p)), n = (r: typeof a) => ['vitre', 'fougeres', 'brest'].map((k) => r.state.armies[at(k)]);
+    expect(n(a)).toEqual([11, 10, 50]); expect(n(b)).toEqual([11, 9, 50]); expect(a.seen[1].some((e) => e.k === 'effet' && e.type === 'poignard')).toBe(true);
   });
 });

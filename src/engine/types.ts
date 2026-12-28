@@ -32,14 +32,14 @@ export interface FactionDef {
   /** Casse les bonus des zones adverses qu'il borde. */ mire?: boolean;
   /** Renforts par région perdue au tour précédent. */ grudge?: number;
   /** Renforts en plus s'il n'a attaqué aucun joueur au tour précédent. */ peace?: number;
-  /** Renforts volés à un joueur, au tour suivant, par région prise. */ plunder?: number;
+  /** Renforts volés, au tour suivant, à chaque joueur à qui il a pris au moins une région. */ plunder?: number;
   /** Un renfort pour ce nombre d'armées tuées à d'autres joueurs, en combat, au tour précédent. */ gore?: number;
   /** Fragments nécessaires pour une carte Renfort. */ shards?: number;
   /** Un renfort pour ce nombre de régions neutres à ses frontières. */ grove?: number;
   /** Attaque tirée au sort à chaque combat entre ces deux valeurs, par dixièmes. */ dice?: [number, number];
   /** Tous ses mouvements passent avant ceux des autres. */ first?: boolean;
   /** Une région qui repousse une attaque récupère cette part de ses pertes. */ mend?: number;
-  /** Une région qu'on lui prend ne peut envoyer aucune armée au tour suivant. */ web?: boolean;
+  /** Les armées qui lui prennent une région y restent bloquées au tour suivant. */ web?: boolean;
   /** Défense dans ses zones complètes. */ oath?: number;
   /** Voit pour toujours les régions qu'il a possédées. */ haunt?: boolean;
   /** Armées tuées à chaque tour dans la région ennemie voisine la mieux gardée. */ stab?: number;
@@ -96,11 +96,12 @@ export interface GameState {
   creeps?: number[];
   /** Ce que les autres croient voir là où un joueur déguisé est passé : effectif apparent, et ceux qui connaissent le vrai. */
   decoy?: Record<number, Decoy>;
-  /** Régions prises au tour précédent à un peuple qui les englue : aucun ordre n'en part ce tour-ci. */ stuck?: number[];
+  /** Armées bloquées ce tour-ci là où elles ont pris une région engluée. */ stuck?: Stuck[];
   /** Mondes imaginés par l'IA seulement : le ou les joueurs en tête, quand on le sait. */
   crown?: number[];
   winner: number | null; winBy?: WinBy;
 }
+export interface Stuck { t: number; n: number }
 export interface Decoy { n: number; who: number[] }
 
 export interface Move { from: number; to: number; n: number }
@@ -147,7 +148,7 @@ export interface View {
   /** Mon compteur du tour précédent, si mon peuple en vit. */ gains?: number;
   /** Zones que j'ai complétées, si mon peuple en vit. */ zones?: number;
   /** Mes zones complètes dont le bonus est cassé. */ broken?: number[];
-  /** Mes régions englées, d'où aucun ordre ne part ce tour-ci. */ stuck?: number[];
+  /** Mes armées bloquées ce tour-ci. */ stuck?: Stuck[];
   /** Régions que j'ai possédées, si mon peuple les voit toujours. */ been?: number[];
   /** Renforts perdus ce tour-ci à cause du pouvoir d'un autre, déjà retirés de `income`. */ owed?: number;
   /** Je passe encore pour un neutre. */ disguised?: true;

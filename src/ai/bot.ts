@@ -90,6 +90,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   const stock = army.slice(); // armées après déploiement
   const free = new Array<number>(n).fill(0);
   for (const t of own) free[t] = army[t] - stay;
+  for (const x of v.stuck ?? []) free[x.t] -= x.n;
   const deployed = new Array<number>(n).fill(0);
   const targets = new Map<number, { from: number; n: number; left: number }>();
   const need = (t: number, extra: number) => {
@@ -102,7 +103,6 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
 
   // Plus les armées s'accumulent sans servir, plus l'IA accepte de prendre des risques (évite les parties figées).
   const idle = own.reduce((a, t) => a + free[t], 0), patience = Math.max(0, 1 - idle / (v.income * 5));
-  for (const t of v.stuck ?? []) free[t] = -1e6; // rien n'en partira ce tour-ci
   // Coût de chaque cible : il ne dépend que d'elle, on ne le calcule qu'une fois.
   const costs: ({ k: number; loss: number } | undefined)[] = [];
   const costOf = (t: number) => (costs[t] ??= (() => { const e = enemyAt(t), nd = need(t, e ? g.expect * 5 : 0); return { k: nd.k + (e ? Math.round(g.margin * 2) : 0), loss: nd.loss }; })());

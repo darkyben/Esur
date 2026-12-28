@@ -88,7 +88,7 @@ pub struct Faction {
     #[serde(default)] pub leech: f64,
     #[serde(default)] pub guild: usize,
     #[serde(default)] pub mire: bool,
-    #[serde(default)] pub grudge: i32,
+    #[serde(default)] pub grudge: f64,
     #[serde(default)] pub peace: i32,
     #[serde(default)] pub plunder: i32,
     #[serde(default)] pub gore: i32,

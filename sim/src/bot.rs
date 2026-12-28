@@ -91,6 +91,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     let mut stock = army.clone();
     let mut free = vec![0.0; n];
     for &t in &own { free[t] = army[t] - stay }
+    for x in v.stuck.iter().flatten() { free[x.t] -= x.n as f64 }
     let mut deployed = vec![0.0; n];
     let mut targets: Vec<Target> = vec![]; let mut aimed = Set::default();
     let need = |t: usize, extra: f64| {
@@ -102,7 +103,6 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
 
     let idle = own.iter().fold(0.0, |a, &t| a + free[t]);
     let patience = jmax(0.0, 1.0 - idle / (v.income as f64 * 5.0));
-    for &t in v.stuck.iter().flatten() { free[t] = -1e6 }
     let mut costs: Vec<(f64, f64)> = vec![(-1.0, 0.0); n];
     let mut best_from = |i: usize, aimed: &Set, stock: &[f64], free: &[f64], budget: f64| -> Option<Pick> {
         let from = own[i]; let mut best: Option<Pick> = None; let w = wants(from);

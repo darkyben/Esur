@@ -148,7 +148,7 @@ fn correct(c: &Ctx, s: &mut State, v: &View, rand: &mut Rng) -> f64 {
         }
     }
     let p = &mut s.players[me]; p.cards = v.cards.clone(); p.pieces = v.pieces; p.gains = v.gains; p.bare = Some(!v.disguised); p.zones = zones_of(c, v); p.owed = v.owed; p.been = v.been;
-    let mut l = v.stuck.clone().unwrap_or_default(); l.extend(s.stuck.take().unwrap_or_default().into_iter().filter(|&t| s.owner[t] != mei)); s.stuck = Some(l);
+    let mut l = v.stuck.clone().unwrap_or_default(); l.extend(s.stuck.take().unwrap_or_default().into_iter().filter(|x| s.owner[x.t] != mei)); s.stuck = Some(l);
     s.crown = v.crown.clone();
     miss
 }

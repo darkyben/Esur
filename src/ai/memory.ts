@@ -120,7 +120,7 @@ function correct(s: GameState, v: View, rand: () => number): number {
     if (p.alive && !s.owner.includes(i)) { const hid = v.owner.flatMap((o, t) => (o === UNKNOWN ? [t] : [])); if (hid.length) { const t = hid[Math.floor(rand() * hid.length)]; s.owner[t] = i; s.armies[t] = 2; } }
   });
   s.players[me] = { ...s.players[me], cards: v.cards.slice(), pieces: v.pieces, gains: v.gains, bare: !v.disguised, zones: zonesOf(v), owed: v.owed, been: v.been }; s.crown = v.crown;
-  s.stuck = [...(v.stuck ?? []), ...(s.stuck ?? []).filter((t) => s.owner[t] !== me)];
+  s.stuck = [...(v.stuck ?? []), ...(s.stuck ?? []).filter((x) => s.owner[x.t] !== me)];
   return miss;
 }
 

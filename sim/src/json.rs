@@ -27,7 +27,7 @@ struct DecoyJ { n: i32, who: Vec<u8> }
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StateJ {
     pub settings: Settings, turn: i32, rng: i32, owner: Vec<i8>, armies: Vec<i32>, players: Vec<PlayerJ>, cycle: Vec<u8>, scouting: Vec<u8>,
-    #[serde(skip_serializing_if = "Option::is_none")] creeps: Option<Vec<usize>>, #[serde(skip_serializing_if = "Option::is_none")] decoy: Option<BTreeMap<String, DecoyJ>>, #[serde(skip_serializing_if = "Option::is_none")] stuck: Option<Vec<usize>>, #[serde(skip_serializing_if = "Option::is_none")] crown: Option<Vec<u8>>, winner: Option<u8>, #[serde(skip_serializing_if = "Option::is_none")] win_by: Option<WinBy>,
+    #[serde(skip_serializing_if = "Option::is_none")] creeps: Option<Vec<usize>>, #[serde(skip_serializing_if = "Option::is_none")] decoy: Option<BTreeMap<String, DecoyJ>>, #[serde(skip_serializing_if = "Option::is_none")] stuck: Option<Vec<Stuck>>, #[serde(skip_serializing_if = "Option::is_none")] crown: Option<Vec<u8>>, winner: Option<u8>, #[serde(skip_serializing_if = "Option::is_none")] win_by: Option<WinBy>,
 }
 
 fn name(f: u8) -> String { faction(f).id.clone() }
@@ -91,7 +91,7 @@ pub struct ViewJ {
     #[serde(skip_serializing_if = "Option::is_none")] offer: Option<Vec<String>>, cards: Vec<CardJ>, pieces: i32, income: i32,
     #[serde(skip_serializing_if = "Option::is_none")] mission: Option<Vec<usize>>, #[serde(skip_serializing_if = "Option::is_none")] missions: Option<Vec<Vec<usize>>>,
     #[serde(skip_serializing_if = "Option::is_none")] gains: Option<i32>, #[serde(skip_serializing_if = "Option::is_none")] disguised: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")] zones: Option<usize>, #[serde(skip_serializing_if = "Option::is_none")] broken: Option<Vec<usize>>, #[serde(skip_serializing_if = "Option::is_none")] owed: Option<i32>, #[serde(skip_serializing_if = "Option::is_none")] been: Option<Vec<usize>>, #[serde(skip_serializing_if = "Option::is_none")] stuck: Option<Vec<usize>>,
+    #[serde(skip_serializing_if = "Option::is_none")] zones: Option<usize>, #[serde(skip_serializing_if = "Option::is_none")] broken: Option<Vec<usize>>, #[serde(skip_serializing_if = "Option::is_none")] owed: Option<i32>, #[serde(skip_serializing_if = "Option::is_none")] been: Option<Vec<usize>>, #[serde(skip_serializing_if = "Option::is_none")] stuck: Option<Vec<Stuck>>,
     #[serde(skip_serializing_if = "Option::is_none")] crown: Option<Vec<u8>>, #[serde(skip_serializing_if = "Option::is_none")] creeps: Option<Vec<usize>>,
     winner: Option<u8>, #[serde(skip_serializing_if = "Option::is_none")] win_by: Option<WinBy>,
 }

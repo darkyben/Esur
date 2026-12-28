@@ -1,4 +1,4 @@
-import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, MISSION_SIZE, PLAYABLE, UNKNOWN, attackRate, fight, guardOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, MISSION_SIZE, NEUTRAL, PLAYABLE, UNKNOWN, attackRate, fight, guardOf, mended, shardsOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
 import { art, cardArt, modeArt, folkArt, powerArt } from './art';
 import { MapView, type Arrow } from './mapview';
@@ -114,17 +114,19 @@ export class GameScreen {
   }
   private enemy(t: number) { const a = this.v.armies[t]; if (a === null) return null; return this.draft.cards.some((c) => c.target === t && this.typeOf(c.id) === 'bombe') ? Math.floor(a / 2) : a; }
   private typeOf(id: number) { return this.v.cards.find((k) => k.id === id)?.type; }
-  private defRate(t: number) { const o = this.v.owner[t]; return o >= 0 ? FACTIONS[this.v.players[o].faction].defense ?? this.p.settings.defense : wildDefenseRate(this.p.settings, this.v.players[this.p.me].faction); }
+  private defRate(t: number) { const o = this.v.owner[t]; const f = o >= 0 ? FACTIONS[this.v.players[o].faction] : null; return f ? (f.oath && this.map.regions[this.map.territories[t].region].members.every((x) => this.v.owner[x] === o) ? f.oath : f.defense) ?? this.p.settings.defense : wildDefenseRate(this.p.settings, this.v.players[this.p.me].faction); }
   /** Mon attaque contre `t` : elle dépend de mon peuple et de qui tient la région. */
   private attRate(t: number) { return attackRate(this.p.settings, this.v.players[this.p.me].faction, this.v.owner[t], this.v.crown); }
-  private forecast(m: Move) { const d = this.enemy(m.to); return d === null ? null : { d, ...fight(m.n, d, this.attRate(m.to), this.defRate(m.to), this.p.settings.guard) }; }
+  private forecast(m: Move, att = this.attRate(m.to)) { const d = this.enemy(m.to), o = this.v.owner[m.to]; return d === null ? null : { d, ...mended(fight(m.n, d, att, this.defRate(m.to), this.p.settings.guard), o >= 0 ? FACTIONS[this.v.players[o].faction] : null) }; }
   /** Armées pouvant recevoir un ordre depuis t (conquête prévue comprise pour la Horde). */
   private movable(t: number): number {
-    if (this.v.owner[t] === this.p.me) return this.strength(t) - this.guard;
+    if (this.v.owner[t] === this.p.me) return this.strength(t) - this.guard - this.glued(t);
     if (!FACTIONS[this.v.players[this.p.me].faction].twice) return 0;
     const m = this.draft.moves.find((x) => x.to === t && this.v.owner[x.from] === this.p.me); if (!m) return 0;
     const f = this.forecast(m); return f?.captured ? m.n - f.lostA - this.guard : 0;
   }
+  /** Armées bloquées ici ce tour-ci par le peuple à qui elles ont pris la région. */
+  private glued(t: number) { return Math.min(this.v.stuck?.find((x) => x.t === t)?.n ?? 0, this.strength(t)); }
   private get guard() { return guardOf(this.p); }
   private avail(t: number) { return this.movable(t) - this.draft.moves.filter((m) => m.from === t).reduce((a, m) => a + m.n, 0); }
   private todo(): number[] { return this.mine().filter((t) => this.movable(t) > 0 && !this.draft.hold.includes(t) && !this.draft.moves.some((m) => m.from === t && m.n > 0)); }
@@ -183,7 +185,7 @@ export class GameScreen {
       const big = this.draft.moves.filter((m) => m.from === from).sort((x, y) => y.n - x.n)[0];
       if (big && big.n > 1) { const half = big.n >> 1; big.n -= half; toast('Armées partagées entre les deux ordres'); return this.order({ from, to: t, n: half }, undo); }
     }
-    this.select(t === from ? null : t); this.draw();
+    this.select(t === from ? null : t); if (this.sel !== null && this.v.owner[t] === this.p.me && this.glued(t) && this.movable(t) <= 0) toast('Armées bloquées ici pour ce tour'); this.draw();
   }
   private select(t: number | null) { this.sel = t; this.edit = null; this.dep = null; this.trim(); }
   /** Les trois modes se changent à tout moment ; la sélection et les ordres déjà donnés sont gardés. */
@@ -410,6 +412,11 @@ export class GameScreen {
     if (f.feast) return `${plural(v.gains ?? 0, 'combat')} entre les autres au dernier tour : +${v.gains ?? 0}.`;
     if (f.small) { const n = this.mine().length; return n < f.small.under ? `${plural(n, 'territoire')} : tu gardes tes +${f.small.income}.` : `${plural(n, 'territoire')} : plus de bonus à partir de ${f.small.under}.`; }
     if (f.guild) { const left = f.guild - ((v.zones ?? 0) % f.guild); return `${plural(v.zones ?? 0, 'zone complétée', 'zones complétées')} : encore ${left} avant le prochain coffre.`; }
+    if (f.grudge) return `${plural(v.gains ?? 0, 'territoire perdu', 'territoires perdus')} au dernier tour : +${Math.floor((v.gains ?? 0) * f.grudge)}.`;
+    if (f.peace) return v.gains ? 'Tu as attaqué un joueur au dernier tour : pas de bonus.' : `Tu n’as attaqué aucun joueur : +${f.peace}.`;
+    if (f.plunder) return `${plural(v.gains ?? 0, 'joueur pillé', 'joueurs pillés')} au dernier tour : +${(v.gains ?? 0) * f.plunder}.`;
+    if (f.gore) return `${plural(v.gains ?? 0, 'armée ennemie tuée', 'armées ennemies tuées')} au dernier tour : +${Math.floor((v.gains ?? 0) / f.gore)}.`;
+    if (f.grove) { const n = this.map.territories.filter((x, t) => v.owner[t] === NEUTRAL && x.adj.some((a) => v.owner[a] === this.p.me)).length; return `${plural(n, 'neutre voisin', 'neutres voisins')} : +${Math.floor(n / f.grove)}.`; }
     if (f.rebirth) return v.players[this.p.me].reborn ? 'Tu es déjà revenu une fois.' : 'Il te reste une renaissance.';
     return null;
   }
@@ -418,7 +425,8 @@ export class GameScreen {
     const f = this.forecast(m), o = this.v.owner[m.to];
     if (o === this.p.me) return ['ok', `Transfert de ${plural(m.n, 'armée')}`];
     if (!f) return ['mid', 'Effectif ennemi inconnu : issue incertaine'];
-    const tail = o >= 0 ? ' s’il ne bouge pas' : '';
+    const tail = o >= 0 ? ' s’il ne bouge pas' : '', dice = FACTIONS[this.v.players[this.p.me].faction].dice;
+    if (dice && !f.captured && this.forecast(m, dice[1])!.captured) return ['mid', 'Prise au hasard : tout dépend du tirage'];
     return f.captured ? ['ok', `Prise, ${plural(f.lostA, 'perte')}, ${plural(m.n - f.lostA, 'survivant')}${this.v.creeps?.includes(m.to) ? ' et un coffre' : ''}${o >= 0 && FACTIONS[this.v.players[o].faction].curse ? ', −1 renfort au prochain tour' : ''}${tail}`] : ['ko', `Échec${tail} : ${plural(f.d - f.lostD, 'défenseur restant', 'défenseurs restants')}, ${plural(f.lostA, 'perte')}`];
   }
 
@@ -510,7 +518,7 @@ export class GameScreen {
   private hillCost() { const n = this.p.settings.hillIncome ?? DEFAULTS.hillIncome; return `${n < 0 ? '−' : '+'}${plural(Math.abs(n), 'renfort')}`; }
   private info(t: number) {
     const o = this.v.owner[t], a = this.v.armies[t], r = this.map.territories[t].region;
-    return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)));
+    return h('div', { class: 'line' }, h('i', { class: 'dot ' + (o < 0 ? 'neutral' : 'p' + o) }), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${o === this.p.me && this.glued(t) ? ` dont ${plural(this.glued(t), 'bloquée')} ce tour-ci` : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)));
   }
   private deployDock(sel: number | null) {
     const left = this.left(), touch = matchMedia('(pointer: coarse)').matches;
@@ -541,11 +549,11 @@ export class GameScreen {
     const v = this.v, me = this.p.me;
     if (t === 'zones') {
       const rows = this.map.regions.map((R, r) => { const o = R.members.map((m) => v.owner[m]), n = o.filter((x) => x === me).length, full = o[0] >= 0 && o.every((x) => x === o[0]) ? o[0] : -1; return { R, r, o, n, full }; }).sort((a, b) => b.n / b.R.members.length - a.n / a.R.members.length || b.R.value - a.R.value);
-      return h('div', {}, h('p', { class: 'note' }, `Tenir tous les territoires d’une zone donne son bonus à chaque tour. Tu reçois ${plural(v.income, 'armée')} par tour${this.view.showHills ? `, chaque colline tenue comptant pour ${this.hillCost()}` : ''}${v.owed ? `. Ce tour-ci, la malédiction t’en a coûté ${v.owed}` : ''}.`), this.folkNow() && h('p', { class: 'note' }, h('b', {}, FACTIONS[v.players[me].faction].name + '. '), this.folkNow()),
+      return h('div', {}, h('p', { class: 'note' }, `Tenir tous les territoires d’une zone donne son bonus à chaque tour. Tu reçois ${plural(v.income, 'armée')} par tour${this.view.showHills ? `, chaque colline tenue comptant pour ${this.hillCost()}` : ''}${v.owed ? `. Ce tour-ci, un pouvoir adverse t’en a coûté ${v.owed}` : ''}.`), this.folkNow() && h('p', { class: 'note' }, h('b', {}, FACTIONS[v.players[me].faction].name + '. '), this.folkNow()),
         h('div', { class: 'zlist' }, rows.map((z) => h('button', { class: 'zrow' + (z.full === me ? (v.broken?.includes(z.r) ? ' spoiled' : ' full') : ''), onclick: () => this.showRegion(z.r) }, h('b', { style: { background: this.view.colorOf(z.r) } }, z.R.value), h('span', { class: 'grow' }, this.rn(z.r), v.broken?.includes(z.r) && h('small', {}, ' bonus cassé')), h('span', { class: 'pips' }, z.o.map((x) => h('i', { class: x === UNKNOWN ? 'fogged' : x < 0 ? 'neutral' : 'p' + x })))))));
     }
     if (t === 'cartes') {
-      const need = this.p.settings.piecesPerCard;
+      const need = shardsOf(this.p.settings, v.players[me].faction);
       return h('div', { class: 'cards' }, v.cards.map((c) => {
         const used = this.draft.cards.find((x) => x.id === c.id);
         return h('div', { class: 'card' + (used ? ' used' : '') }, cardArt(c.type), h('div', { class: 'grow' }, h('strong', {}, CARDS[c.type].name), h('p', {}, used?.target !== undefined ? 'Cible : ' + [used.target, used.target2].filter((x) => x !== undefined).map((x) => this.tn(x!)).join(' et ') : CARDS[c.type].desc)),
@@ -573,9 +581,9 @@ export class GameScreen {
       case 'annule': return `Ordre annulé, ${this.tn(e.from)} vers ${this.tn(e.to)} : ${e.why === 'perdu' ? 'territoire perdu' : 'plus d’armée disponible'}`;
       case 'effet': {
         const at = e.t !== undefined ? this.tn(e.t) : 'Un territoire';
-        return e.type === 'explosion' ? `${at} explose à la figure des voisins` : e.type === 'repousse' ? `${at} tombe, un voisin repousse` : 'Une malédiction ronge les terres prises'; // journaux d’avant le changement des Maudits
+        return e.type === 'explosion' ? `${at} explose à la figure des voisins` : e.type === 'repousse' ? `${at} tombe, un voisin repousse` : e.type === 'poignard' ? `${me ? 'Tes Assassins frappent' : 'Un assassin frappe'}${e.t !== undefined ? ' à ' + at : ''}` : e.type === 'peste' ? `La peste frappe ${e.t !== undefined ? at : 'les grandes armées'}` : 'Une malédiction ronge les terres prises'; // journaux d’avant le changement des Maudits
       }
-      case 'maudit': return `Malédiction : ${plural(e.n, 'renfort')} en moins au prochain tour`;
+      case 'maudit': return `Pouvoir adverse : ${plural(e.n, 'renfort')} en moins au prochain tour`;
       case 'demasque': return me ? 'Ton déguisement tombe' : `${W} se démasque : c’étaient ${FACTIONS.changelins.name}`;
       case 'renait': return `${me ? 'Tu renais' : `${W} renaît`} de ses cendres${e.t !== undefined ? ` à ${this.tn(e.t)}` : ''} avec ${plural(e.n, 'armée')}`.replace('Tu renais de ses', 'Tu renais de tes');
       case 'elimine': return me ? 'Tu es éliminé' : `${W} est éliminé`;
@@ -641,7 +649,7 @@ export class GameScreen {
         this.view.pulse(e.to, e.result === 'echec' ? 'echec' : e.p, 700 / k);
       } else if (e.k === 'renait' && e.t !== undefined) { this.view.pulse(e.t, e.p, 1000 / k); this.view.float(e.t, '+' + e.n, e.p, 1200 / k);
       } else if (e.k === 'effet') {
-        const hit = e.type !== 'repousse'; if (e.type === 'explosion' && e.t !== undefined) this.view.pulse(e.t, 'echec', 700 / k);
+        const hit = e.type !== 'repousse'; if ((e.type === 'explosion' || e.type === 'poignard') && e.t !== undefined) this.view.pulse(e.t, 'echec', 700 / k);
         e.patch.forEach(([t, o, a]) => { if (o < 0) return; this.view.pulse(t, hit ? 'echec' : o, 900 / k); const d = a !== null && armies[t] !== null ? a - armies[t]! : 0; if (d) this.view.float(t, (d > 0 ? '+' : '−') + Math.abs(d), o, 1100 / k); });
       } else if (e.k === 'demasque') { e.patch.forEach(([t, o]) => { if (o === e.p) this.view.pulse(t, o, 1000 / k); });
       } else if (e.k === 'card' && e.t !== undefined) { this.view.pulse(e.t, e.type === 'bombe' ? 'echec' : e.p, 900 / k); if (e.n) this.view.float(e.t, '−' + e.n, -1, 1100 / k); }
