@@ -1,14 +1,25 @@
 // Mémoire de l'IA : ce qu'elle a vu les tours précédents, et ce qu'elle en déduit. Elle ne lit que des `View`.
-import { CREEP_ARMIES, CREEP_SHARE, FACTIONS, MAPS, NEUTRAL, UNKNOWN, distances, resolveTurn, sanitize, viewFor, type GameState, type Orders, type View } from '../engine/engine';
+import { CREEP_ARMIES, CREEP_SHARE, FACTIONS, MAPS, NEUTRAL, UNKNOWN, attackRate, distances, fight, resolveTurn, sanitize, viewFor, wildDefenseRate, type GameState, type Orders, type View } from '../engine/engine';
 import { botOrders, type Genome } from './bot';
 
 export interface Memory { turn: number; owner: number[]; armies: number[]; /** Tour de la dernière observation ; 0 = jamais. */ seen: number[]; /** Intention du dernier plan retenu. */ plan?: number[];
-  /** Mondes possibles, suivis de tour en tour, et ordres donnés au dernier tour. */ worlds?: GameState[]; orders?: Orders }
+  /** Mondes possibles, suivis de tour en tour, et ordres donnés au dernier tour. */ worlds?: GameState[]; orders?: Orders;
+  /** Neutres qui ont tenu contre toute logique : effectif supposé, et tour où l'on cesse de se méfier. */ odd?: Record<number, { n: number; until: number }> }
 export const newMemory = (v: View): Memory => ({ turn: 0, owner: v.owner.map(() => NEUTRAL), armies: MAPS[v.settings.mapId].territories.map((t) => t.neutral), seen: v.owner.map(() => 0) });
 export function remember(m: Memory, v: View): Memory {
   m.turn = v.turn;
   v.owner.forEach((o, t) => { if (o === UNKNOWN) return; m.owner[t] = o; m.seen[t] = v.turn; if (v.armies[t] !== null) m.armies[t] = v.armies[t]!; else if (o >= 0) m.armies[t] = -1; });
   return m;
+}
+/** Se méfie des « neutres » qui ont repoussé une attaque censée réussir : un joueur déguisé s'y cache peut-être. Comme un humain, l'IA ne le déduit que de ses échecs. */
+export function wary(m: Memory, v: View): View {
+  const cfg = v.settings, f = v.players[v.me].faction; if (!cfg.factions || cfg.fog !== 'normal') return v;
+  if (m.turn === v.turn - 1) for (const o of m.orders?.moves ?? []) {
+    if (m.owner[o.to] !== NEUTRAL || v.owner[o.to] !== NEUTRAL || v.owner[o.from] !== v.me) continue;
+    if (fight(o.n, m.armies[o.to], attackRate(cfg, f, NEUTRAL), wildDefenseRate(cfg, f), cfg.guard).captured) (m.odd ??= {})[o.to] = { n: Math.max(m.armies[o.to], o.n) + 2, until: v.turn + 5 };
+  }
+  if (!m.odd) return v;
+  return { ...v, armies: v.armies.map((a, t) => { const x = m.odd![t]; return x && x.until > v.turn && v.owner[t] === NEUTRAL && a !== null ? Math.max(a, x.n) : a; }) };
 }
 /** Part de la carte et armées d'un joueur moyen, relevées sur des parties d'IA. */
 const SHARE = [0.022, 0.05, 0.088, 0.112, 0.135, 0.155, 0.172, 0.187, 0.2, 0.212, 0.222, 0.231], ARMIES = [20, 18, 18, 21, 24.5, 28, 33, 39, 46, 53, 60, 66];
@@ -55,11 +66,12 @@ export function imagine(v: View, m: Memory, rand: () => number): GameState {
   const per = v.settings.piecesPerCard;
   return {
     settings: v.settings, turn: v.turn, rng: Math.floor(rand() * 2 ** 31), owner, armies, cycle: v.players.map((_, i) => i), scouting: [],
-    creeps: v.creeps?.filter((t) => { if (owner[t] !== NEUTRAL) return false; armies[t] = CREEP_ARMIES; return true; }), winner: null,
+    creeps: v.creeps?.filter((t) => { if (owner[t] !== NEUTRAL) return false; armies[t] = CREEP_ARMIES; return true; }), winner: null, crown: v.crown,
     players: v.players.map((p, i) => {
-      const f = FACTIONS[p.faction], gains = f.perGain ? (i === me ? Math.max(0, Math.round((v.income - v.settings.baseIncome) / f.perGain)) : Math.round(3 + rand() * 6)) : undefined;
-      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains }
-        : { alive: p.alive && owner.includes(i), faction: p.faction, cards: p.alive && v.turn > per && rand() < 1 / per ? [{ id: 90000 + i, type: 'renfort' as const, from: 'fragments' as const, turn: v.turn }] : [], pieces: Math.floor(rand() * per), gains };
+      const f = FACTIONS[p.faction], gains = i === me ? v.gains : f.perGain ? Math.round(3 + rand() * 6) : f.feast ? Math.floor(rand() * (f.feast + 1)) : undefined;
+      // Un peuple qu'on lit n'est plus déguisé ; s'il l'est, on lit autre chose et on n'en sait rien.
+      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains, bare: !v.disguised, reborn: p.reborn }
+        : { alive: p.alive && owner.includes(i), faction: p.faction, bare: true, reborn: p.reborn, cards: p.alive && v.turn > per && rand() < 1 / per ? [{ id: 90000 + i, type: 'renfort' as const, from: 'fragments' as const, turn: v.turn }] : [], pieces: Math.floor(rand() * per), gains };
     }),
   };
 }
@@ -97,11 +109,10 @@ function correct(s: GameState, v: View, rand: () => number): number {
   // Ce qu'on voit fait foi ; dans le brouillard, un coffre connu a pu être pris, selon les mondes.
   if (v.creeps) { const had = s.creeps ?? []; s.creeps = v.creeps.filter((t) => v.owner[t] !== UNKNOWN || had.includes(t)); for (const p of s.players) p.chests = undefined; }
   s.players.forEach((p, i) => {
-    p.alive = v.players[i].alive; p.faction = v.players[i].faction; // les peuples ne sont révélés qu'après le premier tour
+    p.alive = v.players[i].alive; p.faction = v.players[i].faction; p.reborn = v.players[i].reborn; if (i !== me) p.bare = true; // les peuples ne sont révélés qu'après le premier tour
     if (p.alive && !s.owner.includes(i)) { const hid = v.owner.flatMap((o, t) => (o === UNKNOWN ? [t] : [])); if (hid.length) { const t = hid[Math.floor(rand() * hid.length)]; s.owner[t] = i; s.armies[t] = 2; } }
   });
-  const f = FACTIONS[v.players[me].faction];
-  s.players[me] = { ...s.players[me], cards: v.cards.slice(), pieces: v.pieces, ...(f.perGain ? { gains: Math.max(0, Math.round((v.income - v.settings.baseIncome - (f.income ?? 0)) / f.perGain)) } : {}) };
+  s.players[me] = { ...s.players[me], cards: v.cards.slice(), pieces: v.pieces, gains: v.gains, bare: !v.disguised }; s.crown = v.crown;
   return miss;
 }
 

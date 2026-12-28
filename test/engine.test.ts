@@ -250,3 +250,89 @@ describe('la Traque', () => {
   });
   it('frappe moins fort les joueurs', () => { expect(hit('traque', 10, 1, 10).left).toBe(5); expect(hit('aucun', 10, 1, 10).left).toBe(4); });
 });
+
+describe('Corbeaux, Régicides, Ermites, Phénix', () => {
+  const trio = (f: any[], p: Record<string, [number, number]>, opts: Partial<Settings> = {}) => {
+    const s = createGame(f.length, 1, { mapId: 'bretagne', order: 'cyclique', factions: true, mode: 'conquete', ...opts }, f); s.cycle = f.map((_, i) => i); s.turn = 3;
+    s.owner.fill(NEUTRAL); s.armies.fill(2); for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; } return s;
+  };
+  const play = (s: GameState, ...o: Partial<Orders>[]) => resolveTurn(s, s.players.map((_, p) => sanitize(s, p, { ...none, ...o[p] })));
+  it('les Corbeaux gagnent 1 par combat entre deux autres, pas les leurs ni ceux contre les neutres, et 3 au plus', () => {
+    const s = trio(['corbeaux', 'aucun', 'aucun'], { brest: [0, 9], rennes: [1, 30], vitre: [2, 9] });
+    const r = play(s, { moves: [mv('brest', 'lesneven', 4)] }, { moves: [mv('rennes', 'vitre', 2), mv('rennes', 'fougeres', 4)] }, { moves: [mv('vitre', 'rennes', 1)] }).state;
+    expect([viewFor(r, 0).gains, viewFor(r, 0).income]).toEqual([2, 7]); expect(viewFor(play(r).state, 0).income).toBe(5); expect(viewFor(r, 1).gains).toBeUndefined();
+    s.players[0].gains = 9; expect(viewFor(s, 0).income).toBe(8);
+  });
+  it('les Régicides frappent à 0,7 le seul joueur en tête, et plus personne quand c’est eux', () => {
+    const p = { rennes: [0, 20], vitre: [1, 20], fougeres: [1, 1] } as Record<string, [number, number]>, hit = (s: GameState) => 20 - play(s, { moves: [mv('rennes', 'vitre', 10)] }).state.armies[at('vitre')];
+    const s = trio(['regicides', 'aucun'], p); expect(viewFor(s, 0).crown).toEqual([1]); expect(viewFor(s, 1).crown).toBeUndefined(); expect(hit(s)).toBe(7);
+    const tie = trio(['regicides', 'aucun'], { ...p, brest: [0, 1] }); expect(viewFor(tie, 0).crown).toEqual([]); expect(hit(tie)).toBe(6);
+  });
+  it('les Ermites touchent +3 jusqu’à 9 territoires', () => {
+    const s = trio(['ermites', 'aucun'], { brest: [1, 5] }), T = map.territories, one = map.regions.map((r) => r.members[0]).concat(map.regions.map((r) => r.members[1])).filter((t) => t !== undefined && t !== at('brest'));
+    const give = (n: number) => { s.owner.forEach((o, t) => { if (o === 0) s.owner[t] = NEUTRAL; }); one.slice(0, n).forEach((t) => { s.owner[t] = 0; }); return viewFor(s, 0).income - map.regions.filter((r) => r.members.every((t) => s.owner[t] === 0)).reduce((a, r) => a + r.value, 0); };
+    expect(T.length).toBeGreaterThan(20); expect([give(9), give(10)]).toEqual([8, 5]);
+  });
+  it('le Phénix renaît une fois avec 8 armées, sur un neutre, puis meurt pour de bon', () => {
+    let s = trio(['aucun', 'phenix', 'aucun'], { rennes: [0, 30], vitre: [1, 1], quimper: [2, 5] }); s.players[1].pieces = 2;
+    const r = play(s, { moves: [mv('rennes', 'vitre', 9)] }), home = r.state.owner.indexOf(1);
+    expect(r.state.players[1]).toMatchObject({ alive: true, reborn: true, pieces: 2 }); expect([r.state.owner.filter((o) => o === 1).length, r.state.armies[home], s.owner[home]]).toEqual([1, 8, NEUTRAL]); expect(r.state.winner).toBeNull();
+    for (const p of [0, 2]) { const e = r.seen[p].find((x) => x.k === 'renait') as any; expect(e.t === undefined).toBe(viewFor(r.state, p).owner[home] === UNKNOWN); }
+    s = r.state; const next = map.territories[home].adj[0]; s.owner[next] = 0; s.armies[next] = 60; s.armies[home] = 1;
+    const end = play(s, { moves: [{ from: next, to: home, n: 50 }] }).state; expect(end.players[1].alive).toBe(false);
+  });
+});
+describe('les Changelins', () => {
+  const start = (p: Record<string, [number, number]>, f: any[] = ['aucun', 'changelins'], opts: Partial<Settings> = {}) => {
+    const s = createGame(2, 1, { mapId: 'bretagne', order: 'cyclique', factions: true, mode: 'conquete', ...opts }, f); s.cycle = [0, 1]; s.turn = 3; s.players[1].guise = 'bastion';
+    s.owner.fill(NEUTRAL); s.armies.fill(2); map.territories.forEach((t) => { s.armies[at(t.id)] = t.neutral; }); for (const [k, [o, a]] of Object.entries(p)) { s.owner[at(k)] = o; s.armies[at(k)] = a; } return s;
+  };
+  const N = (id: string) => map.territories[at(id)].neutral;
+  it('passent pour des neutres sur la carte et sous un autre nom dans la liste', () => {
+    const s = start({ rennes: [0, 9], vitre: [1, 25] }), v = viewFor(s, 0), w = viewFor(s, 1);
+    expect([v.owner[at('vitre')], v.armies[at('vitre')], v.players[1].faction, v.disguised]).toEqual([NEUTRAL, N('vitre'), 'bastion', undefined]); expect([w.owner[at('vitre')], w.armies[at('vitre')], w.players[1].faction, w.disguised]).toEqual([1, 25, 'changelins', true]);
+  });
+  it('renforts, conquêtes, attaques ratées et coffres pris sous les yeux d’un autre ne se voient pas', () => {
+    const make = () => { const s = start({ rennes: [0, 9], vitre: [1, 25] }, undefined, { creep: true }); s.creeps = [at('fougeres')]; s.armies[at('fougeres')] = CREEP_ARMIES; s.armies[at('bain')] = 12; s.players.forEach((p) => { p.chests = s.creeps; }); return s; };
+    const s = make(), quiet = run(make(), {}), r = run(s, {}, { deploy: [{ t: at('vitre'), n: 5 }], moves: [mv('vitre', 'fougeres', 10), ...(map.territories[at('vitre')].adj.includes(at('bain')) ? [mv('vitre', 'bain', 5)] : [])] });
+    expect(r.state.owner[at('fougeres')]).toBe(1); expect(r.state.players[1].cards).toHaveLength(1);
+    expect(r.seen[0]).toEqual(quiet.seen[0]); expect(viewFor(r.state, 0)).toEqual(viewFor(quiet.state, 0));
+  });
+  it('attaqués, ils se battent avec leurs vraies armées sans être nommés', () => {
+    const r = run(start({ rennes: [0, 9], vitre: [1, 25] }), { moves: [mv('rennes', 'vitre', 9)] }), e = r.seen[0].find((x) => x.k === 'move') as any;
+    expect(e).toMatchObject({ result: 'echec', def: NEUTRAL, lostA: 9, lostD: N('vitre') }); expect(r.state.armies[at('vitre')]).toBe(20);
+    expect([viewFor(r.state, 0).owner[at('vitre')], viewFor(r.state, 0).armies[at('vitre')]]).toEqual([NEUTRAL, 0]); expect((r.seen[1].find((x) => x.k === 'move') as any).lostD).toBe(5);
+  });
+  it('se révèlent à leur première attaque contre un joueur, ou contre une colline', () => {
+    const r = run(start({ rennes: [0, 9], vitre: [1, 25] }), {}, { moves: [mv('vitre', 'rennes', 3)] });
+    expect(r.seen[0].map((e) => e.k)).toEqual(['demasque', 'move']); expect(viewFor(r.state, 0).players[1].faction).toBe('changelins'); expect(viewFor(r.state, 0).owner[at('vitre')]).toBe(1); expect(viewFor(r.state, 1).disguised).toBeUndefined();
+    const s = start({ rennes: [0, 9], quimper: [1, 5] }, undefined, { mode: 'collines' }), h = map.hills[0], near = map.territories[h].adj[0]; s.owner[near] = 1; s.armies[near] = 20;
+    expect(viewFor(run(s, {}, { moves: [{ from: near, to: h, n: 20 }] }).state, 0).players[1].faction).toBe('changelins');
+  });
+  it('ne donnent rien aux Corbeaux ni aux Régicides tant qu’ils sont cachés', () => {
+    const s = createGame(3, 1, { mapId: 'bretagne', factions: true, mode: 'conquete' }, ['corbeaux', 'aucun', 'changelins']); s.turn = 3; s.owner.fill(NEUTRAL); s.owner[at('brest')] = 0; s.owner[at('rennes')] = 1; s.armies[at('rennes')] = 9; s.owner[at('vitre')] = 2;
+    const r = resolveTurn(s, [none, sanitize(s, 1, { ...none, moves: [mv('rennes', 'vitre', 1)] }), none]).state; expect(viewFor(r, 0).income).toBe(5);
+    const k = start({ rennes: [0, 9], vitre: [1, 5], fougeres: [1, 5] }, ['regicides', 'changelins']); expect(viewFor(k, 0).crown).toEqual([]);
+  });
+  it('ne sont proposés qu’avec le vrai brouillard', () => {
+    const got = (fog: Settings['fog']) => { for (let seed = 0; seed < 60; seed++) if (createGame(4, seed, { factions: true, fog }).players.some((p) => p.offer!.includes('changelins'))) return true; return false; };
+    expect([got('normal'), got('leger'), got('aucun')]).toEqual([true, false, false]);
+  });
+  it('sur des parties entières, rien ne les nomme avant qu’ils se révèlent, et le journal redonne toujours la vue', () => {
+    let hidden = 0;
+    for (const mode of ['conquete', 'collines'] as const) for (let seed = 1; seed < 16; seed++) {
+      let s = createGame(4, seed, { factions: true, creep: true, mode }, ['changelins', 'phenix', 'regicides', seed % 2 ? 'changelins' : 'corbeaux']); const bare = new Set<number>();
+      for (let k = 0; k < 25 && s.winner === null; k++) {
+        const v = s.players.map((_, p) => viewFor(s, p)), o = v.map((x, p) => sanitize(s, p, botOrders(x, GENES, Math.random))), r = resolveTurn(s, o); expect(resolveTurn(s, o, false).state).toEqual(r.state);
+        for (const e of r.all) if (e.k === 'demasque') bare.add(e.p);
+        s.players.forEach((_, p) => {
+          const w = viewFor({ ...r.state, scouting: [] }, p), a = v[p].owner.slice(), b = v[p].armies.slice(); for (const e of r.seen[p]) for (const [t, q, n] of e.patch) { a[t] = q; b[t] = n; } expect(a).toEqual(w.owner); expect(b).toEqual(w.armies);
+          if (!w.players[p].alive || w.winner !== null) return;
+          r.state.players.forEach((pl, q) => { if (q === p || pl.faction !== 'changelins' || !pl.alive || bare.has(q)) return; hidden++; expect(w.owner).not.toContain(q); expect(w.players[q].faction).not.toBe('changelins'); expect(r.seen[p].some((e) => ('p' in e && e.p === q) || (e.k === 'move' && e.def === q))).toBe(false); });
+        });
+        s = r.state;
+      }
+    }
+    expect(hidden).toBeGreaterThan(200);
+  });
+});
