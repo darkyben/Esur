@@ -26,7 +26,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   // Ce qu'il faut tenir pour gagner : les collines pour tous, ou ma mission, que les autres ignorent comme j'ignore la leur.
   const goals = v.mission ?? hills, goal = new Set(goals), held = goals.filter((t) => v.owner[t] === me).length;
   const { twice, flying, noZones, perGain = 0 } = FACTIONS[v.players[me].faction];
-  const attackOn = (t: number) => attackRate(cfg, v.players[me].faction, v.owner[t]), wildDefense = wildDefenseRate(cfg, v.players[me].faction);
+  const attackOn = (t: number) => attackRate(cfg, v.players[me].faction, v.owner[t], v.crown), wildDefense = wildDefenseRate(cfg, v.players[me].faction);
   const enemyAt = (t: number) => v.owner[t] >= 0 && v.owner[t] !== me;
   const guess = g.guess + v.turn * g.guessGrow;
   const army = v.armies.map((a, t) => a ?? (v.owner[t] >= 0 ? guess * (FACTIONS[v.players[v.owner[t]].faction].hidden ? g.hidden : 1) : terr[t].neutral));

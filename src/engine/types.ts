@@ -3,7 +3,7 @@ export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart'
 export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete' | 'mission';
 export type WinBy = 'collines' | 'elimination' | 'mission';
-export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque';
+export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque' | 'corbeaux' | 'regicides' | 'ermites' | 'changelins' | 'phenix';
 
 /** Pouvoirs passifs d'un peuple. Aucun ne demande de choix pendant le tour. */
 export interface FactionDef {
@@ -16,6 +16,11 @@ export interface FactionDef {
   /** Défense que lui opposent les neutres. */ wildDefense?: number;
   /** Défense d'une région dont aucune armée n'est partie ce tour. */ steady?: number;
   /** Renforts par conquête du tour précédent. */ perGain?: number;
+  /** Renforts par combat du tour précédent entre deux autres joueurs, avec ce maximum. */ feast?: number;
+  /** Attaque contre le joueur qui a le plus de territoires, sauf si c'est lui. */ regicide?: number;
+  /** Renforts en plus sous un certain nombre de territoires. */ small?: { under: number; income: number };
+  /** Vu comme un neutre jusqu'à sa première attaque contre un joueur ou une colline. */ disguise?: boolean;
+  /** Une fois par partie, revient avec ce nombre d'armées après avoir tout perdu. */ rebirth?: number;
   /** Ne touche pas les bonus de zone. */ noZones?: boolean;
   /** Ses transferts traversent ses propres régions. */ flying?: boolean;
   /** Une armée reste toujours sur place. */ guard?: boolean;
@@ -50,7 +55,9 @@ export interface Settings {
 }
 
 export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'; turn: number; hill?: number }
-export interface PlayerState { alive: boolean; /** Mode Mission : ses territoires à tenir. Secret, voir `viewFor`. */ mission?: number[]; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number; /** tour d'élimination */ out?: number }
+export interface PlayerState { alive: boolean; /** Mode Mission : ses territoires à tenir. Secret, voir `viewFor`. */ mission?: number[]; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes ou combats du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number;
+  /** Déguisement : le peuple que les autres lisent à la place du vrai, et s'il est tombé. */ guise?: FactionId; bare?: boolean;
+  /** A déjà utilisé sa renaissance. */ reborn?: boolean; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number;
   /** -1 = neutre */
@@ -61,8 +68,13 @@ export interface GameState {
   scouting: number[];
   /** Territoires dont le coffre n'a pas encore été pris. Absent : partie d'avant le mode Creep. */
   creeps?: number[];
+  /** Ce que les autres croient voir là où un joueur déguisé est passé : effectif apparent, et ceux qui connaissent le vrai. */
+  decoy?: Record<number, Decoy>;
+  /** Mondes imaginés par l'IA seulement : le ou les joueurs en tête, quand on le sait. */
+  crown?: number[];
   winner: number | null; winBy?: WinBy;
 }
+export interface Decoy { n: number; who: number[] }
 
 export interface Move { from: number; to: number; n: number }
 export interface PlayedCard { id: number; target?: number; target2?: number }
@@ -76,6 +88,10 @@ export type GameEvent =
   | { k: 'move'; p: number; from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
   | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
   | { k: 'elimine'; p: number }
+  /** Un joueur déguisé se révèle à tous. */
+  | { k: 'demasque'; p: number }
+  /** Renaissance. `t` : absent pour ceux qui ne voient pas la région. */
+  | { k: 'renait'; p: number; t?: number; n: number }
   /** Un changement aperçu sans en connaître la cause (colline, brouillard léger). */
   | { k: 'vue'; p: -1 }
   /** `hill` : territoire du coffre (une colline dans les anciennes parties, un creep sinon). */
@@ -89,7 +105,7 @@ export interface View {
   settings: Settings; turn: number; me: number;
   owner: number[]; armies: (number | null)[];
   /** `hush` : son peuple reste secret jusqu'à la fin du premier tour. */
-  players: { alive: boolean; faction: FactionId; out?: number; hush?: true }[];
+  players: { alive: boolean; faction: FactionId; out?: number; hush?: true; reborn?: true }[];
   /** Peuples proposés, tant que je n'ai pas choisi. */
   offer?: FactionId[];
   cards: Card[]; pieces: number; income: number;
@@ -97,6 +113,9 @@ export interface View {
   mission?: number[];
   /** Partie finie : la mission de chacun est révélée. */
   missions?: number[][];
+  /** Mon compteur du tour précédent, si mon peuple en vit. */ gains?: number;
+  /** Je passe encore pour un neutre. */ disguised?: true;
+  /** Régicides : les joueurs en tête, contre qui mon bonus compte. Vide si c'est moi. */ crown?: number[];
   /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */
   creeps?: number[];
   winner: number | null; winBy?: WinBy;

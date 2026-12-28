@@ -10,6 +10,7 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 - **Conquête** (par défaut) : le dernier en jeu gagne.
 - Les règles de base sont celles de war.app : attaque 0,6, défense 0,7, sans hasard, toutes les armées d’un territoire peuvent partir (option « garde » pour en laisser une), 5 armées par tour plus le bonus de chaque zone tenue en entier.
 - **Peuples** (option, à l’essai) : au tout début du premier tour, chacun choisit entre trois peuples tirés au hasard. Le tirage est fait une seule fois, par le serveur, et deux joueurs peuvent avoir le même. Le choix reste secret jusqu’à la résolution. Les IA et les absents choisissent dans leur tirage (`botFaction` dans `src/ai/bot.ts`). Pour ajouter un peuple : une ligne dans `FACTIONS`, puis son nom dans `PLAYABLE` quand il est prêt pour les joueurs. La Traque attaque à 1 contre les neutres et les creeps (`wild`), à 0,5 contre les joueurs.
+- **Les Changelins** (`disguise`) : leurs territoires passent pour des neutres jusqu’à leur première attaque contre un joueur ou une colline. L’état garde dans `decoy` ce que les autres croient voir, et `project`, `viewFor` et `emit` sont les seuls endroits qui en tiennent compte. La liste des joueurs montre un autre peuple tiré au hasard. Tout pouvoir qui réagit à un joueur doit traiter un joueur déguisé comme un neutre (`disguised`), sinon il le trahit. Ils ne sont pas proposés en brouillard léger ni sans brouillard.
 
 ## Comptes et historique
 
