@@ -1,0 +1,484 @@
+//! Règles du jeu, copie de src/engine/engine.ts sans les journaux de résolution (`watch: false`).
+//! Même ordre des tirages au sort, même ordre des calculs : `npm run parite` le vérifie.
+use crate::calc::Rng;
+use crate::data::*;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Card { pub id: i32, pub kind: Kind, pub fragment: bool, pub turn: i32, pub hill: Option<u16> }
+#[derive(Clone, Debug)]
+pub struct Player {
+    pub alive: bool, pub mission: Option<Arc<Vec<usize>>>, pub chests: Option<Set>, pub faction: u8, pub offer: Option<Arc<Vec<u8>>>,
+    pub cards: Vec<Card>, pub pieces: i32, pub gains: Option<i32>, pub guise: Option<u8>, pub bare: Option<bool>, pub reborn: Option<bool>, pub out: Option<i32>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Decoy { pub n: i32, pub who: Vec<u8> }
+#[derive(Clone, Debug)]
+pub struct State {
+    pub turn: i32, pub rng: Rng, pub owner: Vec<i8>, pub armies: Vec<i32>, pub players: Vec<Player>, pub cycle: Vec<u8>, pub scouting: Vec<u8>,
+    pub creeps: Option<Set>, pub decoy: Option<BTreeMap<u16, Decoy>>, pub crown: Option<Vec<u8>>, pub winner: Option<u8>, pub win_by: Option<WinBy>,
+}
+/// Une cible absente ou qui n'est pas un entier vaut `NO`, toujours refusée par `sanitize`.
+pub const NO: i32 = i32::MIN;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Played { pub id: i32, pub target: i32, pub target2: i32 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Deploy { pub t: i32, pub n: i32 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Move { pub from: i32, pub to: i32, pub n: i32 }
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Orders { pub cards: Vec<Played>, pub deploy: Vec<Deploy>, pub moves: Vec<Move> }
+#[derive(Clone, Copy, Debug)]
+pub struct Seen { pub alive: bool, pub faction: u8, pub out: Option<i32>, pub hush: bool, pub reborn: bool }
+#[derive(Clone, Debug)]
+pub struct View {
+    pub turn: i32, pub me: usize, pub owner: Vec<i8>, pub armies: Vec<i32>, pub players: Vec<Seen>, pub offer: Option<Arc<Vec<u8>>>,
+    pub cards: Vec<Card>, pub pieces: i32, pub income: i32, pub mission: Option<Arc<Vec<usize>>>, pub missions: Option<Vec<Vec<usize>>>,
+    pub gains: Option<i32>, pub disguised: bool, pub crown: Option<Vec<u8>>, pub creeps: Option<Set>, pub winner: Option<u8>, pub win_by: Option<WinBy>,
+}
+
+#[inline] pub fn round(v: f64) -> f64 { (v + 0.5 + 1e-9).floor() }
+fn closest(d: &[u8], h: &[usize]) -> f64 { h.iter().map(|&u| d[u]).min().map_or(f64::INFINITY, |x| x as f64) }
+fn spread(v: &[f64]) -> f64 { v.iter().copied().fold(f64::NEG_INFINITY, f64::max) - v.iter().copied().fold(f64::INFINITY, f64::min) }
+
+pub fn offered(cfg: &Settings) -> Vec<u8> { data().playable.iter().copied().filter(|&f| !faction(f).disguise || cfg.fog == Fog::Normal).collect() }
+
+pub fn deal(map: &Map, count: usize, s: &mut Rng, hills_matter: bool) -> Vec<Vec<usize>> {
+    let (n, dealt) = (map.n, data().dealt);
+    let all: Vec<usize> = (0..n).filter(|&t| !map.t[t].hill).collect();
+    let (mut best, mut bs) = (vec![], f64::INFINITY);
+    for _ in 0..40 {
+        let mut hands: Vec<Vec<usize>> = vec![vec![]; count];
+        let mut taken: Vec<(usize, usize)> = vec![];
+        for i in 0..dealt { for j in 0..count {
+            let p = if i % 2 == 1 { count - 1 - j } else { j };
+            let (mut pick, mut ps) = (None, -1i32);
+            for _ in 0..7 {
+                let t = all[s.below(all.len())];
+                if taken.iter().any(|&(u, _)| u == t) || hands[p].iter().any(|&u| map.t[u].region == map.t[t].region) { continue }
+                let d = taken.iter().filter(|x| x.1 != p).map(|&(u, _)| map.d(t)[u] as i32).fold(5, i32::min);
+                if d > ps { ps = d; pick = Some(t) }
+            }
+            let t = pick.unwrap_or_else(|| *all.iter().find(|&&t| !taken.iter().any(|&(u, _)| u == t)).unwrap());
+            hands[p].push(t); taken.push((t, p));
+        } }
+        let (mut room, mut hill) = (vec![0.0; count], vec![0.0; count]);
+        for t in 0..n {
+            let d: Vec<f64> = hands.iter().map(|h| closest(map.d(t), h)).collect();
+            let m = d.iter().copied().fold(f64::INFINITY, f64::min);
+            let w = d.iter().filter(|&&x| x == m).count() as f64;
+            for p in 0..count { if d[p] == m { room[p] += 1.0 / (w * (1.0 + m)) } }
+        }
+        if hills_matter { for p in 0..count { for &c in &map.hills { hill[p] += 1.0 / (1.0 + closest(map.d(c), &hands[p])) } } }
+        let gap = |v: &[f64]| { let a = v.iter().fold(0.0, |x, y| x + y) / count as f64; if a != 0.0 { spread(v) / a } else { 0.0 } };
+        let mut near = 0i32;
+        for &(t, p) in &taken { for &(u, q) in &taken { let d = map.d(t)[u] as i32; if p < q && d < 3 { near += 3 - d } } }
+        let score = gap(&room) + gap(&hill) * 0.6 + near as f64 * 0.4;
+        if score < bs { bs = score; best = hands }
+    }
+    best
+}
+
+pub fn create_game(c: &Ctx, count: usize, seed: i32, factions: Option<&[u8]>, slots: Option<&[usize]>) -> State {
+    let (cfg, map, d) = (&c.cfg, c.map, data());
+    let mut rng = Rng(seed);
+    let dealt; let starts = match map.starts.get(&count) { Some(s) => s, None => { dealt = deal(map, count, &mut rng, cfg.mode == Mode::Collines); &dealt } };
+    let order: Vec<usize> = match slots { Some(s) => s.to_vec(), None => { let mut a: Vec<usize> = (0..starts.len()).collect(); rng.shuffle(&mut a); a } };
+    let (mut owner, mut armies) = (vec![NEUTRAL; map.n], map.neutrals.clone());
+    for (p, &slot) in order.iter().enumerate() { for &t in &starts[slot] { owner[t] = p as i8; armies[t] = cfg.start_armies } }
+    let mut cycle: Vec<u8> = (0..count as u8).collect(); rng.shuffle(&mut cycle);
+    let mut players: Vec<Player> = (0..count).map(|i| Player {
+        alive: true, faction: if cfg.factions { factions.and_then(|f| f.get(i).copied()).unwrap_or(d.none) } else { d.none },
+        mission: None, chests: None, offer: None, cards: vec![], pieces: 0, gains: None, guise: None, bare: None, reborn: None, out: None,
+    }).collect();
+    let mut creeps = None;
+    if cfg.creep {
+        let set = place_creeps(map, starts, &mut rng);
+        for t in set.iter() { armies[t] = d.creep_armies }
+        for p in &mut players { p.chests = Some(set) }
+        creeps = Some(set);
+    }
+    if cfg.mode == Mode::Mission {
+        let homes: Vec<&[usize]> = order.iter().map(|&s| &starts[s][..]).collect();
+        for (p, m) in deal_missions(map, &homes, creeps.as_ref(), &mut rng).into_iter().enumerate() { players[p].mission = Some(Arc::new(m)) }
+    }
+    if cfg.factions && factions.is_none() { for p in &mut players { let mut l = offered(cfg); rng.shuffle(&mut l); l.truncate(d.offer_size); p.offer = Some(Arc::new(l)) } }
+    State { turn: 1, rng, owner, armies, players, cycle, scouting: vec![], creeps, decoy: None, crown: None, winner: None, win_by: None }
+}
+
+fn deal_missions(map: &Map, homes: &[&[usize]], creeps: Option<&Set>, s: &mut Rng) -> Vec<Vec<usize>> {
+    let starts: Set = homes.iter().flat_map(|h| h.iter().copied()).collect();
+    let span = (0..map.n).map(|t| *map.d(t).iter().max().unwrap()).max().unwrap() as f64;
+    let pool: Vec<usize> = (0..map.n).filter(|&t| !starts.has(t) && !creeps.is_some_and(|c| c.has(t))).collect();
+    let to = |h: &[usize], t: usize| closest(map.d(t), h);
+    let effort = |p: usize, m: &[usize]| m.iter().fold(0.0, |a, &t| {
+        let d = to(homes[p], t);
+        let other = homes.iter().enumerate().filter(|x| x.0 != p).map(|(_, h)| to(h, t)).fold(f64::INFINITY, f64::min);
+        a + d + (d - other).max(0.0) * 0.5
+    });
+    let (mut best, mut bs) = (vec![], f64::INFINITY);
+    for _ in 0..60 {
+        let mut used = Set::default(); let mut out: Vec<Vec<usize>> = vec![];
+        for home in homes {
+            let mut m: Vec<usize> = vec![];
+            let mut gap = crate::calc::jround(span * 0.35).max(2.0) as i32; let mut miss = 0;
+            while m.len() < data().mission_size {
+                if miss > 60 && gap > 0 { gap -= 1; miss = 0 }
+                let t = pool[s.below(pool.len())];
+                if used.has(t) || (gap > 0 && (to(home, t) < 2.0 || m.iter().any(|&u| (map.d(t)[u] as i32) < gap || map.t[u].region == map.t[t].region))) { miss += 1; continue }
+                m.push(t); used.add(t); miss += 1;
+            }
+            m.sort(); out.push(m);
+        }
+        let e: Vec<f64> = out.iter().enumerate().map(|(p, m)| effort(p, m)).collect();
+        let score = spread(&e);
+        if score < bs { bs = score; best = out }
+    }
+    best
+}
+fn mission_winner(s: &State, order: &[usize]) -> Option<usize> {
+    let size = |p: usize| { let (mut land, mut arm) = (0i64, 0i64); for (t, &o) in s.owner.iter().enumerate() { if o == p as i8 { land += 1; arm += s.armies[t] as i64 } } land * 1_000_000 + arm };
+    let mut l: Vec<usize> = order.iter().copied().filter(|&p| s.players[p].alive && s.players[p].mission.as_ref().is_some_and(|m| m.iter().all(|&t| s.owner[t] == p as i8))).collect();
+    l.sort_by_key(|&p| -size(p));
+    l.first().copied()
+}
+pub fn must_choose(s: &State, p: usize) -> bool { let q = &s.players[p]; s.turn == 1 && s.winner.is_none() && q.alive && q.offer.is_some() && q.faction == data().none }
+fn hushed(s: &State) -> bool { s.turn == 1 && s.winner.is_none() && s.players.iter().any(|p| p.offer.is_some()) }
+
+fn place_creeps(map: &Map, starts: &[Vec<usize>], s: &mut Rng) -> Set {
+    let n = map.n;
+    let want = (starts.len() as f64).max(crate::calc::jround(n as f64 * data().creep_share)) as usize;
+    let mut near = vec![0.0; starts.len()]; let mut out: Vec<usize> = vec![];
+    let from = |t: usize| -> Vec<f64> { starts.iter().map(|h| closest(map.d(t), h)).collect() };
+    let low = |d: &[f64]| d.iter().copied().fold(f64::INFINITY, f64::min);
+    let mut pool: Vec<usize> = (0..n).filter(|&t| !map.t[t].hill && low(&from(t)) >= 2.0).collect();
+    s.shuffle(&mut pool);
+    while out.len() < want && !pool.is_empty() {
+        let (mut best, mut bs) = (0, f64::NEG_INFINITY);
+        for &t in pool.iter().take(40) {
+            let d = from(t); let m = low(&d);
+            let gap = out.iter().map(|&u| map.d(t)[u] as f64).fold(4.0, f64::min);
+            let share: Vec<f64> = near.iter().enumerate().map(|(p, &v)| v + if d[p] == m { 1.0 / (m * d.iter().filter(|&&x| x == m).count() as f64) } else { 0.0 }).collect();
+            let score = gap - 2.0 * spread(&share);
+            if score > bs { bs = score; best = t }
+        }
+        let d = from(best); let m = low(&d); let k = d.iter().filter(|&&x| x == m).count() as f64;
+        for (p, &x) in d.iter().enumerate() { if x == m { near[p] += 1.0 / (m * k) } }
+        out.push(best);
+        let i = pool.iter().position(|&t| t == best).unwrap(); pool.remove(i);
+        let k = pool.len().min(40); pool.rotate_left(k);
+    }
+    out.into_iter().collect()
+}
+
+pub fn income_of(c: &Ctx, owner: &[i8], q: &Player, p: usize) -> i32 {
+    let f = faction(q.faction); let gains = q.gains.unwrap_or(0); let me = p as i8;
+    let mut v = c.cfg.base_income + f.income + (gains as f64 * f.per_gain).floor() as i32 + f.feast.min(gains);
+    if let Some(s) = &f.small { if (owner.iter().filter(|&&o| o == me).count() as i32) < s.under { v += s.income } }
+    if !f.no_zones { for r in &c.map.regions { if r.members.iter().all(|&t| owner[t] == me) { v += r.value } } }
+    if c.cfg.mode == Mode::Collines { for &t in &c.map.hills { if owner[t] == me { v += c.cfg.hill_income } } }
+    v.max(0)
+}
+#[inline] pub fn guard_of(c: &Ctx, f: u8) -> i32 { (c.cfg.guard || faction(f).guard) as i32 }
+
+pub fn flight_path(map: &Map, owner: &[i8], p: usize, from: usize, to: usize) -> bool {
+    let p = p as i8;
+    if owner[from] != p || owner[to] != p { return false }
+    let mut seen = Set::default(); seen.add(from); let mut q = vec![from];
+    while let Some(u) = q.pop() { for &a in &map.t[u].adj { if owner[a] == p && !seen.has(a) { if a == to { return true } seen.add(a); q.push(a) } } }
+    false
+}
+
+#[inline]
+pub fn attack_rate(cfg: &Settings, f: u8, owner: i8, crown: Option<&[u8]>) -> f64 {
+    let f = faction(f);
+    (if owner == NEUTRAL { f.wild } else if owner >= 0 && crown.is_some_and(|c| c.contains(&(owner as u8))) { f.regicide } else { None }).or(f.attack).unwrap_or(cfg.attack)
+}
+fn leaders(s: &State) -> Vec<u8> {
+    let mut n = vec![0; s.players.len()];
+    for &o in &s.owner { if o >= 0 { n[o as usize] += 1 } }
+    for p in 0..n.len() { if disguised(s, p as i8) { n[p] = 0 } }
+    let m = *n.iter().max().unwrap();
+    if m > 0 { (0..n.len()).filter(|&p| n[p] == m).map(|p| p as u8).collect() } else { vec![] }
+}
+fn crown_for(lead: &[u8], p: usize) -> &[u8] { if lead.contains(&(p as u8)) { &[] } else { lead } }
+#[inline] pub fn wild_defense_rate(cfg: &Settings, f: u8) -> f64 { faction(f).wild_defense.unwrap_or(cfg.defense) }
+
+pub struct Fight { pub lost_a: f64, pub lost_d: f64, pub captured: bool }
+#[inline]
+pub fn fight(n: f64, d: f64, attack: f64, defense: f64, guard: bool) -> Fight {
+    let mut lost_d = d.min(round(n * attack)); let lost_a = n.min(round(d * defense));
+    let captured = lost_d == d && lost_a < n;
+    if guard && lost_d == d && lost_a == n { lost_d = (d - 1.0).max(0.0) }
+    Fight { lost_a, lost_d, captured }
+}
+
+#[inline]
+pub fn disguised(s: &State, p: i8) -> bool { p >= 0 && { let q = &s.players[p as usize]; faction(q.faction).disguise && q.bare != Some(true) && q.alive && s.winner.is_none() } }
+fn sham_of(c: &Ctx, s: &State, t: usize) -> Option<Decoy> {
+    let o = s.owner[t]; let d = s.decoy.as_ref().and_then(|d| d.get(&(t as u16)));
+    if disguised(s, o) { return Some(Decoy { n: d.map_or(c.map.t[t].neutral, |d| d.n), who: vec![o as u8] }) }
+    d.cloned()
+}
+fn fooled(s: &State, p: usize, who: &[u8]) -> bool { s.winner.is_none() && s.players[p].alive && !who.contains(&(p as u8)) }
+
+pub fn visible_set(c: &Ctx, s: &State, p: usize) -> Set {
+    let map = c.map;
+    if c.cfg.fog == Fog::Aucun || s.winner.is_some() || !s.players[p].alive { return Set::full(map.n) }
+    let mut v = Set::default();
+    for t in 0..map.n { if s.owner[t] == p as i8 { v.add(t); v.join(&map.t[t].near) } }
+    if s.scouting.contains(&(p as u8)) { let near = v; for t in near.iter() { v.join(&map.t[t].near) } }
+    v
+}
+fn masked(s: &State, who: i8, p: usize) -> bool { who >= 0 && who != p as i8 && s.winner.is_none() && s.players[p].alive && faction(s.players[who as usize].faction).hidden }
+fn project(c: &Ctx, s: &State, p: usize, vis: &Set, hush: bool) -> (Vec<i8>, Vec<i32>) {
+    let (map, light) = (c.map, c.cfg.fog == Fog::Leger); let hills = c.cfg.mode == Mode::Collines;
+    let hid: u32 = if hush { 0 } else { (0..s.players.len()).filter(|&i| masked(s, i as i8, p)).fold(0, |a, i| a | 1 << i) };
+    let mut owner = if light { s.owner.clone() } else { vec![UNKNOWN; map.n] }; let mut armies = vec![HIDDEN; map.n];
+    if hills { for &t in &map.hills { owner[t] = s.owner[t] } }
+    for t in vis.iter() { let o = s.owner[t]; owner[t] = o; if o < 0 || hid >> o & 1 == 0 { armies[t] = s.armies[t] } }
+    if !hush && (s.decoy.is_some() || (0..s.players.len()).any(|i| disguised(s, i as i8))) {
+        for t in 0..map.n {
+            if owner[t] == UNKNOWN { continue }
+            let Some(sham) = sham_of(c, s, t) else { continue };
+            if !fooled(s, p, &sham.who) { continue }
+            owner[t] = NEUTRAL; if vis.has(t) { armies[t] = sham.n }
+        }
+    }
+    (owner, armies)
+}
+
+/// `p` voit-il le territoire `t` ? Même réponse que `visible_set`, pour un seul territoire.
+fn sees(c: &Ctx, s: &State, p: usize, t: usize) -> bool {
+    if c.cfg.fog == Fog::Aucun || s.winner.is_some() || !s.players[p].alive { return true }
+    let me = p as i8; let near = |t: usize| s.owner[t] == me || c.map.t[t].adj.iter().any(|&a| s.owner[a] == me);
+    near(t) || (s.scouting.contains(&(p as u8)) && c.map.t[t].adj.iter().any(|&a| near(a)))
+}
+/// Seuls les coffres déjà pris demandent un examen : le joueur a-t-il pu voir la prise ?
+fn known_chests(c: &Ctx, s: &State, p: usize) -> Set {
+    let left = s.creeps.unwrap_or_default();
+    let mut known = s.players[p].chests.unwrap_or(left);
+    if known.within(&left) { return known }
+    for t in known.minus(&left).iter() {
+        let keep = !(c.cfg.fog == Fog::Leger || sees(c, s, p, t)) || (p as i8 != s.owner[t] && disguised(s, s.owner[t]) && fooled(s, p, &[]));
+        if !keep { known.del(t) }
+    }
+    known
+}
+fn note_chests(c: &Ctx, s: &mut State) {
+    let Some(left) = s.creeps else { return };
+    for p in 0..s.players.len() { if s.players[p].chests.is_some_and(|x| x.len() > left.len()) { let k = known_chests(c, s, p); s.players[p].chests = Some(k) } }
+}
+fn card_id(q: &Player) -> i32 { q.cards.iter().fold(0, |a, c| a.max(c.id)) + 1 }
+
+pub fn view_for(c: &Ctx, s: &State, p: usize) -> View {
+    let vis = visible_set(c, s, p); let hush = hushed(s); let (owner, armies) = project(c, s, p, &vis, hush);
+    let me = &s.players[p]; let none = data().none;
+    View {
+        turn: s.turn, me: p, owner, armies,
+        players: s.players.iter().enumerate().map(|(i, q)| if hush && i != p { Seen { alive: q.alive, faction: none, out: q.out, hush: true, reborn: false } }
+            else { Seen { alive: q.alive, faction: if disguised(s, i as i8) && fooled(s, p, &[i as u8]) { q.guise.unwrap_or(none) } else { q.faction }, out: q.out, hush: false, reborn: q.reborn == Some(true) } }).collect(),
+        offer: if must_choose(s, p) { me.offer.clone() } else { None },
+        cards: me.cards.clone(), pieces: me.pieces, income: if me.alive { income_of(c, &s.owner, me, p) } else { 0 },
+        gains: me.gains, disguised: disguised(s, p as i8),
+        crown: if faction(me.faction).regicide.is_some_and(|x| x != 0.0) { Some(crown_for(&leaders(s), p).to_vec()) } else { None },
+        creeps: Some(known_chests(c, s, p)),
+        missions: if me.mission.is_some() && s.winner.is_some() { Some(s.players.iter().map(|q| q.mission.as_ref().map_or(vec![], |m| m.to_vec())).collect()) } else { None },
+        mission: me.mission.clone(), winner: s.winner, win_by: s.win_by,
+    }
+}
+
+pub fn sanitize(c: &Ctx, s: &State, p: usize, o: &Orders) -> Orders {
+    let (map, me) = (c.map, &s.players[p]); let n = map.n; let mut out = Orders::default();
+    if !me.alive { return out }
+    const LIST: usize = 1200;
+    let ok = |t: i32| t >= 0 && (t as usize) < n;
+    let num = |v: i32| v > 0 && v < 1_000_000;
+    let mine = |t: usize| s.owner[t] == p as i8;
+    let mut budget = income_of(c, &s.owner, me, p);
+    for x in o.cards.iter().take(LIST) {
+        let Some(card) = me.cards.iter().find(|k| k.id == x.id) else { continue };
+        if out.cards.iter().any(|k| k.id == card.id) { continue }
+        let (a, b) = (x.target, x.target2);
+        match card.kind {
+            Kind::Bombe if !(ok(a) && !mine(a as usize) && map.t[a as usize].adj.iter().any(|&t| mine(t))) => continue,
+            Kind::Rempart if !(ok(a) && mine(a as usize)) => continue,
+            Kind::Echange if !(ok(a) && ok(b) && a != b && mine(a as usize) && mine(b as usize)) => continue,
+            Kind::Renfort => budget += c.cfg.reinforce_value,
+            _ => {}
+        }
+        out.cards.push(Played { id: card.id, target: if ok(a) { a } else { NO }, target2: if card.kind == Kind::Echange { b } else { NO } });
+    }
+    for d in o.deploy.iter().take(LIST) {
+        if !ok(d.t) || !num(d.n) || !mine(d.t as usize) || d.n > budget { continue }
+        budget -= d.n; out.deploy.push(*d);
+    }
+    let f = faction(me.faction); let mut reach = Set::default();
+    for m in o.moves.iter().take(LIST) {
+        if !ok(m.from) || !ok(m.to) || !num(m.n) || out.moves.iter().any(|x| x.from == m.from && x.to == m.to) { continue }
+        let (a, b) = (m.from as usize, m.to as usize);
+        if !map.t[a].near.has(b) && !(f.flying && a != b && flight_path(map, &s.owner, p, a, b)) { continue }
+        if !mine(a) && !(f.twice && reach.has(a)) { continue }
+        reach.add(b); out.moves.push(*m);
+    }
+    out
+}
+
+/// Fait tomber le déguisement de `p`.
+fn unmask(c: &Ctx, s: &mut State, p: usize) {
+    if !disguised(s, p as i8) { return }
+    let me = p as u8;
+    if let Some(d) = &mut s.decoy { let owner = &s.owner; d.retain(|&t, d| !(owner[t as usize] == p as i8 || d.who.iter().all(|&x| x == me))) }
+    s.players[p].bare = Some(true);
+    note_chests(c, s);
+}
+/// À appeler avant de changer l'état : `t` perd `hurt` défenseurs apparents, à cause de `p`.
+fn keep_up(s: &mut State, p: usize, t: usize, hurt: i32, captured: bool, sham: Option<&Decoy>) {
+    let key = t as u16;
+    if disguised(s, p as i8) {
+        let n = sham.map_or(s.armies[t], |d| d.n);
+        let who = if captured { vec![p as u8] } else { let mut w = sham.map_or(vec![], |d| d.who.clone()); w.push(p as u8); w };
+        s.decoy.get_or_insert_with(BTreeMap::new).insert(key, Decoy { n, who });
+    } else if captured { if let Some(d) = &mut s.decoy { d.remove(&key); } }
+    else if let Some(x) = sham { s.decoy.get_or_insert_with(BTreeMap::new).insert(key, Decoy { n: x.n - hurt, who: x.who.clone() }); }
+}
+
+/// Résout un tour. L'état donné est consommé : on le clone avant si on en a encore besoin.
+pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> State {
+    let (map, cfg, d) = (c.map, &c.cfg, data()); let count = s.players.len();
+    let nothing = Orders::default();
+    let orders: Vec<&Orders> = (0..count).map(|p| match orders_in[p] { Some(o) if s.players[p].alive => o, _ => &nothing }).collect();
+    let random = cfg.order == Order::Aleatoire;
+    let mut order: Vec<usize> = if random { let mut a: Vec<usize> = (0..count).collect(); s.rng.shuffle(&mut a); a } else { s.cycle.iter().map(|&p| p as usize).collect() };
+    order.retain(|&p| s.players[p].alive);
+    if !random && s.turn % 2 == 0 { order.reverse() }
+    let mut captured = [false; 8]; let mut gains = [0i32; 8]; let mut fights: Vec<(usize, usize)> = vec![];
+    let (mut left, mut rampart) = (Set::default(), Set::default());
+    let lead = match s.crown.take() { Some(l) => l, None => leaders(&s) };
+
+    // 1. Cartes instantanées
+    s.scouting.clear();
+    if let Some(k) = s.creeps { for q in &mut s.players { q.chests.get_or_insert(k); } }
+    let mut scout_next: Vec<u8> = vec![];
+    fn play(s: &mut State, o: &Orders, p: usize, kind: Kind, mut f: impl FnMut(&mut State, &Played)) {
+        if s.players[p].cards.is_empty() { return }
+        for x in &o.cards {
+            let Some(i) = s.players[p].cards.iter().position(|k| k.id == x.id) else { continue };
+            if s.players[p].cards[i].kind != kind { continue }
+            s.players[p].cards.remove(i); f(s, x);
+        }
+    }
+    for &p in &order {
+        play(&mut s, orders[p], p, Kind::Renfort, |_, _| {});
+        play(&mut s, orders[p], p, Kind::Eclaireur, |_, _| scout_next.push(p as u8));
+        play(&mut s, orders[p], p, Kind::Rempart, |_, x| rampart.add(x.target as usize));
+    }
+    // 2. Déploiements
+    for &p in &order { for x in &orders[p].deploy { s.armies[x.t as usize] += x.n } }
+    // 3. Bombes, 4. échanges
+    for &p in &order { play(&mut s, orders[p], p, Kind::Bombe, |s, x| {
+        let t = x.target as usize; let n = (s.armies[t] + 1).div_euclid(2); let def = s.owner[t];
+        if def >= 0 && !disguised(s, def) { unmask(c, s, p) }
+        let sham = sham_of(c, s, t); let hurt = (sham.as_ref().map_or(0, |d| d.n) + 1).div_euclid(2);
+        if sham.is_some() || disguised(s, p as i8) { keep_up(s, p, t, hurt, false, sham.as_ref()) }
+        s.armies[t] -= n;
+    }) }
+    for &p in &order { play(&mut s, orders[p], p, Kind::Echange, |s, x| s.armies.swap(x.target as usize, x.target2 as usize)) }
+
+    // 5. Mouvements : un ordre par joueur, puis l'ordre des joueurs s'inverse, etc.
+    let mut fresh = s.armies.clone(); let mut again = vec![0i32; map.n];
+    let max = order.iter().map(|&p| orders[p].moves.len()).max().unwrap_or(0);
+    for i in 0..max { for k in 0..order.len() {
+        let p = if i % 2 == 1 { order[order.len() - 1 - k] } else { order[k] }; let me = p as i8;
+        let Some(m) = orders[p].moves.get(i) else { continue };
+        let (from, to) = (m.from as usize, m.to as usize);
+        if s.owner[from] != me { continue }
+        let mine = s.players[p].faction; let power = faction(mine);
+        if power.flying && !map.t[from].near.has(to) && !flight_path(map, &s.owner, p, from, to) { continue }
+        let n = m.n.min(fresh[from] + again[from]).min(s.armies[from] - guard_of(c, mine));
+        if n <= 0 { continue }
+        let use_again = n.min(again[from]); let use_fresh = n - use_again; let def = s.owner[to];
+        left.add(from); again[from] -= use_again; fresh[from] -= use_fresh;
+        if def == me { s.armies[from] -= n; s.armies[to] += n; continue }
+        let face = if disguised(&s, def) { NEUTRAL } else { def };
+        if face >= 0 || (cfg.mode == Mode::Collines && map.t[to].hill) { unmask(c, &mut s, p) }
+        if face >= 0 { fights.push((p, def as usize)) }
+        let dn = s.armies[to]; let sham = if s.decoy.is_some() || def >= 0 { sham_of(c, &s, to) } else { None };
+        let foe = if face >= 0 { Some(faction(s.players[face as usize].faction)) } else { None };
+        let steady = if left.has(to) { None } else { foe.and_then(|f| f.steady).filter(|&x| x != 0.0) };
+        let rate = if rampart.has(to) { d.rampart_defense } else { steady.unwrap_or_else(|| match foe { Some(f) => f.defense.unwrap_or(cfg.defense), None => wild_defense_rate(cfg, mine) }) };
+        let att = attack_rate(cfg, mine, face, Some(crown_for(&lead, p)));
+        let r = fight(n as f64, dn as f64, att, rate, cfg.guard); let (lost_a, lost_d) = (r.lost_a as i32, r.lost_d as i32);
+        let hurt = sham.as_ref().map_or(0, |x| if r.captured { x.n } else { fight(n as f64, x.n as f64, att, rate, cfg.guard).lost_d as i32 });
+        if sham.is_some() || disguised(&s, me) { keep_up(&mut s, p, to, hurt, r.captured, sham.as_ref()) }
+        if r.captured {
+            s.armies[from] -= n; s.owner[to] = me; s.armies[to] = n - lost_a;
+            fresh[to] = 0; again[to] = if power.twice && use_again == 0 { n - lost_a } else { 0 };
+            rampart.del(to); captured[p] = true; gains[p] += 1;
+            if s.creeps.is_some_and(|k| k.has(to)) {
+                s.creeps.as_mut().unwrap().del(to);
+                let kind = draw_chest(c, &mut s, p); let id = card_id(&s.players[p]); let turn = s.turn + 1;
+                s.players[p].cards.push(Card { id, kind, fragment: false, turn, hill: Some(to as u16) });
+            }
+            note_chests(c, &mut s);
+        } else {
+            s.armies[from] -= lost_a; s.armies[to] -= lost_d;
+            let rest = s.armies[to];
+            fresh[to] = fresh[to].min(rest); again[to] = again[to].min(rest - fresh[to]);
+        }
+    } }
+
+    // 6. Fin de tour
+    let mut holds = [false; 8]; for &o in &s.owner { if o >= 0 { holds[o as usize] = true } }
+    for p in 0..count {
+        let q = &mut s.players[p]; let f = faction(q.faction);
+        if f.per_gain != 0.0 { q.gains = Some(gains[p]) }
+        if f.feast != 0 { q.gains = Some(f.feast.min(fights.iter().filter(|x| x.0 != p && x.1 != p).count() as i32)) }
+    }
+    for p in 0..count {
+        let n = faction(s.players[p].faction).rebirth;
+        if n == 0 || s.players[p].reborn == Some(true) || !s.players[p].alive || holds[p] { continue }
+        let free: Vec<usize> = (0..map.n).filter(|&t| s.owner[t] == NEUTRAL && !map.t[t].hill && !s.creeps.is_some_and(|k| k.has(t))).collect();
+        let calm: Vec<usize> = free.iter().copied().filter(|&t| map.t[t].adj.iter().all(|&a| s.owner[a] == NEUTRAL)).collect();
+        let pool = if calm.is_empty() { free } else { calm };
+        if pool.is_empty() { continue }
+        let t = pool[s.rng.below(pool.len())];
+        s.players[p].reborn = Some(true); s.owner[t] = p as i8; s.armies[t] = n; holds[p] = true;
+        if let Some(d) = &mut s.decoy { d.remove(&(t as u16)); }
+    }
+    for p in 0..count { if s.players[p].alive && !holds[p] {
+        let turn = s.turn; let q = &mut s.players[p]; q.alive = false; q.out = Some(turn); q.cards.clear();
+        if let Some(d) = &mut s.decoy { d.retain(|_, d| !d.who.iter().all(|&x| x == p as u8)) }
+    } }
+    for p in 0..count { if faction(s.players[p].faction).disguise && s.players[p].guise.is_none() {
+        let l: Vec<u8> = d.playable.iter().copied().filter(|&f| !faction(f).disguise).collect();
+        s.players[p].guise = Some(l[s.rng.below(l.len())]);
+    } }
+    let alive: Vec<usize> = (0..count).filter(|&p| s.players[p].alive).collect();
+    let king = map.hills.first().map_or(NEUTRAL, |&h| s.owner[h]);
+    let done = if cfg.mode == Mode::Mission { mission_winner(&s, &order) } else { None };
+    if cfg.mode == Mode::Collines && king >= 0 && map.hills.iter().all(|&t| s.owner[t] == king) { s.winner = Some(king as u8); s.win_by = Some(WinBy::Collines) }
+    else if let Some(p) = done { s.winner = Some(p as u8); s.win_by = Some(WinBy::Mission) }
+    else if alive.len() == 1 { s.winner = Some(alive[0] as u8); s.win_by = Some(WinBy::Elimination) }
+    if s.winner.is_none() {
+        let turn = s.turn + 1;
+        for &p in &alive { if captured[p] {
+            let q = &mut s.players[p]; q.pieces += 1;
+            if q.pieces >= cfg.pieces_per_card { q.pieces = 0; let id = card_id(q); q.cards.push(Card { id, kind: Kind::Renfort, fragment: true, turn, hill: None }) }
+        } }
+        s.scouting = scout_next.into_iter().filter(|&p| s.players[p as usize].alive).collect();
+        note_chests(c, &mut s);
+        s.turn += 1;
+    }
+    s
+}
+
+fn draw_chest(c: &Ctx, s: &mut State, p: usize) -> Kind {
+    let odds = |k: Kind| if k == Kind::Eclaireur && c.cfg.fog == Fog::Aucun { 0.0 } else { c.cfg.chest.of(k) };
+    let types = &data().card_types;
+    let mut x = s.rng.next() * types.iter().fold(0.0, |a, &k| a + odds(k));
+    if let Some(Some(k)) = c.loot.as_ref().and_then(|l| l.get(p).copied()) { return k }
+    for &k in types { x -= odds(k); if x < 0.0 { return k } }
+    Kind::Renfort
+}

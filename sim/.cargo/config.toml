@@ -1,0 +1,3 @@
+# Le moteur est toujours compilé sur la machine qui simule. Rust ne fusionne jamais les opérations flottantes : les résultats restent les mêmes partout.
+[build]
+rustflags = ["-C", "target-cpu=native"]
