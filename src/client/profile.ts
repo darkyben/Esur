@@ -1,7 +1,9 @@
 import { MAPS } from '../engine/engine';
 import { MODE_NAMES, cleanName, type Archive, type Me, type PastGame, type Profile, type StatScope } from '../engine/protocol';
 import { countIn, type Stats } from '../engine/results';
+import { openFilm } from './game';
 import { disablePush } from './push';
+import type { Film } from '../engine/film';
 import { api, deriveKey, flushSolo } from './session';
 import { h, icon, modal, plural, s, store, toast } from './ui';
 
@@ -154,14 +156,15 @@ export async function profile(host: Host, scope: StatScope = store.get<StatScope
 export async function past(host: Host, id: number) {
   const back = () => { host.go('/profil'); profile(host); }, root = h('div', { class: 'stack wide' }, h('p', { class: 'note' }, 'Chargement…'));
   host.shell(top('Partie terminée', back), root);
-  let game: PastGame, archive: Archive | null;
-  try { ({ game, archive } = await api<{ game: PastGame; archive: Archive | null }>('/history/' + id)); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message)); return; }
+  let game: PastGame, archive: Archive | null, replay: boolean;
+  try { ({ game, archive, replay } = await api<{ game: PastGame; archive: Archive | null; replay: boolean }>('/history/' + id)); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message)); return; }
   const order = game.seats.map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank), winner = order[0], tally = archive?.tally;
   const why = game.by === 'collines' ? 'en tenant les trois collines' : game.by === 'mission' ? 'en remplissant sa mission secrète' : game.by === 'elimination' ? 'en éliminant tout le monde' : '';
   root.replaceChildren(
     h('section', { class: 'form' }, h('div', {}, h('strong', { class: 'big' }, outcome(game)), h('p', { class: 'note' }, `${winner.me && !game.quit ? 'Tu l’emportes' : winner.rank === 1 && game.by ? `${winner.name}${winner.quit ? ' (repris par l’IA)' : ''} l’emporte` : 'Partie arrêtée'}${game.by && why ? ' ' + why : ''}. ${MODES[game.mode] ?? game.mode}, ${plural(game.turns, 'tour')}, ${day(game.ended)}.`)),
       h('div', { class: 'scroll' }, h('table', { class: 'tbl board' }, h('thead', {}, h('tr', {}, ['Joueur', ...(tally ? ['Prises', 'Tuées', 'Pertes', 'Coffres'] : [])].map((x) => h('th', { scope: 'col' }, x)))),
         h('tbody', {}, order.map((x) => h('tr', { class: 'p' + x.i }, h('th', { scope: 'row' }, h('span', { class: 'who' }, h('i', { class: 'dot' }), `${x.rank}. ${x.me ? 'Toi' : x.name}`), (x.quit || x.bot) && h('small', {}, x.quit ? 'a abandonné' : 'IA')), tally && [tally[x.i].conquests, tally[x.i].destroyed, tally[x.i].lost, tally[x.i].chests].map((v) => h('td', {}, num(v)))))))), tally && h('p', { class: 'note' }, 'Prises : territoires conquis. Tuées et pertes : armées.')),
+    ...(replay ? [h('button', { class: 'btn primary big', onclick: () => openFilm(() => api<Film>(`/games/${game.code}/replay`)) }, icon('play', 18), 'Revoir la partie')] : []),
     ...(archive ? [film(game, archive)] : []));
 }
 

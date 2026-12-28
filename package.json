@@ -22,6 +22,7 @@
     "@fontsource/grenze-gotisch": "^6.0.1",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
+    "mediabunny": "^1.66.8",
     "playwright-core": "^1.66.1",
     "topojson-client": "^3.1.0",
     "topojson-server": "^3.0.1",

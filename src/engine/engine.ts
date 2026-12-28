@@ -380,12 +380,12 @@ export function sanitize(s: GameState, p: number, raw: unknown): Orders {
   return out;
 }
 
-export interface Resolution { state: GameState; /** Événements vus par chaque joueur, avec les changements de carte visibles. */ seen: SeenEvent[][]; all: GameEvent[] }
+export interface Resolution { state: GameState; /** Événements vus par chaque joueur, avec les changements de carte visibles. */ seen: SeenEvent[][]; all: GameEvent[]; /** Les mêmes, avec les vrais changements de carte : pour le replay d'une partie finie, jamais avant. */ full: SeenEvent[] }
 
 /** Résout un tour. `watch: false` saute la construction des journaux (simulations). */
 export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch = true): Resolution {
   const s: GameState = structuredCloneFast(prev), map = mapOf(s), P = s.players.length, cfg = s.settings;
-  const seen: SeenEvent[][] = s.players.map(() => []), all: GameEvent[] = [];
+  const seen: SeenEvent[][] = s.players.map(() => []), all: GameEvent[] = [], full: SeenEvent[] = [];
   const orders = ordersIn.map((o, p) => (o && s.players[p].alive ? o : { cards: [], deploy: [], moves: [] }));
   const random = cfg.order === 'aleatoire';
   const order = (random ? shuffle(s.players.map((_, p) => p), s) : s.cycle).filter((p) => s.players[p].alive);
@@ -399,11 +399,15 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
 
   let vis = s.players.map((_, p) => visibleSet(s, p));
   let proj = watch ? s.players.map((_, p) => project(s, p, vis[p], hushed(s))) : [];
+  const real: [number[], number[]] = [s.owner.slice(), s.armies.slice()];
   const lead = s.crown ?? leaders(s); delete s.crown;
   /** Enregistre un événement pour chaque joueur autorisé à le voir. `sham` : la région touchée ne montrait pas la vérité, et ce que les joueurs trompés croient y voir détruit. */
   const emit = (e: GameEvent, where: number[], who: 'tous' | 'acteur' | 'vue' = 'vue', sham?: Decoy | null) => {
     all.push(e);
     if (!watch) return;
+    const truth: Patch[] = [];
+    s.owner.forEach((o, t) => { if (o !== real[0][t] || s.armies[t] !== real[1][t]) truth.push([t, real[0][t] = o, real[1][t] = s.armies[t]]); });
+    full.push({ ...e, patch: truth });
     const vis2 = s.players.map((_, p) => visibleSet(s, p));
     for (let p = 0; p < P; p++) {
       const np = project(s, p, vis2[p]), patch: Patch[] = [];
@@ -580,7 +584,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
     noteChests(s);
     s.turn++;
   } else emit({ k: 'victoire', p: s.winner, by: s.winBy! }, [], 'tous');
-  return { state: s, seen, all };
+  return { state: s, seen, all, full };
 }
 
 /** Butin imposé par joueur, uniquement pour mesurer chaque butin en simulation. */
