@@ -350,6 +350,11 @@ describe('les cartes du jeu', () => {
     expect([t.territories.length, t.regions.length, links(t), sum(t)]).toEqual([301, 73, 696, 342]); expect([v(t, 'taipei'), v(t, 'north-nantou'), v(t, 'penghu')]).toEqual([[7, 8], [4, 4], [1, 0]]);
   });
   it('Tremac : 160 lieux-dits, deux rives reliées par deux ponts', () => { const m = MAPS.tremac; expect([m.territories.length, m.regions.length, m.seaLinks!.length]).toEqual([160, 33, 2]); expect(m.regions.every((r) => r.value === r.members.length - 1)).toBe(true); });
+  it.each(['gues', 'cloitre'])('%s : quatre bases aux mêmes distances du centre et de leurs voisines', (id) => {
+    const m = MAPS[id], D = distances(m), H = m.starts![4], gap = (a: number[], b: number[]) => Math.min(...a.flatMap((x) => b.map((y) => D[x][y])));
+    expect(m.regions.length).toBe(33); expect(new Set(H.map((h) => gap(h, [m.hills[0]]))).size).toBe(1); expect(new Set(H.map((h, k) => gap(h, H[(k + 1) % 4]))).size).toBe(1);
+    H.forEach((h) => expect(new Set(h.map((t) => m.territories[t].region)).size).toBe(1)); expect(m.starts![2]).toEqual([H[0], H[2]]);
+  });
   it('la grande Bretagne a au moins quatre fois plus de régions que la première', () => expect(MAPS.bretagne2.territories.length).toBeGreaterThanOrEqual(4 * MAPS.bretagne.territories.length));
   it('la distribution donne quatre régions à chacun, sans contact au premier tour', () => {
     for (const id of OFFERED) for (const n of [2, 3, 4, 5]) for (let seed = 1; seed < 6; seed++) {

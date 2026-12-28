@@ -4,7 +4,7 @@
 /* Page des cartes : la carte prend la place, les zones dessous (téléphone) ou à droite (PC) */
 .explore { height: calc(100dvh - 65px); display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--sea); }
 .explore-head { display: grid; gap: 8px; padding: 10px 12px; background: var(--bg); }
-.explore .maps { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .explore .maps .pick { padding: 5px 3px; } .explore .maps svg { height: 34px; margin-bottom: 2px; } .explore .maps strong { font-size: .92em; line-height: 1.15; } .explore .maps small { display: none; }
+.explore .maps { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; } .explore .maps .pick { padding: 5px 1px; align-content: start; } .explore .maps svg { height: 34px; margin-bottom: 2px; } .explore .maps strong { font-size: clamp(11.5px, 3.2vw, .9em); line-height: 1.1; } .explore .maps small { display: none; }
 .explore-map { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; }
 .explore-side { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 34dvh; min-height: 190px; background: var(--panel); border-top: 1px solid var(--line); }
 .explore-info { padding: 10px 14px; border-bottom: 1px solid var(--line); max-height: 17dvh; overflow-y: auto; } .explore-info strong { font: 700 18px/1.2 var(--display); } .explore-info p { color: var(--dim); font-size: .95em; }
