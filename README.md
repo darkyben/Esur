@@ -93,6 +93,8 @@ node tools/run.mjs tools/races-test.ts 2000 réflexe nains   # premier tri, 10 s
 node tools/run.mjs tools/races-test.ts 600 16,1,2 nains     # avec réflexion, quelques minutes
 ```
 
+Fiabilité constatée : ±1 renfort par tour se détecte, de même que la garde obligatoire. Le verdict tient pour les pouvoirs passifs qui ne changent pas la façon de jouer. Quand `tools/races-train.ts` améliore nettement une race (cas de la Nuée), son score dépend de la façon de jouer : il faut de vraies parties.
+
 Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), les cartes dans `src/engine/maps`.
 
 ## Cartes
