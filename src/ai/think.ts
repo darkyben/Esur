@@ -70,14 +70,15 @@ function graft(a: Orders, b: Orders, near: (t: number) => boolean, budget: numbe
 /** Ordres d'une IA qui réfléchit. `memory` est mise à jour ; sans elle, l'IA ne se souvient de rien. */
 export function thinkOrders(v: View, b: Budget, rand: () => number, memory: Memory = newMemory(v), base: Genome = genomeFor(v.settings.mode)): Orders {
   const me = v.me; if (!v.players[me]?.alive) return { cards: [], deploy: [], moves: [] };
-  const known = follow(memory, v, base, WORLDS, rand); let turn = Math.floor(rand() * known.length);
+  const common = genomeFor(v.settings.mode); // les autres sont supposés jouer de la façon commune
+  const known = follow(memory, v, common, WORLDS, rand); let turn = Math.floor(rand() * known.length);
   interface World { s: GameState; foes: (Orders | null)[]; seed: number }
-  const imagined = (): World => { const s = { ...known[turn++ % known.length], rng: Math.floor(rand() * 2 ** 31) }; return { s, seed: Math.floor(rand() * 2 ** 31), foes: s.players.map((p, i) => (p.alive && i !== me ? sanitize(s, i, botOrders(viewFor(s, i), base, rand)) : null)) }; };
+  const imagined = (): World => { const s = { ...known[turn++ % known.length], rng: Math.floor(rand() * 2 ** 31) }; return { s, seed: Math.floor(rand() * 2 ** 31), foes: s.players.map((p, i) => (p.alive && i !== me ? sanitize(s, i, botOrders(viewFor(s, i), common, rand)) : null)) }; };
   /** Joue un plan dans un monde imaginé. Mêmes hasards pour tous les plans : on compare les plans, pas la chance. */
   const play = (w: World, orders: Orders, p: Plan) => {
     const r = { rng: w.seed }, rnd = () => nextRandom(r);
     let x = resolveTurn(w.s, w.foes.map((o, i) => (i === me ? orders : o)), false).state;
-    for (let d = 1; d < b.depth && x.winner === null && x.players[me].alive; d++) x = resolveTurn(x, x.players.map((q, i) => (q.alive ? botOrders(viewFor(x, i), i === me ? p.genome : base, rnd, 0.08, i === me ? p.bias : undefined) : null)), false).state;
+    for (let d = 1; d < b.depth && x.winner === null && x.players[me].alive; d++) x = resolveTurn(x, x.players.map((q, i) => (q.alive ? botOrders(viewFor(x, i), i === me ? p.genome : common, rnd, 0.08, i === me ? p.bias : undefined) : null)), false).state;
     return outlook(x, me);
   };
   // Effectifs invisibles : on raisonne sur la moyenne des mondes possibles.
