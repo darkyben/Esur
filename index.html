@@ -8,6 +8,37 @@
 <meta name="description" content="Jeu de conquête asynchrone à ordres simultanés, entre amis.">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-192.png">
+<script>
+/* Juste après une mise en ligne, un fichier du jeu peut manquer une minute ou deux : la page serait blanche ou sans style.
+   On recharge alors, de moins en moins souvent, huit fois au plus. Les ordres en cours sont gardés dans l'appareil (voir save() dans game.ts). */
+(function () {
+  var KEY = 'esur:recharge', WAIT = [1, 2, 4, 8, 15, 20, 30, 30], failed = false;
+  function say(text) {
+    var run = function () {
+      var p = document.createElement('p'); p.setAttribute('role', 'status'); p.textContent = text;
+      p.style.cssText = 'position:fixed;inset:0;z-index:99;margin:0;display:grid;place-items:center;padding:24px;text-align:center;background:#12171b;color:#f1e6cd;font:500 18px/1.4 system-ui,sans-serif';
+      document.documentElement.append(p); /* hors du body, que le jeu remplace */
+    };
+    document.body ? run() : addEventListener('DOMContentLoaded', run);
+  }
+  function missing() {
+    if (failed) return;
+    failed = true; var n = WAIT.length;
+    try {
+      var old = JSON.parse(sessionStorage.getItem(KEY) || 'null'); n = old && Date.now() - old.t < 300000 ? old.n : 0;
+      sessionStorage.setItem(KEY, JSON.stringify({ n: n + 1, t: Date.now() }));
+    } catch (_) { n = WAIT.length; /* sans mémoire, on ne pourrait pas compter : pas de rechargement */ }
+    if (n >= WAIT.length) return say('Le jeu ne se charge pas. Recharge la page dans une minute.');
+    say('Mise à jour du jeu en cours…'); setTimeout(function () { location.reload(); }, WAIT[n] * 1000);
+  }
+  addEventListener('error', function (e) { var el = e.target; if (el && (el.tagName === 'SCRIPT' || (el.tagName === 'LINK' && el.rel === 'stylesheet'))) missing(); }, true);
+  addEventListener('load', function () {
+    /* Un style remplacé par une page HTML ne déclenche pas d'erreur : on regarde si une variable de style.css est là. */
+    if (!getComputedStyle(document.documentElement).getPropertyValue('--panel')) missing();
+    if (!failed) try { sessionStorage.removeItem(KEY); } catch (_) {}
+  });
+})();
+</script>
 </head>
 <body><script type="module" src="/src/client/main.ts"></script></body>
 </html>
