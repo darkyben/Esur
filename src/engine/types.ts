@@ -5,7 +5,8 @@ export type GameMode = 'collines' | 'conquete' | 'mission';
 export type WinBy = 'collines' | 'elimination' | 'mission';
 export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque' | 'corbeaux' | 'regicides' | 'ermites' | 'changelins' | 'phenix'
   | 'berserkers' | 'volatils' | 'hydre' | 'maudits' | 'parasites' | 'marchands' | 'fangeux'
-  | 'rancuniers' | 'moines' | 'pillards' | 'ogres' | 'gnomes' | 'druides' | 'gobelins' | 'elfes' | 'trolls' | 'araignees' | 'paladins' | 'spectres' | 'assassins' | 'pestiferes';
+  | 'rancuniers' | 'moines' | 'pillards' | 'ogres' | 'gnomes' | 'druides' | 'gobelins' | 'elfes' | 'trolls' | 'araignees' | 'paladins' | 'spectres' | 'assassins' | 'pestiferes'
+  | 'espions' | 'illusionnistes' | 'champion' | 'duellistes' | 'elfesnoirs' | 'geants' | 'vautours' | 'fees' | 'precheurs' | 'squelettes' | 'pandas' | 'pelerins';
 
 /** Pouvoirs passifs d'un peuple. Aucun ne demande de choix pendant le tour. */
 export interface FactionDef {
@@ -44,6 +45,18 @@ export interface FactionDef {
   /** Voit pour toujours les régions qu'il a possédées. */ haunt?: boolean;
   /** Armées tuées à chaque tour dans la région ennemie voisine la mieux gardée. */ stab?: number;
   /** Chaque région ennemie voisine d'au moins ce nombre d'armées en perd une par tour. */ plague?: number;
+  /** Voit aussi tout ce que voit le joueur qui a, seul, le plus de territoires. */ spy?: boolean;
+  /** Les autres voient ses effectifs gonflés au hasard, au plus de ce nombre. */ bluff?: number;
+  /** Attaque depuis sa région la mieux garnie, une fois les renforts posés. */ champion?: number;
+  /** Attaque contre un joueur qui a plus d'armées que lui au début du tour. */ duel?: number;
+  /** Armées que perd chaque attaque contre lui, avant le combat. */ thorn?: number;
+  /** Une attaque de moins d'armées que ce nombre échoue toujours. */ wall?: number;
+  /** Une région adverse laissée vide à sa frontière le rejoint en fin de tour. */ scavenge?: boolean;
+  /** Renforts en plus tant que tient sa Reine : sa région la mieux gardée à la fin du premier tour, visible de tous. */ queen?: number;
+  /** Une région neutre, hors coffre, qui touche ce nombre de ses régions le rejoint en fin de tour. */ convert?: number;
+  /** À chaque fin de tour, l'effectif de chacune de ses régions se rapproche de 1 de ce nombre. */ tend?: number;
+  /** Tous ses mouvements passent après ceux des autres. */ last?: boolean;
+  /** Renforts par zone où il tient au moins une région. */ pilgrim?: number;
   /** Ne touche pas les bonus de zone. */ noZones?: boolean;
   /** Ses transferts traversent ses propres régions. */ flying?: boolean;
   /** Une armée reste toujours sur place. */ guard?: boolean;
@@ -83,6 +96,9 @@ export interface PlayerState { alive: boolean; /** Mode Mission : ses territoire
   /** Zones déjà complétées au moins une fois, pour les peuples qui en vivent. */ zones?: number[];
   /** Régions possédées au moins une fois, pour les peuples qui les voient toujours. */ been?: number[];
   /** Renforts à perdre ce tour-ci à cause du pouvoir d'un autre. */ owed?: number;
+  /** Graine des faux effectifs montrés ce tour-ci. */ veil?: number;
+  /** Région de sa Reine ; -1 : tombée. */ queen?: number;
+  /** Mondes imaginés par l'IA seulement : les joueurs qu'on sait plus nombreux. */ marks?: number[];
   /** A déjà utilisé sa renaissance. */ reborn?: boolean; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number;
@@ -117,7 +133,7 @@ export type GameEvent =
   | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
   | { k: 'elimine'; p: number }
   /** Pouvoir déclenché autour de la région `t` ; `p` est le joueur qui a ce pouvoir. `t` absent : hors de vue, ou plusieurs régions. */
-  | { k: 'effet'; p: number; type: 'explosion' | 'repousse' | 'poignard' | 'peste'; t?: number }
+  | { k: 'effet'; p: number; type: 'explosion' | 'repousse' | 'poignard' | 'peste' | 'vautour' | 'conversion' | 'squelette' | 'reine'; t?: number }
   /** `p` perdra `n` renforts au tour suivant. Lui seul le sait. */
   | { k: 'maudit'; p: number; n: number }
   /** Un joueur déguisé se révèle à tous. */
@@ -137,7 +153,7 @@ export interface View {
   settings: Settings; turn: number; me: number;
   owner: number[]; armies: (number | null)[];
   /** `hush` : son peuple reste secret jusqu'à la fin du premier tour. */
-  players: { alive: boolean; faction: FactionId; out?: number; hush?: true; reborn?: true }[];
+  players: { alive: boolean; faction: FactionId; out?: number; hush?: true; reborn?: true; /** Région de sa Reine, connue de tous ; -1 : tombée. */ queen?: number }[];
   /** Peuples proposés, tant que je n'ai pas choisi. */
   offer?: FactionId[];
   cards: Card[]; pieces: number; income: number;
@@ -152,7 +168,7 @@ export interface View {
   /** Régions que j'ai possédées, si mon peuple les voit toujours. */ been?: number[];
   /** Renforts perdus ce tour-ci à cause du pouvoir d'un autre, déjà retirés de `income`. */ owed?: number;
   /** Je passe encore pour un neutre. */ disguised?: true;
-  /** Régicides : les joueurs en tête, contre qui mon bonus compte. Vide si c'est moi. */ crown?: number[];
+  /** Les joueurs contre qui mon bonus d'attaque compte : ceux en tête (Régicides) ou plus nombreux que moi (Duellistes). */ crown?: number[];
   /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */
   creeps?: number[];
   winner: number | null; winBy?: WinBy;

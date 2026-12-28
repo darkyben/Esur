@@ -4,7 +4,7 @@ import { MAPS, distances, incomeOf, nextRandom, resolveTurn, sanitize, viewFor, 
 import { GENE_KEYS, botOrders, type Bias, type Genome } from './bot';
 import { exp, log, pow } from './calc';
 import { genomeFor } from './genomes';
-import { follow, newMemory, wary, type Memory } from './memory';
+import { follow, newMemory, sober, wary, type Memory } from './memory';
 
 export interface Budget { /** Plans essayés. */ plans: number; /** Mondes imaginés au premier tri, doublés à chaque tri suivant. */ worlds: number; /** Tours joués d'avance. */ depth: number; /** Retouches essayées sur le meilleur plan. */ edits?: number;
   /** Durée maximale en millisecondes : au-delà, l'IA garde le meilleur plan trouvé. */ limit?: number }
@@ -82,7 +82,7 @@ function graft(a: Orders, b: Orders, near: (t: number) => boolean, budget: numbe
 /** Ordres d'une IA qui réfléchit. `memory` est mise à jour ; sans elle, l'IA ne se souvient de rien. */
 export function thinkOrders(v: View, b: Budget, rand: () => number, memory: Memory = newMemory(v), base: Genome = genomeFor(v.settings.mode)): Orders {
   const me = v.me; if (!v.players[me]?.alive) return { cards: [], deploy: [], moves: [] };
-  v = wary(memory, v);
+  v = wary(memory, sober(v));
   const common = genomeFor(v.settings.mode); // les autres sont supposés jouer de la façon commune
   const known = follow(memory, v, common, WORLDS, rand); let turn = Math.floor(rand() * known.length);
   interface World { s: GameState; foes: (Orders | null)[]; seed: number }

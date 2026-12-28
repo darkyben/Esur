@@ -80,7 +80,7 @@ struct World { s: State, foes: Vec<Option<Orders>>, seed: i32 }
 
 pub fn think_orders(c: &Ctx, view: &View, b: &Budget, rand: &mut Rng, memory: &mut Memory, base: &Genome) -> Orders {
     let me = view.me; if !view.players[me].alive { return Orders::default() }
-    let changed = wary(c, memory, view); let v = changed.as_ref().unwrap_or(view);
+    let plain = sober(view); let view = plain.as_ref().unwrap_or(view); let changed = wary(c, memory, view); let v = changed.as_ref().unwrap_or(view);
     let common = data().genomes.of(c.cfg.mode); let map = c.map; let mei = me as i8;
     follow(c, memory, v, common, data().worlds, rand);
     let known = &memory.worlds; let mut turn = rand.below(known.len());
