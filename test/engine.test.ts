@@ -401,11 +401,11 @@ describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', 
     const s = duel(['aucun', 'hydre'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }), kin = near.filter((a) => a !== at('rennes')); kin.forEach((a, i) => { s.owner[a] = 1; s.armies[a] = 9 - i; });
     const r = run(s, { moves: [mv('rennes', 'vitre', 10)] }).state; expect(kin.map((a) => r.armies[a])).toEqual(kin.map((_, i) => 9 - i + +(i === kin.length - 1))); expect(kin.length).toBeGreaterThan(1);
   });
-  it('les terres des Maudits rongent leur nouveau maître trois tours, et se taisent si les Maudits les reprennent', () => {
-    let s = run(duel(['aucun', 'maudits'], { rennes: [0, 30], vitre: [1, 1], brest: [1, 5] }), { moves: [mv('rennes', 'vitre', 10)] }).state; const seen = [s.armies[at('vitre')]];
-    expect(viewFor(s, 0).curses).toEqual([{ t: at('vitre'), by: 1, left: 2 }]); for (let k = 0; k < 3; k++) { s = run(s, {}).state; seen.push(s.armies[at('vitre')]); } expect(seen).toEqual([9, 8, 7, 7]); expect(viewFor(s, 0).curses).toBeUndefined();
-    s = run(duel(['aucun', 'maudits'], { rennes: [0, 30], vitre: [1, 1], fougeres: [1, 40] }), { moves: [mv('rennes', 'vitre', 10)] }, { moves: [mv('fougeres', 'brest', 1), mv('fougeres', 'vitre', 39)] }).state;
-    if (map.territories[at('fougeres')].adj.includes(at('vitre'))) { expect(s.owner[at('vitre')]).toBe(1); expect(s.curses ?? []).toEqual([]); }
+  it('chaque territoire pris aux Maudits coûte 1 renfort au tour suivant, une seule fois, et seul le conquérant le lit', () => {
+    const p: Record<string, [number, number]> = { rennes: [0, 30], vitre: [1, 1], fougeres: [1, 1], brest: [1, 5] }, go = (f: string) => run(duel(['aucun', f], p), { moves: [mv('rennes', 'vitre', 10), mv('rennes', 'fougeres', 10)] });
+    const r = go('maudits'), v = viewFor(r.state, 0), full = viewFor(go('aucun').state, 0).income; expect([v.income, v.owed]).toEqual([full - 2, 2]); expect(viewFor(r.state, 1).income).toBe(5);
+    expect(r.seen.map((l) => l.filter((e) => e.k === 'maudit').length)).toEqual([1, 0]); const w = viewFor(run(r.state, {}).state, 0); expect([w.income, w.owed]).toEqual([full, undefined]);
+    r.state.players[0].owed = 9; expect(viewFor(r.state, 0).income).toBe(0);
   });
   it('les Parasites touchent la moitié du plus gros bonus voisin, sans trahir un joueur déguisé', () => {
     const big = map.regions.slice().sort((a, b) => b.value - a.value)[0], edge = big.members.flatMap((t) => map.territories[t].adj).find((t) => !big.members.includes(t))!;
@@ -428,11 +428,11 @@ describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', 
       let s = createGame(4, seed, { factions: true, creep: true, mode: seed % 2 ? 'conquete' : 'collines' }, [0, 3, 5, 7].map((k) => all[(seed + k) % all.length]));
       for (let k = 0; k < 25 && s.winner === null; k++) {
         const v = s.players.map((_, p) => viewFor(s, p)), o = v.map((x, p) => sanitize(s, p, botOrders(x, GENES, Math.random))), r = resolveTurn(s, o); expect(resolveTurn(s, o, false).state).toEqual(r.state); expect(Math.min(...r.state.armies)).toBeGreaterThanOrEqual(0);
-        for (const e of r.all) if (e.k === 'effet') kinds.add(e.type);
+        for (const e of r.all) if (e.k === 'effet') kinds.add(e.type); else if (e.k === 'maudit') kinds.add(e.k);
         s.players.forEach((_, p) => { const w = viewFor({ ...r.state, scouting: [] }, p), a = v[p].owner.slice(), b = v[p].armies.slice(); for (const e of r.seen[p]) for (const [t, q, n] of e.patch) { a[t] = q; b[t] = n; } expect(a).toEqual(w.owner); expect(b).toEqual(w.armies); });
         s = r.state;
       }
     }
-    expect([...kinds].sort()).toEqual(['explosion', 'malediction', 'repousse']);
+    expect([...kinds].sort()).toEqual(['explosion', 'maudit', 'repousse']);
   });
 });

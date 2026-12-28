@@ -43,7 +43,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
   berserkers: { name: 'Les Berserkers', desc: 'Chaque attaquant tue 0,7 défenseur au lieu de 0,6. En échange, tes territoires qui viennent d’attaquer ou d’être pris ne défendent qu’à 0,5 jusqu’à la fin du tour.', lore: 'Le bouclier, c’est pour ceux qui comptent rentrer.', attack: 0.7, berserk: 0.5 },
   volatils: { name: 'Les Volatils', desc: 'Quand on te prend un territoire, il explose et tue 1 armée sur chaque territoire voisin tenu par un adversaire. Tes défenseurs ne tuent que 0,4 attaquant.', lore: 'Leurs caves sont pleines de poudre et leurs mèches sont très courtes. Leur patience aussi.', blast: 1, defense: 0.4 },
   hydre: { name: 'L’Hydre', desc: 'Quand on te prend un territoire, ton territoire voisin le moins défendu gagne 1 armée. En échange, −1 armée par tour.', lore: 'Coupez une tête. Allez-y. Elles n’attendent que ça.', regrow: 1, heads: 1, income: -1 },
-  maudits: { name: 'Les Maudits', desc: 'Celui qui te prend un territoire y perd 1 armée à la fin de chaque tour, pendant 3 tours. Tes défenseurs ne tuent que 0,4 attaquant.', lore: 'Leurs morts ne quittent pas la maison. Ils attendent les nouveaux locataires.', curse: 3, defense: 0.4 },
+  maudits: { name: 'Les Maudits', desc: 'Chaque territoire qu’on te prend coûte 1 renfort à son conquérant au tour suivant. Tes défenseurs ne tuent que 0,4 attaquant.', lore: 'Leurs morts ne quittent pas la maison. Ils attendent les nouveaux locataires.', curse: 1, defense: 0.4 },
   parasites: { name: 'Les Parasites', desc: 'Tu touches la moitié du plus gros bonus de zone d’un joueur voisin, sans rien lui enlever. En échange, −1 armée par tour.', lore: 'Ils n’ont jamais semé un champ. Ils connaissent très bien la date des récoltes.', leech: 0.5, income: -1 },
   marchands: { name: 'Les Marchands', desc: 'Un coffre toutes les 3 zones complétées, chaque zone comptant une seule fois. Tes défenseurs ne tuent que 0,6 attaquant.', lore: 'Tout s’achète, même les remparts. Surtout les remparts, d’ailleurs, ils les ont vendus.', guild: 3, defense: 0.6 },
   fangeux: { name: 'Les Fangeux', desc: 'Une zone adverse qui touche un de tes territoires ne rapporte plus rien à son propriétaire. En échange, −1 armée par tour.', lore: 'Là où ils campent, les puits tournent et les récoltes pourrissent. Ils trouvent ça très joli.', mire: true, income: -1 },
@@ -211,8 +211,8 @@ function richestNeighbour(s: GameState, p: number): number {
   return best;
 }
 export function incomeOf(s: GameState, p: number): number {
-  const { faction, gains = 0 } = s.players[p], f = FACTIONS[faction];
-  let v = s.settings.baseIncome + (f.income ?? 0) + Math.floor(gains * (f.perGain ?? 0)) + Math.min(f.feast ?? 0, gains);
+  const { faction, gains = 0, owed = 0 } = s.players[p], f = FACTIONS[faction];
+  let v = s.settings.baseIncome + (f.income ?? 0) - owed + Math.floor(gains * (f.perGain ?? 0)) + Math.min(f.feast ?? 0, gains);
   if (f.small && s.owner.reduce((a, o) => a + +(o === p), 0) < f.small.under) v += f.small.income;
   if (!f.noZones) mapOf(s).regions.forEach((R, r) => { if (holds(s, r, p) && !spoiled(s, r, p)) v += R.value; });
   if (f.leech) v += round(richestNeighbour(s, p) * f.leech);
@@ -306,7 +306,7 @@ export function viewFor(s: GameState, p: number): View {
     players: s.players.map(({ alive, faction, out, guise, reborn }, i) => (hush && i !== p ? { alive, faction: 'aucun', out, hush } : { alive, faction: disguised(s, i) && fooled(s, p, [i]) ? guise ?? 'aucun' : faction, out, ...(reborn ? { reborn } : {}) })),
     ...(mustChoose(s, p) ? { offer: me.offer } : {}),
     cards: me?.cards ?? [], pieces: me?.pieces ?? 0, income: me?.alive ? incomeOf(s, p) : 0,
-    ...(me?.zones ? { zones: me.zones.length } : {}), ...(s.curses?.some((c) => vis[c.t]) ? { curses: s.curses.filter((c) => vis[c.t]) } : {}), ...brokenFor(s, p),
+    ...(me?.zones ? { zones: me.zones.length } : {}), ...(me?.owed ? { owed: me.owed } : {}), ...brokenFor(s, p),
     ...(me?.gains !== undefined ? { gains: me.gains } : {}), ...(disguised(s, p) ? { disguised: true as const } : {}), ...(me && FACTIONS[me.faction].regicide ? { crown: crownFor(leaders(s), p) } : {}),
     creeps: knownChests(s, p, vis),
     ...(me?.mission ? { mission: me.mission } : {}),
@@ -359,7 +359,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
   const random = cfg.order === 'aleatoire';
   const order = (random ? shuffle(s.players.map((_, p) => p), s) : s.cycle).filter((p) => s.players[p].alive);
   if (!random && s.turn % 2 === 0) order.reverse();
-  const captured = new Set<number>(), gains = s.players.map(() => 0), fights: [number, number][] = [], left = new Set<number>(), struck = new Set<number>();
+  const captured = new Set<number>(), gains = s.players.map(() => 0), owed = s.players.map(() => 0), fights: [number, number][] = [], left = new Set<number>(), struck = new Set<number>();
   const rampart = new Set<number>();
   // Réserves par territoire : [n'ont pas bougé, ont conquis une fois (Horde), ne bougent plus]
   let fresh: number[] = [], again = map.territories.map(() => 0);
@@ -485,7 +485,6 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
         emit({ k: 'coffre', p, hill: m.to, type }, [m.to]);
       }
       struck.add(m.from); if (r.captured) struck.add(m.to);
-      if (r.captured && s.curses) s.curses = s.curses.filter((c) => c.t !== m.to || (c.by !== p && !foe?.curse));
       if (r.captured && foe) {
         const next = map.territories[m.to].adj, hurt = foe.blast ? next.filter((a) => s.owner[a] >= 0 && s.owner[a] !== def && !disguised(s, s.owner[a]) && s.armies[a] > 0) : [], kin = foe.regrow ? next.filter((a) => s.owner[a] === def).sort((a, b) => s.armies[a] - s.armies[b] || a - b).slice(0, foe.heads ?? 99) : [];
         if (hurt.length) {
@@ -493,7 +492,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
           emit({ k: 'effet', p: def, type: 'explosion', t: m.to }, [m.to, ...hurt]);
         }
         if (kin.length) { for (const a of kin) s.armies[a] += foe.regrow!; emit({ k: 'effet', p: def, type: 'repousse', t: m.to }, [m.to, ...kin]); }
-        if (foe.curse) s.curses = [...(s.curses ?? []), { t: m.to, by: def, left: foe.curse }];
+        owed[p] += foe.curse ?? 0;
       }
       if (r.captured) noteChests(s);
     }
@@ -501,11 +500,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
 
   // 6. Fin de tour
   s.players.forEach((pl, p) => { const f = FACTIONS[pl.faction]; if (f.perGain) pl.gains = gains[p]; if (f.feast) pl.gains = Math.min(f.feast, fights.filter((x) => !x.includes(p)).length); });
-  if (s.curses?.length) {
-    // Un seul événement par peuple maudit, même s'il ronge dix régions.
-    for (const by of new Set(s.curses.map((c) => c.by))) { const hit = s.curses.filter((c) => c.by === by && s.armies[c.t] > 0).map((c) => c.t); for (const t of hit) s.armies[t]--; if (hit.length) emit({ k: 'effet', p: by, type: 'malediction', ...(hit.length === 1 ? { t: hit[0] } : {}) }, hit); }
-    s.curses = s.curses.flatMap((c) => (c.left > 1 ? [{ ...c, left: c.left - 1 }] : []));
-  }
+  s.players.forEach((pl, p) => { delete pl.owed; if (owed[p]) { pl.owed = owed[p]; emit({ k: 'maudit', p, n: owed[p] }, [], 'acteur'); } });
   s.players.forEach((pl, p) => {
     const every = FACTIONS[pl.faction].guild; if (!every || !pl.alive) return;
     const done = pl.zones ?? [], news = map.regions.flatMap((_, r) => (!done.includes(r) && holds(s, r, p) ? [r] : [])); pl.zones = [...done, ...news];

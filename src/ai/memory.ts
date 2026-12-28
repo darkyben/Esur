@@ -73,11 +73,11 @@ export function imagine(v: View, m: Memory, rand: () => number): GameState {
   const per = v.settings.piecesPerCard;
   return {
     settings: v.settings, turn: v.turn, rng: Math.floor(rand() * 2 ** 31), owner, armies, cycle: v.players.map((_, i) => i), scouting: [],
-    creeps: v.creeps?.filter((t) => { if (owner[t] !== NEUTRAL) return false; armies[t] = CREEP_ARMIES; return true; }), winner: null, crown: v.crown, curses: v.curses,
+    creeps: v.creeps?.filter((t) => { if (owner[t] !== NEUTRAL) return false; armies[t] = CREEP_ARMIES; return true; }), winner: null, crown: v.crown,
     players: v.players.map((p, i) => {
       const f = FACTIONS[p.faction], gains = i === me ? v.gains : f.perGain ? Math.round(3 + rand() * 6) : f.feast ? Math.floor(rand() * (f.feast + 1)) : undefined;
       // Un peuple qu'on lit n'est plus déguisé ; s'il l'est, on lit autre chose et on n'en sait rien.
-      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains, bare: !v.disguised, reborn: p.reborn, zones: zonesOf(v), mission: v.mission }
+      return i === me ? { alive: p.alive, faction: p.faction, cards: v.cards.slice(), pieces: v.pieces, gains, bare: !v.disguised, reborn: p.reborn, zones: zonesOf(v), owed: v.owed, mission: v.mission }
         : { alive: p.alive && owner.includes(i), faction: p.faction, bare: true, reborn: p.reborn, cards: p.alive && v.turn > per && rand() < 1 / per ? [{ id: 90000 + i, type: 'renfort' as const, from: 'fragments' as const, turn: v.turn }] : [], pieces: Math.floor(rand() * per), gains };
     }),
   };
@@ -119,8 +119,7 @@ function correct(s: GameState, v: View, rand: () => number): number {
     p.alive = v.players[i].alive; p.faction = v.players[i].faction; p.reborn = v.players[i].reborn; if (i !== me) p.bare = true; // les peuples ne sont révélés qu'après le premier tour
     if (p.alive && !s.owner.includes(i)) { const hid = v.owner.flatMap((o, t) => (o === UNKNOWN ? [t] : [])); if (hid.length) { const t = hid[Math.floor(rand() * hid.length)]; s.owner[t] = i; s.armies[t] = 2; } }
   });
-  s.players[me] = { ...s.players[me], cards: v.cards.slice(), pieces: v.pieces, gains: v.gains, bare: !v.disguised, zones: zonesOf(v) }; s.crown = v.crown;
-  s.curses = [...(v.curses ?? []), ...(s.curses ?? []).filter((c) => v.owner[c.t] === UNKNOWN)];
+  s.players[me] = { ...s.players[me], cards: v.cards.slice(), pieces: v.pieces, gains: v.gains, bare: !v.disguised, zones: zonesOf(v), owed: v.owed }; s.crown = v.crown;
   return miss;
 }
 
