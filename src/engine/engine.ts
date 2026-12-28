@@ -447,7 +447,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       struck.add(m.from); if (r.captured) struck.add(m.to);
       if (r.captured && s.curses) s.curses = s.curses.filter((c) => c.t !== m.to || (c.by !== p && !foe?.curse));
       if (r.captured && foe) {
-        const next = map.territories[m.to].adj, hurt = foe.blast ? next.filter((a) => s.owner[a] >= 0 && s.owner[a] !== def && !disguised(s, s.owner[a]) && s.armies[a] > 0) : [], kin = foe.regrow ? next.filter((a) => s.owner[a] === def) : [];
+        const next = map.territories[m.to].adj, hurt = foe.blast ? next.filter((a) => s.owner[a] >= 0 && s.owner[a] !== def && !disguised(s, s.owner[a]) && s.armies[a] > 0) : [], kin = foe.regrow ? next.filter((a) => s.owner[a] === def).sort((a, b) => s.armies[a] - s.armies[b] || a - b).slice(0, foe.heads ?? 99) : [];
         if (hurt.length) {
           for (const a of hurt) { const rest = s.armies[a] = Math.max(0, s.armies[a] - foe.blast!); fresh[a] = Math.min(fresh[a], rest); again[a] = Math.min(again[a], rest - fresh[a]); }
           emit({ k: 'effet', p: def, type: 'explosion', t: m.to }, [m.to, ...hurt]);

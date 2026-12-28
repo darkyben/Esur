@@ -16,6 +16,8 @@ export const RACES: Record<string, FactionDef> = {
   corbeaux_2: { name: '', desc: '', feast: 2 }, corbeaux_1: { name: '', desc: '', feast: 1 },
   volatils_1: { name: '', desc: '', blast: 1 }, volatils_2_m1: { name: '', desc: '', blast: 2, income: -1 },
   hydre_m1: { name: '', desc: '', regrow: 1, income: -1 }, hydre_m2: { name: '', desc: '', regrow: 1, income: -2 }, hydre_d6: { name: '', desc: '', regrow: 1, defense: 0.6 }, hydre_d5: { name: '', desc: '', regrow: 1, defense: 0.5 },
+  hydre1: { name: '', desc: '', regrow: 1, heads: 1 }, hydre1_m1: { name: '', desc: '', regrow: 1, heads: 1, income: -1 }, hydre2: { name: '', desc: '', regrow: 1, heads: 2 }, hydre2_m1: { name: '', desc: '', regrow: 1, heads: 2, income: -1 }, hydre1x2: { name: '', desc: '', regrow: 2, heads: 1 },
+  volatils_1_m1: { name: '', desc: '', blast: 1, income: -1 }, volatils_2_m2: { name: '', desc: '', blast: 2, income: -2 },
   maudits_2: { name: '', desc: '', curse: 2 }, maudits_1: { name: '', desc: '', curse: 1 },
   parasites_3: { name: '', desc: '', leech: 0.34 }, parasites_4: { name: '', desc: '', leech: 0.25 }, parasites_m1: { name: '', desc: '', leech: 0.5, income: -1 },
   fangeux_m1: { name: '', desc: '', mire: true, income: -1 }, fangeux_m2: { name: '', desc: '', mire: true, income: -2 },

@@ -23,7 +23,7 @@ export interface FactionDef {
   /** Une fois par partie, revient avec ce nombre d'armées après avoir tout perdu. */ rebirth?: number;
   /** Défense, jusqu'à la fin du tour, des régions d'où il a attaqué et de celles qu'il vient de prendre. */ berserk?: number;
   /** Une région perdue tue ce nombre d'armées chez chaque joueur ennemi voisin. */ blast?: number;
-  /** Une région perdue donne ce nombre d'armées à ses voisines encore à lui. */ regrow?: number;
+  /** Une région perdue donne ce nombre d'armées à ses voisines encore à lui. */ regrow?: number; /** Au plus ce nombre de voisines, les moins défendues d'abord. */ heads?: number;
   /** Une région perdue ronge 1 armée par tour à son nouveau maître, pendant ce nombre de tours. */ curse?: number;
   /** Touche cette part du plus gros bonus de zone d'un joueur voisin. */ leech?: number;
   /** Un coffre toutes les N zones complétées. */ guild?: number;
