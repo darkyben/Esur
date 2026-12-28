@@ -69,7 +69,7 @@ async function home() {
       up && h('button', { class: 'btn big', onclick: () => create(true) }, icon('bot'), 'Jouer en solo contre l’IA'), up && h('button', { class: 'btn big', onclick: join }, 'Rejoindre avec un code')),
     explorerButtons(() => { go('/cartes'); showMaps(); }, () => { go('/peuples'); showFolks(); }, () => { go('/coffres'); showChests(); }),
     asked, list);
-  for (const g of solo) list.append(row('Solo contre ' + g.names.slice(1).join(', '), g.state.winner !== null ? 'Terminée' : `Tour ${g.state.turn}`, false, () => { const l = LocalSession.open(g.id); if (l) play(l); }, g.theme));
+  for (const g of solo) list.append(row((g.sim ? 'Simulation contre ' : 'Solo contre ') + g.names.slice(1).join(', '), g.state.winner !== null ? 'Terminée' : `Tour ${g.state.turn}`, false, () => { const l = LocalSession.open(g.id); if (l) play(l); }, g.theme));
   if (up && me) try {
     const r = await myGames(); host.setRequests(r.requests);
     if (r.invites.length) asked.replaceChildren(h('h2', {}, plural(r.invites.length, 'invitation')), ...r.invites.map((x) => {
@@ -123,7 +123,16 @@ function create(solo: boolean, factions = false) {
       h('details', { class: 'advanced' }, h('summary', {}, icon('right', 16), 'Avancé'), h('div', { class: 'stack' },
         check('Activer les creeps', `Des neutres à ${CREEP_ARMIES} défenseurs gardent un coffre.`, !!n.creep, (v) => { n.creep = v; }),
         seg<NewGame['fog']>('Brouillard de guerre', FOGS, n.fog, (v) => { n.fog = v; }))),
-      btn));
+      btn, solo && h('button', { class: 'btn', onclick: () => simulate(n) }, icon('bot'), 'Simuler toute la partie')));
+}
+
+/** Les IA jouent toute une partie, sous les réglages choisis, puis l'écran de fin s'ouvre avec son replay. */
+async function simulate(n: NewGame) {
+  let stop = false; const line = h('p', { role: 'status' }, 'Tour 1');
+  shell(h('div', { class: 'form' }, h('h1', { class: 'sub' }, 'Les IA jouent la partie'), line, h('p', { class: 'note' }, 'L’une d’elles joue sous ton nom. Cette partie ne compte pas dans tes statistiques.'), h('button', { class: 'btn', onclick: () => { stop = true; void home(); } }, 'Annuler')));
+  const page = document.querySelector('main');
+  const ses = await LocalSession.simulate(n, me?.name ?? 'Toi', (t) => { line.textContent = 'Tour ' + t; }, () => stop || !page!.isConnected);
+  if (ses) play(ses);
 }
 
 function join() {
@@ -177,6 +186,7 @@ function route() {
   const c = location.pathname.match(/^\/cartes(?:\/(\w+))?$/);
   if (c) return showMaps(c[1]);
   if (location.pathname === '/peuples') return showFolks();
+  if (location.pathname === '/simulation') { history.replaceState(null, '', '/'); return void simulate({ mapId: 'japon', mode: 'conquete', fog: 'normal', theme: theme(), turnHours: null, players: 4, factions: true, creep: true }); }
   if (location.pathname === '/coffres') return showChests();
   if (up && f) { home(); return identify(() => void acceptLink(host, f[1])); }
   if (up && me && location.pathname === '/amis') return void friendsPage(host);

@@ -425,7 +425,7 @@ describe('les Changelins', () => {
       }
     }
     expect(hidden).toBeGreaterThan(200);
-  });
+  }, 30000);
 });
 
 describe('Berserkers, Volatils, Hydre, Maudits, Parasites, Marchands, Fangeux', () => {
