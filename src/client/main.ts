@@ -7,9 +7,11 @@ import '@fontsource/chakra-petch/latin-700.css';
 import './style.css';
 import './carte.css';
 import './fantasy.css';
+import './explorer.css';
 import { modeArt } from './art';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
 import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
+import { explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
 import { acceptLink, friendsPage, picker } from './friends';
 import { GameScreen, rules, shareGame } from './game';
 import { auth, past, profile, type Host } from './profile';
@@ -37,6 +39,8 @@ function shell(...kids: any[]) {
   document.documentElement.dataset.theme = theme();
   document.body.replaceChildren(topbar(), h('main', { class: 'home' }, h('div', { class: 'backdrop', 'aria-hidden': 'true' }, s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: 'xMidYMid slice' }, s('path', { d: m.territories.map((t) => t.d).join(''), class: 'bd-land' }), s('path', { d: m.regions.map((r) => r.d).join(''), class: 'bd-line' }))), h('div', { class: 'column' }, kids)));
 }
+/** Page qui occupe toute la largeur, sous la barre de menu. */
+function page(cls: string, ...kids: any[]) { document.documentElement.dataset.theme = theme(); document.body.replaceChildren(topbar(), h('main', { class: cls }, kids)); }
 const fail = (e: unknown) => toast((e as Error).message);
 const seg = <T extends string | number>(label: string, opts: [T, string][], val: T, set: (v: T) => void) => {
   const box = h('div', { class: 'seg', role: 'group', 'aria-label': label });
@@ -44,8 +48,11 @@ const seg = <T extends string | number>(label: string, opts: [T, string][], val:
   draw(); return h('div', { class: 'field' }, h('span', { class: 'label' }, label), box);
 };
 
-const host: Host = { shell, go, home: () => void home(), me: () => me, setMe: (m) => { me = m; if (!m) requests = 0; }, setRequests: (n) => { if (n === requests) return; requests = n; document.querySelector('.topbar')?.replaceWith(topbar()); } };
+const host: Host = { shell, page, go, home: () => void home(), me: () => me, setMe: (m) => { me = m; if (!m) requests = 0; }, setRequests: (n) => { if (n === requests) return; requests = n; document.querySelector('.topbar')?.replaceWith(topbar()); } };
 const openFriends = () => { go('/amis'); friendsPage(host); };
+/** Ces deux pages se lisent sans compte et sans serveur. */
+const showMaps = (id?: string) => { lobby?.close(); lobby = null; mapsPage(host, id, (m) => { store.set('map', m); go('/'); create(!up); }); };
+const showFolks = () => { lobby?.close(); lobby = null; folksPage(host, () => { go('/'); create(!up, true); }); };
 const openProfile = (at?: 'compte') => { go('/profil'); profile(host, undefined, at); };
 
 function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => { screen = null; go('/'); home(); }, (to) => { screen = null; if (typeof to === 'string') openGame(to); else play(to); }); }
@@ -59,6 +66,7 @@ async function home() {
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn strong', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))),
     h('div', { class: 'stack' }, h('button', { class: 'btn primary big', onclick: () => create(!up) }, up ? 'Nouvelle partie' : 'Jouer contre l’IA'),
       up && h('button', { class: 'btn big', onclick: () => create(true) }, icon('bot'), 'Jouer en solo contre l’IA'), up && h('button', { class: 'btn big', onclick: join }, 'Rejoindre avec un code')),
+    explorerButtons(() => { go('/cartes'); showMaps(); }, () => { go('/peuples'); showFolks(); }),
     asked, list);
   for (const g of solo) list.append(row('Solo contre ' + g.names.slice(1).join(', '), g.state.winner !== null ? 'Terminée' : `Tour ${g.state.turn}`, false, () => { const l = LocalSession.open(g.id); if (l) play(l); }, g.theme));
   if (up && me) try {
@@ -90,10 +98,10 @@ const check = (label: string, help: string, on: boolean, set: (v: boolean) => vo
   return h('label', { class: 'check' }, i, h('span', {}, h('strong', {}, label), h('small', {}, help)));
 };
 
-function create(solo: boolean) {
-  const n: NewGame = { mapId: store.get('map', DEFAULTS.mapId), mode: 'conquete', fog: 'normal', theme: theme(), turnHours: 72, factions: false, creep: true };
+function create(solo: boolean, factions = false) {
+  const n: NewGame = { mapId: store.get('map', DEFAULTS.mapId), mode: 'conquete', fog: 'normal', theme: theme(), turnHours: 72, factions, creep: true };
   if (!isMap(n.mapId)) n.mapId = DEFAULTS.mapId;
-  const credit = h('div'), drawCredit = () => credit.replaceChildren(n.mapId === 'tremac' ? h('p', { class: 'note' }, 'Données : © les contributeurs d’', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL)') : '');
+  const credit = h('div'), drawCredit = () => credit.replaceChildren(n.mapId === 'tremac' ? osmCredit() : '');
   drawCredit(); const maps = h('div', { class: 'field' }, h('span', { class: 'label' }, 'Carte'), mapPicker(n.mapId!, (id) => { n.mapId = id; store.set('map', id); drawCredit(); }), credit);
   const chosen = new Set<string>(), btn = h('button', { class: 'btn primary big' });
   const label = () => { btn.textContent = solo ? 'Commencer' : chosen.size ? `Créer et inviter ${plural(chosen.size, 'ami')}` : 'Créer la partie'; }; label();
@@ -165,6 +173,9 @@ function route() {
   const m = location.pathname.match(/^\/g\/([A-Z0-9]{4,6})$/i);
   const g = location.pathname.match(/^\/profil(?:\/partie\/(\d+))?$/);
   const f = location.pathname.match(/^\/ami\/([a-f0-9]{20})$/);
+  const c = location.pathname.match(/^\/cartes(?:\/(\w+))?$/);
+  if (up && c) return showMaps(c[1]);
+  if (up && location.pathname === '/peuples') return showFolks();
   if (up && f) { home(); return identify(() => void acceptLink(host, f[1])); }
   if (up && me && location.pathname === '/amis') return void friendsPage(host);
   if (up && me && g) return void (g[1] ? past(host, Number(g[1])) : profile(host));

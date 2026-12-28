@@ -6,7 +6,7 @@ import { api, deriveKey, flushSolo } from './session';
 import { h, icon, modal, plural, s, store, toast } from './ui';
 
 /** Ce que l'accueil prête à ces pages. */
-export interface Host { shell(...kids: any[]): void; go(path: string): void; home(): void; me(): Me | null; setMe(m: Me | null): void; setRequests(n: number): void }
+export interface Host { shell(...kids: any[]): void; /** Pleine largeur, avec sa propre classe. */ page(cls: string, ...kids: any[]): void; go(path: string): void; home(): void; me(): Me | null; setMe(m: Me | null): void; setRequests(n: number): void }
 const fail = (e: unknown) => toast((e as Error).message);
 const MODES: Record<string, string> = MODE_NAMES;
 const num = (n: number) => n.toLocaleString('fr-FR');

@@ -1,0 +1,20 @@
+/* Accueil : explorer sans jouer */
+.explore-links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .explore-links .btn { min-height: 62px; padding: 6px 10px; gap: 10px; white-space: normal; line-height: 1.15; text-align: left; justify-content: flex-start; }
+
+/* Page des cartes : la carte prend la place, les zones dessous (téléphone) ou à droite (PC) */
+.explore { height: calc(100dvh - 65px); display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--sea); }
+.explore-head { display: grid; gap: 8px; padding: 10px 12px; background: var(--bg); }
+.explore .maps { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .explore .maps .pick { padding: 5px 3px; } .explore .maps svg { height: 34px; margin-bottom: 2px; } .explore .maps strong { font-size: .92em; line-height: 1.15; } .explore .maps small { display: none; }
+.explore-map { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.explore-side { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 34dvh; min-height: 190px; background: var(--panel); border-top: 1px solid var(--line); }
+.explore-info { padding: 10px 14px; border-bottom: 1px solid var(--line); max-height: 17dvh; overflow-y: auto; } .explore-info strong { font: 700 18px/1.2 var(--display); } .explore-info p { color: var(--dim); font-size: .95em; }
+.explore-list { overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); } .explore-list .zrow { width: 100%; } .explore-list .zrow small { color: var(--dim); } .explore-list .note { padding: 10px 2px 0; }
+@media (min-width: 1000px) {
+  .explore { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 360px; } .explore-head { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) 560px; align-items: center; } .explore-side { height: auto; border-top: 0; border-left: 1px solid var(--line); }
+  .explore-info { max-height: 30dvh; }
+}
+
+/* Page des peuples */
+.folks-page { min-height: calc(100% - 65px); padding: 18px 14px 40px; background: var(--bg); } .folks-page > * { max-width: 1080px; margin: 0 auto 16px; }
+.folk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.folk-grid li { display: flex; align-items: flex-start; gap: 14px; content-visibility: auto; contain-intrinsic-size: auto 150px; } .folk-grid .does { display: flex; align-items: flex-start; gap: 9px; margin: 6px 0; } .folk-grid em { color: var(--dim); font-size: 14px; line-height: 1.35; }

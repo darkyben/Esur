@@ -185,7 +185,12 @@ export class MapView {
       x0 = Math.min(...T.map((t) => t.x)) - m; x1 = Math.max(...T.map((t) => t.x)) + m; y0 = Math.min(...T.map((t) => t.y)) - m; y1 = Math.max(...T.map((t) => t.y)) + m;
     }
     const k = Math.max(floor / this.medR, Math.min(b.w / (x1 - x0), b.h / (y1 - y0), 42 / this.medR) * 0.96);
-    const x = b.x + b.w / 2 - ((x0 + x1) / 2) * k, y = b.y + b.h / 2 - ((y0 + y1) / 2) * k;
+    let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    // Territoires trop dispersés pour ce zoom : leur milieu peut tomber en pleine mer. On se place alors sur le plus proche.
+    if (ids?.length && !ids.some((i) => { const t = this.map.territories[i]; return Math.abs(t.x - cx) * k < b.w / 2 - 26 && Math.abs(t.y - cy) * k < b.h / 2 - 26; })) {
+      const d = (i: number) => Math.hypot(this.map.territories[i].x - cx, this.map.territories[i].y - cy), n = this.map.territories[ids.reduce((p, i) => (d(i) < d(p) ? i : p))]; cx = n.x; cy = n.y;
+    }
+    const x = b.x + b.w / 2 - cx * k, y = b.y + b.h / 2 - cy * k;
     this.userMoved = !!ids?.length;
     if (animate) this.glideTo(x, y, k); else { this.x = x; this.y = y; this.k = k; this.dirty(); }
   }
