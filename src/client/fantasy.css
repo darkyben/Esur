@@ -62,9 +62,8 @@
   .nav[aria-current] { color: #f3cd80; } .nav[aria-current]::after { bottom: -11px; height: 5px; border-radius: 0; background: linear-gradient(#ffe2a0, #c08a34); box-shadow: 0 0 10px #e3a94399; }
   .nav:hover .gl { filter: brightness(1.2); }
   .player .gl { width: 22px; height: 22px; margin-left: -2px; }
-  .brand, .logo h1 { background: linear-gradient(#fbe3a4 12%, #d9a349 48%, #8f6027 88%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .logo h1 { filter: drop-shadow(0 2px 0 #1b1108) drop-shadow(0 6px 10px #0009); padding: .06em .08em .08em 0; }
-  .logo p { padding-top: 22px; background: url(./fantasy/filet.webp) left top / 200px no-repeat; }
+  .brand { background: linear-gradient(#fbe3a4 12%, #d9a349 48%, #8f6027 88%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .logo p { padding-top: 22px; background: url(./fantasy/filet.webp) center top / 200px no-repeat; }
   .backdrop { background: radial-gradient(120% 90% at 50% 0, #1d262d, #101417 75%); } .bd-land { fill: #2b363c; } .bd-line { stroke: #12171b; }
   #compte { scroll-margin-top: 84px; }
   .sub { font: 700 27px/1.1 var(--display); }

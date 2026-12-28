@@ -1,4 +1,4 @@
-"""Outils communs aux grandes cartes : contours publics -> régions d'ESUR (contours partagés, jetons, badges).
+"""Outils communs aux grandes cartes : contours publics -> régions d'LASTOMBÉ (contours partagés, jetons, badges).
 
 Dépendances : pip install shapely numpy. Hors ligne, à lancer seulement pour refaire une carte.
 """

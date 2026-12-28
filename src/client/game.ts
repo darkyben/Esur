@@ -808,7 +808,7 @@ export async function openFilm(load: () => Promise<Film>) {
 
 export async function shareGame(code: string) {
   const url = `${location.origin}/g/${code}`;
-  try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'ESUR', text: 'Rejoins ma partie ESUR', url }); else { await navigator.clipboard.writeText(url); toast('Lien copié'); } }
+  try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'LASTOMBÉ', text: 'Rejoins ma partie LASTOMBÉ', url }); else { await navigator.clipboard.writeText(url); toast('Lien copié'); } }
   catch (e) { if ((e as Error).name !== 'AbortError') modal('Lien de la partie', h('p', { class: 'selectable' }, url)); }
 }
 export function rules(p?: Packet) {

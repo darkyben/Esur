@@ -1,4 +1,5 @@
-import '@fontsource/grenze-gotisch/latin-600.css';
+import logo720 from './fantasy/logo-720.webp';
+import logo1200 from './fantasy/logo-1200.webp';
 import '@fontsource/aleo/latin-700.css';
 import '@fontsource/barlow-semi-condensed/latin-500.css';
 import '@fontsource/barlow-semi-condensed/latin-700.css';
@@ -30,7 +31,7 @@ const go = (path: string) => { if (up) history.pushState(null, '', path); };
 /** Barre de menu, en haut de toutes les pages hors partie. */
 function topbar() {
   const item = (label: string, ic: string, gl: string, run: () => void, full = label, on = false, short = label) => h('button', { class: 'nav', 'aria-label': full, title: full, 'aria-current': on && 'page', onclick: run }, glyph(gl, ic, 22), h('span', { class: 'long' }, label), h('span', { class: 'court' }, short));
-  return h('header', { class: 'topbar' }, h('button', { class: 'brand', 'aria-label': 'ESUR, accueil', onclick: () => { go('/'); home(); } }, 'ESUR'),
+  return h('header', { class: 'topbar' }, h('button', { class: 'brand', 'aria-label': 'LASTOMBÉ, accueil', onclick: () => { go('/'); home(); } }, 'LASTOMBÉ'),
     h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), item('Classement', 'couronne', 'couronne', openRanking, 'Classement', location.pathname === '/classement'), item('Statistiques', 'list', 'epees', () => openProfile(), 'Statistiques et historique', location.pathname.startsWith('/profil'), 'Stats'), item('Notifications', 'bell', 'cloche', notif, 'Notifications', false, 'Notifs')]),
     up && (me ? h('button', { class: 'btn small player', title: 'Mon compte', onclick: () => openProfile('compte') }, glyph('ecu', 'user', 18), h('span', {}, me.name))
       : h('div', { class: 'enter' }, h('button', { class: 'btn small', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn small primary', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))));
@@ -64,7 +65,7 @@ async function home() {
   lobby?.close(); lobby = null;
   const solo = localGames(), list = h('div', { class: 'games' }), asked = h('div', { class: 'games' });
   const row = (title: string, sub: string, act: boolean, run: () => void, t: Theme) => h('button', { class: 'gamerow' + (act ? ' act' : ''), onclick: run }, h('i', { class: 'th ' + t }), h('span', { class: 'grow' }, h('strong', {}, title), h('small', {}, sub)), act && h('em', {}, 'À toi'), icon('next', 16));
-  shell(h('div', { class: 'logo' }, h('h1', {}, 'ESUR'), h('p', {}, 'Ordres secrets, résolution simultanée. Conquiers la carte avant tes amis.')),
+  shell(h('div', { class: 'logo' }, h('h1', {}, h('img', { src: logo720, srcset: `${logo720} 720w, ${logo1200} 1200w`, sizes: '(max-width: 640px) 100vw, 600px', width: 1200, height: 702, fetchpriority: 'high', alt: 'LASTOMBÉ, le jeu de baston médiéval' })), h('p', {}, 'Ordres secrets, résolution simultanée. Conquiers la carte avant tes amis.')),
     up && me && !me.account && h('div', { class: 'form signin' }, h('p', {}, `Tu joues en invité sous le nom de ${me.name}. Un compte garde tes parties et tes statistiques.`),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn strong', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))),
     h('div', { class: 'stack' }, h('button', { class: 'btn primary big', onclick: () => create(!up) }, up ? 'Nouvelle partie' : 'Jouer contre l’IA'),
@@ -175,7 +176,7 @@ function showLobby(ses: OnlineSession) {
 
 async function notif() {
   const st = await pushState();
-  if (st === 'impossible') return void modal('Notifications', h('p', {}, /iPhone|iPad/.test(navigator.userAgent) ? 'Sur iPhone, ajoute d’abord ESUR à l’écran d’accueil (Partager, puis « Sur l’écran d’accueil »), ouvre-le depuis cette icône et reviens ici.' : 'Ce navigateur ne prend pas en charge les notifications.'));
+  if (st === 'impossible') return void modal('Notifications', h('p', {}, /iPhone|iPad/.test(navigator.userAgent) ? 'Sur iPhone, ajoute d’abord LASTOMBÉ à l’écran d’accueil (Partager, puis « Sur l’écran d’accueil »), ouvre-le depuis cette icône et reviens ici.' : 'Ce navigateur ne prend pas en charge les notifications.'));
   if (st === 'active') return void modal('Notifications', 'Tu es prévenu sur cet appareil à chaque nouveau tour.', [{ label: 'Désactiver', run: () => disablePush().then(() => toast('Notifications coupées'), fail) }, { label: 'Fermer', primary: true }]);
   try { await enablePush(); toast('Tu seras prévenu à chaque nouveau tour'); } catch (e) { fail(e); }
 }

@@ -1,4 +1,4 @@
-// IA d'ESUR. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
+// IA d'LASTOMBÉ. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
 import { pow } from './calc';
 import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, SAVE_COST, COVER_COST, POTATO_COST, UNKNOWN, attackRate, called, cardArmies, chooseFaction, clash, distances, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';

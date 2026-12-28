@@ -8,7 +8,7 @@ export const getFriends = () => api<Friends>('/friends');
 
 async function share(link: string) {
   const url = `${location.origin}/ami/${link}`;
-  try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'ESUR', text: 'Ajoute-moi en ami sur ESUR', url }); else { await navigator.clipboard.writeText(url); toast('Lien copié'); } }
+  try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'LASTOMBÉ', text: 'Ajoute-moi en ami sur LASTOMBÉ', url }); else { await navigator.clipboard.writeText(url); toast('Lien copié'); } }
   catch (e) { if ((e as Error).name !== 'AbortError') modal('Ton lien d’ami', h('p', { class: 'selectable' }, url)); }
 }
 /** Ouvre le lien d'un joueur : la personne qui l'a envoyé a déjà dit oui. */
