@@ -5,7 +5,7 @@ import style2 from '../src/ai/genome.style2.json';
 import { GENES, type Genome } from '../src/ai/bot';
 import { closePool, runJobs, type Job, type MapTweak } from './pool';
 import type { Settings } from '../src/engine/engine';
-const G = genome.genome as Genome;
+const G: Genome = { ...GENES, ...(genome.genome as Partial<Genome>) };
 /** Plusieurs styles de jeu : l'équilibre ne doit pas dépendre d'une seule IA. */
 export const STYLES: Genome[] = [G, { ...GENES }, G, { ...GENES, ...(style2.genome as Partial<Genome>) }];
 export const perms = (n: number): number[][] => (n === 1 ? [[0]] : perms(n - 1).flatMap((p) => Array.from({ length: n }, (_, i) => [...p.slice(0, i), n - 1, ...p.slice(i)])));

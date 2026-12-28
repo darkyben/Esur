@@ -18,7 +18,7 @@ const LOOKS = { faction: 'name desc lore', map: 'name bbox seaLinks', territory:
 const SENT = ['MAPS', 'FACTIONS', 'PLAYABLE', 'CARD_TYPES', 'GAME_MODES', 'CREEP_ARMIES', 'CREEP_SHARE', 'DEALT', 'MISSION_SIZE', 'OFFER_SIZE', 'RAMPART_DEFENSE'];
 const NOT_SENT = ['DEFAULTS' /* chaque partie envoie ses réglages complets */, 'OFFERED', 'NEUTRAL', 'UNKNOWN', 'chestOverride'];
 
-const vector = (g: Genome) => GENE_KEYS.map((k) => g[k]);
+const vector = (g: Genome) => GENE_KEYS.map((k) => { if (typeof g[k] !== 'number') throw new Error(`Poids « ${k} » absent d'une IA : la compléter avec GENES.`); return g[k]; });
 const byMode = <T>(f: (m: GameMode) => T) => Object.fromEntries(engine.GAME_MODES.map((m) => [m, f(m)]));
 export function rulesData(): string {
   for (const [k, v] of Object.entries(engine)) if (typeof v !== 'function' && !SENT.includes(k) && !NOT_SENT.includes(k)) throw new Error(`Constante « ${k} » ajoutée au moteur : la ranger dans SENT ou NOT_SENT (tools/moteur.ts) et la porter dans sim/src/data.rs si elle compte dans une règle.`);
