@@ -4,7 +4,8 @@ export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete' | 'mission';
 export type WinBy = 'collines' | 'elimination' | 'mission';
 export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque' | 'corbeaux' | 'regicides' | 'ermites' | 'changelins' | 'phenix'
-  | 'berserkers' | 'volatils' | 'hydre' | 'maudits' | 'parasites' | 'marchands' | 'fangeux';
+  | 'berserkers' | 'volatils' | 'hydre' | 'maudits' | 'parasites' | 'marchands' | 'fangeux'
+  | 'rancuniers' | 'moines' | 'pillards' | 'ogres' | 'gnomes' | 'druides' | 'gobelins' | 'elfes' | 'trolls' | 'araignees' | 'paladins' | 'spectres' | 'assassins' | 'pestiferes';
 
 /** Pouvoirs passifs d'un peuple. Aucun ne demande de choix pendant le tour. */
 export interface FactionDef {
@@ -29,6 +30,20 @@ export interface FactionDef {
   /** Touche cette part du plus gros bonus de zone d'un joueur voisin. */ leech?: number;
   /** Un coffre toutes les N zones complétées. */ guild?: number;
   /** Casse les bonus des zones adverses qu'il borde. */ mire?: boolean;
+  /** Renforts par région perdue au tour précédent. */ grudge?: number;
+  /** Renforts en plus s'il n'a attaqué aucun joueur au tour précédent. */ peace?: number;
+  /** Renforts volés à un joueur, au tour suivant, par région prise. */ plunder?: number;
+  /** Un renfort pour ce nombre d'armées tuées à d'autres joueurs, en combat, au tour précédent. */ gore?: number;
+  /** Fragments nécessaires pour une carte Renfort. */ shards?: number;
+  /** Un renfort pour ce nombre de régions neutres à ses frontières. */ grove?: number;
+  /** Attaque tirée au sort à chaque combat entre ces deux valeurs, par dixièmes. */ dice?: [number, number];
+  /** Tous ses mouvements passent avant ceux des autres. */ first?: boolean;
+  /** Une région qui repousse une attaque récupère cette part de ses pertes. */ mend?: number;
+  /** Une région qu'on lui prend ne peut envoyer aucune armée au tour suivant. */ web?: boolean;
+  /** Défense dans ses zones complètes. */ oath?: number;
+  /** Voit pour toujours les régions qu'il a possédées. */ haunt?: boolean;
+  /** Armées tuées à chaque tour dans la région ennemie voisine la mieux gardée. */ stab?: number;
+  /** Chaque région ennemie voisine d'au moins ce nombre d'armées en perd une par tour. */ plague?: number;
   /** Ne touche pas les bonus de zone. */ noZones?: boolean;
   /** Ses transferts traversent ses propres régions. */ flying?: boolean;
   /** Une armée reste toujours sur place. */ guard?: boolean;
@@ -66,7 +81,8 @@ export interface Card { id: number; type: CardType; from: 'fragments' | 'coffre'
 export interface PlayerState { alive: boolean; /** Mode Mission : ses territoires à tenir. Secret, voir `viewFor`. */ mission?: number[]; /** Coffres que ce joueur croit encore à prendre : tous au départ, puis corrigés par ce qu'il voit. */ chests?: number[]; faction: FactionId; /** peuples proposés au premier tour */ offer?: FactionId[]; cards: Card[]; pieces: number; /** Conquêtes ou combats du tour précédent, tenu seulement pour les peuples qui en vivent. */ gains?: number;
   /** Déguisement : le peuple que les autres lisent à la place du vrai, et s'il est tombé. */ guise?: FactionId; bare?: boolean;
   /** Zones déjà complétées au moins une fois, pour les peuples qui en vivent. */ zones?: number[];
-  /** Renforts à perdre ce tour-ci, pour des régions maudites prises au tour précédent. */ owed?: number;
+  /** Régions possédées au moins une fois, pour les peuples qui les voient toujours. */ been?: number[];
+  /** Renforts à perdre ce tour-ci à cause du pouvoir d'un autre. */ owed?: number;
   /** A déjà utilisé sa renaissance. */ reborn?: boolean; /** tour d'élimination */ out?: number }
 export interface GameState {
   settings: Settings; turn: number; rng: number;
@@ -80,6 +96,7 @@ export interface GameState {
   creeps?: number[];
   /** Ce que les autres croient voir là où un joueur déguisé est passé : effectif apparent, et ceux qui connaissent le vrai. */
   decoy?: Record<number, Decoy>;
+  /** Régions prises au tour précédent à un peuple qui les englue : aucun ordre n'en part ce tour-ci. */ stuck?: number[];
   /** Mondes imaginés par l'IA seulement : le ou les joueurs en tête, quand on le sait. */
   crown?: number[];
   winner: number | null; winBy?: WinBy;
@@ -98,8 +115,8 @@ export type GameEvent =
   | { k: 'move'; p: number; from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
   | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
   | { k: 'elimine'; p: number }
-  /** Pouvoir déclenché par la perte de la région `t` ; `p` est celui qui l'a perdue. `t` absent : hors de vue, ou plusieurs régions. */
-  | { k: 'effet'; p: number; type: 'explosion' | 'repousse'; t?: number }
+  /** Pouvoir déclenché autour de la région `t` ; `p` est le joueur qui a ce pouvoir. `t` absent : hors de vue, ou plusieurs régions. */
+  | { k: 'effet'; p: number; type: 'explosion' | 'repousse' | 'poignard' | 'peste'; t?: number }
   /** `p` perdra `n` renforts au tour suivant. Lui seul le sait. */
   | { k: 'maudit'; p: number; n: number }
   /** Un joueur déguisé se révèle à tous. */
@@ -130,7 +147,9 @@ export interface View {
   /** Mon compteur du tour précédent, si mon peuple en vit. */ gains?: number;
   /** Zones que j'ai complétées, si mon peuple en vit. */ zones?: number;
   /** Mes zones complètes dont le bonus est cassé. */ broken?: number[];
-  /** Renforts perdus ce tour-ci pour avoir pris des régions maudites, déjà retirés de `income`. */ owed?: number;
+  /** Mes régions englées, d'où aucun ordre ne part ce tour-ci. */ stuck?: number[];
+  /** Régions que j'ai possédées, si mon peuple les voit toujours. */ been?: number[];
+  /** Renforts perdus ce tour-ci à cause du pouvoir d'un autre, déjà retirés de `income`. */ owed?: number;
   /** Je passe encore pour un neutre. */ disguised?: true;
   /** Régicides : les joueurs en tête, contre qui mon bonus compte. Vide si c'est moi. */ crown?: number[];
   /** Coffres à prendre, pour ce que le joueur en sait : une prise hors de sa vue n'y change rien. */

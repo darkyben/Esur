@@ -36,6 +36,20 @@ const FOLK_ART: Partial<Record<FactionId, [Icone, Icone, string]>> = {
   parasites: ['sangsue', 'bourse', 'user'],
   marchands: ['balance', 'coffre', 'chest'],
   fangeux: ['pieuvre', 'poison', 'zones'],
+  rancuniers: ['poing-leve', 'coeur-brise', 'renfort'],
+  moines: ['benediction', 'plus-2', 'user'],
+  pillards: ['lames-en-feu', 'bourse-v2', 'chest'],
+  ogres: ['chair', 'os-croises', 'renfort'],
+  gnomes: ['engrenage-cle', 'plus-5', 'renfort'],
+  druides: ['arbre', 'racines', 'zones'],
+  gobelins: ['gobelin', 'fer-a-cheval-v2', 'ordre'],
+  elfes: ['feuillage', 'fleche-ailee', 'ordre'],
+  trolls: ['masse-a-pointes', 'retraite', 'rempart'],
+  araignees: ['toile-araignee', 'cadenas-de-fer', 'hourglass'],
+  paladins: ['ecu-epees', 'bouclier-etoile', 'rempart'],
+  spectres: ['esprit-bleu', 'oeil-violet', 'eclaireur'],
+  assassins: ['embuscade', 'dague-ombre', 'ordre'],
+  pestiferes: ['poison', 'potion', 'zones'],
 };
 const folk = (f: FactionId) => FOLK_ART[f] ?? (['etoile', 'etoile-eclat', 'hill'] as const);
 export const folkArt = (f: FactionId, size?: number) => art(folk(f)[0], folk(f)[2], size);

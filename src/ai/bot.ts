@@ -15,7 +15,7 @@ export const GENE_KEYS = Object.keys(GENES) as (keyof typeof GENES)[];
 
 /** Valeur d'une armée gagnée au tour suivant, à la même échelle que `region` pour une zone d'une armée. */
 export const GAIN_WORTH = 4;
-const foeDefense = (f: FactionDef) => f.steady ?? f.defense;
+const foeDefense = (f: FactionDef, whole: () => boolean) => f.steady ?? (f.oath && whole() ? f.oath : f.defense);
 /** Intention d'un plan : multiplicateur d'intérêt par territoire, en plus des poids. */
 export type Bias = ArrayLike<number>;
 
@@ -26,14 +26,14 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   const dist = distances(map), hills = cfg.mode === 'collines' ? map.hills : [];
   // Ce qu'il faut tenir pour gagner : les collines pour tous, ou ma mission, que les autres ignorent comme j'ignore la leur.
   const goals = v.mission ?? hills, goal = new Set(goals), held = goals.filter((t) => v.owner[t] === me).length;
-  const { twice, flying, noZones, perGain = 0 } = FACTIONS[v.players[me].faction];
+  const { twice, flying, noZones, perGain = 0, plunder = 0, peace = 0 } = FACTIONS[v.players[me].faction];
   const attackOn = (t: number) => attackRate(cfg, v.players[me].faction, v.owner[t], v.crown), wildDefense = wildDefenseRate(cfg, v.players[me].faction);
   const enemyAt = (t: number) => v.owner[t] >= 0 && v.owner[t] !== me;
   const guess = g.guess + v.turn * g.guessGrow;
   const army = v.armies.map((a, t) => a ?? (v.owner[t] >= 0 ? guess * (FACTIONS[v.players[v.owner[t]].faction].hidden ? g.hidden : 1) : terr[t].neutral));
   const own: number[] = [];
   for (let t = 0; t < n; t++) if (v.owner[t] === me) own.push(t);
-  const defRate = (t: number) => (enemyAt(t) ? foeDefense(FACTIONS[v.players[v.owner[t]].faction]) ?? cfg.defense : wildDefense);
+  const defRate = (t: number) => (enemyAt(t) ? foeDefense(FACTIONS[v.players[v.owner[t]].faction], () => map.regions[terr[t].region].members.every((x) => v.owner[x] === v.owner[t])) ?? cfg.defense : wildDefense);
 
   let budget = v.income;
   for (const c of v.cards) {
@@ -61,6 +61,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     const r = terr[t].region, rv = map.regions[r].value;
     let x = g.territory + (v.owner[t] === NEUTRAL ? g.neutral : g.enemy);
     x += perGain * GAIN_WORTH;
+    if (enemyAt(t)) x += (plunder - peace / 2) * GAIN_WORTH;
     x += regionPull[r];
     if (regionHeld[r]) x += g.deny * rv;
     if (v.creeps?.includes(t)) x += g.creep;
@@ -101,6 +102,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
 
   // Plus les armées s'accumulent sans servir, plus l'IA accepte de prendre des risques (évite les parties figées).
   const idle = own.reduce((a, t) => a + free[t], 0), patience = Math.max(0, 1 - idle / (v.income * 5));
+  for (const t of v.stuck ?? []) free[t] = -1e6; // rien n'en partira ce tour-ci
   // Coût de chaque cible : il ne dépend que d'elle, on ne le calcule qu'une fois.
   const costs: ({ k: number; loss: number } | undefined)[] = [];
   const costOf = (t: number) => (costs[t] ??= (() => { const e = enemyAt(t), nd = need(t, e ? g.expect * 5 : 0); return { k: nd.k + (e ? Math.round(g.margin * 2) : 0), loss: nd.loss }; })());

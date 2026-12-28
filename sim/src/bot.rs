@@ -26,7 +26,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     }).collect();
     let own: Vec<usize> = (0..n).filter(|&t| v.owner[t] == mei).collect();
     let own_set: Set = own.iter().copied().collect();
-    let def_rate = |t: usize| if enemy_at(t) { let f = faction(v.players[v.owner[t] as usize].faction); f.steady.or(f.defense).unwrap_or(cfg.defense) } else { wild_defense };
+    let def_rate = |t: usize| if enemy_at(t) { let f = faction(v.players[v.owner[t] as usize].faction); f.steady.or_else(|| f.oath.filter(|&x| x != 0.0 && map.regions[terr[t].region].members.iter().all(|&x| v.owner[x] == v.owner[t]))).or(f.defense).unwrap_or(cfg.defense) } else { wild_defense };
 
     let mut budget = v.income as f64;
     for k in &v.cards {
@@ -62,6 +62,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
         let r = terr[t].region;
         let mut x = g.territory + if o == NEUTRAL { g.neutral } else { g.enemy };
         x += per_gain * data().gain_worth;
+        if enemy_at(t) { x += (power.plunder as f64 - power.peace as f64 / 2.0) * data().gain_worth }
         x += region[r].0;
         if region[r].1 { x += g.deny * map.regions[r].value as f64 }
         if v.creeps.is_some_and(|k| k.has(t)) { x += g.creep }
@@ -101,6 +102,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
 
     let idle = own.iter().fold(0.0, |a, &t| a + free[t]);
     let patience = jmax(0.0, 1.0 - idle / (v.income as f64 * 5.0));
+    for &t in v.stuck.iter().flatten() { free[t] = -1e6 }
     let mut costs: Vec<(f64, f64)> = vec![(-1.0, 0.0); n];
     let mut best_from = |i: usize, aimed: &Set, stock: &[f64], free: &[f64], budget: f64| -> Option<Pick> {
         let from = own[i]; let mut best: Option<Pick> = None; let w = wants(from);
