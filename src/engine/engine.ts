@@ -52,7 +52,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
   pillards: { name: 'Les Pillards', desc: 'Tu voles 1 renfort à chaque joueur à qui tu as pris un territoire au tour précédent.', lore: 'Ils laissent toujours la porte ouverte en partant. Il n’y a plus rien à garder derrière.', plunder: 1 },
   ogres: { name: 'Les Ogres', desc: '+1 armée au tour suivant pour 10 armées ennemies que tu tues en combat.', lore: 'Le champ de bataille est leur seule cuisine, et ils ne laissent jamais de restes.', gore: 10 },
   gnomes: { name: 'Les Gnomes', desc: 'Une carte Renfort tous les 3 fragments au lieu de 4.', lore: 'Avec trois vis et une ficelle, ils réparent tout. La quatrième vis, ils la revendent.', shards: 3 },
-  druides: { name: 'Les Druides', desc: '+1 armée par tour pour 8 territoires neutres voisins des tiens.', lore: 'La forêt ne leur appartient pas. C’est l’inverse, et elle est jalouse.', grove: 8 },
+  druides: { name: 'Les Druides', desc: '+1 armée par tour pour 10 territoires neutres voisins des tiens.', lore: 'La forêt ne leur appartient pas. C’est l’inverse, et elle est jalouse.', grove: 10 },
   gobelins: { name: 'Les Gobelins', desc: 'À chaque combat, ton attaque est tirée au hasard entre 0,5 et 0,9.', lore: 'Leur plan de bataille tient en deux mots, et le second est « peut-être ».', dice: [0.5, 0.9] },
   elfes: { name: 'Les Elfes', desc: 'Tes mouvements passent toujours avant ceux des autres.', lore: 'La flèche est partie avant l’insulte. Ils trouvent cela plus poli.', first: true },
   trolls: { name: 'Les Trolls', desc: 'Un territoire qui repousse une attaque récupère un tiers de ses pertes.', lore: 'Coupez-leur un bras, ils le ramassent. Demain il aura repris, en plus laid.', mend: 1 / 3 },

@@ -24,7 +24,7 @@ export const RACES: Record<string, FactionDef> = {
   fangeux_m1: { name: '', desc: '', mire: true, income: -1 }, fangeux_m2: { name: '', desc: '', mire: true, income: -2 },
   ...Object.fromEntries([8, 16, 40].map((n) => ['phenix_' + n, { name: '', desc: '', rebirth: n }])),
   // Réglages des quatorze peuples suivants.
-  ...Object.fromEntries([5, 6, 7, 10].map((n) => ['druides_' + n, { name: '', desc: '', grove: n }])),
+  ...Object.fromEntries([5, 6, 7, 8].map((n) => ['druides_' + n, { name: '', desc: '', grove: n }])),
   ...Object.fromEntries(([[3, 9], [4, 9], [4, 10], [5, 8]] as const).map(([a, b]) => [`gobelins_${a}_${b}`, { name: '', desc: '', dice: [a / 10, b / 10] }])),
   ...Object.fromEntries([6, 5, 4].map((d) => ['araignees_d' + d, { name: '', desc: '', web: true, defense: d / 10 }])),
   trolls_2: { name: '', desc: '', mend: 0.5 }, trolls_4: { name: '', desc: '', mend: 0.25 }, trolls_1: { name: '', desc: '', mend: 1 },
