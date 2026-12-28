@@ -39,9 +39,9 @@ if (isMainThread) {
   out.butins = {};
   for (const mode of ['conquete', 'collines'] as const) for (const [level, brain, n] of [['réflexe', null, N * 3], ['réflexion', { plans: 16, worlds: 1, depth: 2 }, Math.ceil(N / 4)]] as const) {
     const win: Record<string, number> = {}, play: Record<string, number> = {};
-    const jobs: Job[] = Array.from({ length: n }, (_, i) => ({ genomes: [0, 1, 2, 3].map(() => (mode === 'conquete' || brain ? genomeFor(mode) : style(i))), seed: 777 + i, slots: perm(4, i % 24), loot: perm(5, i % 120).slice(0, 4).map((k) => CARD_TYPES[k]), opts: { mode, mapId: only[Math.floor(i / 120) % only.length], creep: true }, ...(brain ? { brains: [brain, brain, brain, brain], settled: 0.9 } : {}) }));
+    const jobs: Job[] = Array.from({ length: n }, (_, i) => ({ genomes: [0, 1, 2, 3].map(() => (mode === 'conquete' || brain ? genomeFor(mode) : style(i))), seed: 777 + i, slots: perm(4, i % 24), loot: perm(CARD_TYPES.length, i * 101).slice(0, 4).map((k) => CARD_TYPES[k]), opts: { mode, mapId: only[Math.floor(i / 120) % only.length], creep: true }, ...(brain ? { brains: [brain, brain, brain, brain], settled: 0.9 } : {}) }));
     (await runJobs(jobs)).forEach((r, i) => { jobs[i].loot!.forEach((l) => (play[l!] = (play[l!] ?? 0) + 1)); if (r.winner !== null) { const l = jobs[i].loot![r.winner]!; win[l] = (win[l] ?? 0) + 1; } });
-    (out.butins[mode] ??= {})[level] = { ...Object.fromEntries(CARD_TYPES.map((c) => [c, pct(win[c] ?? 0, play[c])])), marge: ci(25, (n * 4) / 5), parties: n }; out.parties += n; console.log('butins', mode, level, JSON.stringify(out.butins[mode][level]));
+    (out.butins[mode] ??= {})[level] = { ...Object.fromEntries(CARD_TYPES.map((c) => [c, pct(win[c] ?? 0, play[c])])), marge: ci(25, (n * 4) / CARD_TYPES.length), parties: n }; out.parties += n; console.log('butins', mode, level, JSON.stringify(out.butins[mode][level]));
   }
   // Peuples : un joueur avec peuple contre trois sans
   out.peuples = {};

@@ -27,6 +27,7 @@ const ICONS: Record<string, string> = {
   up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', trash: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13', back: 'M15 5l-7 7 7 7', share: 'M12 15V4M8 8l4-4 4 4M5 13v7h14v-7',
   renfort: 'M12 3l7 7h-4v5H9v-5H5zM7 20h10', echange: 'M4 8h14l-4-4M20 16H6l4 4', bombe: 'M10 21a7 7 0 100-14 7 7 0 000 14zM14 8l3-3 2 1M20 2v2M22 5h-2',
   eclaireur: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z', rempart: 'M4 21V8h3v3h3V8h4v3h3V8h3v13zM10 21v-5h4v5',
+  leurre: 'M3 8c6-3 12-3 18 0 0 6-3 9-6 9-2 0-2-2-3-2s-1 2-3 2c-3 0-6-3-6-9zM7 11h3M14 11h3', pacte: 'M5 3c0 4 2 5 3 6M19 3c0 4-2 5-3 6M12 21a7 7 0 100-14 7 7 0 000 14zM9.500 13v1M14.500 13v1M10 17.500h4',
   again: 'M5 12a7 7 0 107-7H7M10.500 1.500L7 5l3.500 3.500', video: 'M3 6h12v12H3zM15 10.500l6-3.500v10l-6-3.500z', wide: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   right: 'M9 5l7 7-7 7', skip: 'M3 5l8 7-8 7zM12.500 5l8 7-8 7z', grip: 'M5 8h14M5 12h14M5 16h14',
   hill: 'M12 2l2.6 6 6.4.6-4.800 4.300 1.400 6.300L12 16l-5.600 3.200 1.400-6.300L3 8.600 9.400 8z', bell: 'M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4', bot: 'M5 9h14v10H5zM12 9V5M9 13v2M15 13v2',

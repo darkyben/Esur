@@ -31,6 +31,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     let mut budget = v.income as f64;
     for k in &v.cards {
         if k.kind == Kind::Renfort { out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget += cfg.reinforce_value as f64 }
+        if k.kind == Kind::Pacte { out.cards.push(Played { id: k.id, target: NO, target2: NO }); budget += data().pact_armies as f64 }
         if k.kind == Kind::Eclaireur { out.cards.push(Played { id: k.id, target: NO, target2: NO }) }
     }
 
@@ -195,11 +196,12 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
         if let Some(&step) = terr[t].adj.iter().filter(|&&a| v.owner[a] == mei).min_by_key(|&&a| map.d(a)[b]) { push(&mut out, t, step, free[t].floor()) }
     }
 
+    let mut lured: Set = v.lures.iter().map(|l| l.t).collect();
     for k in &v.cards {
-        if k.kind == Kind::Rempart {
+        if k.kind == Kind::Rempart || k.kind == Kind::Leurre {
             let (mut b, mut bs) = (None, g.rampart);
-            for &t in &own { let s = (threat[t] - stock[t] * 0.3) * if goal.has(t) { 2.0 } else { 0.6 }; if s > bs { bs = s; b = Some(t) } }
-            if let Some(b) = b { out.cards.push(Played { id: k.id, target: b as i32, target2: NO }) }
+            for &t in &own { if k.kind == Kind::Leurre && lured.has(t) { continue } let s = (threat[t] - stock[t] * 0.3) * if goal.has(t) { 2.0 } else { 0.6 }; if s > bs { bs = s; b = Some(t) } }
+            if let Some(b) = b { out.cards.push(Played { id: k.id, target: b as i32, target2: NO }); if k.kind == Kind::Leurre { lured.add(b) } }
         }
         if k.kind == Kind::Echange && !out.moves.is_empty() {
             let busy: Set = out.moves.iter().map(|m| m.from as usize).collect();

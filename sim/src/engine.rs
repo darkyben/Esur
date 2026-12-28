@@ -11,17 +11,20 @@ pub struct Card { pub id: i32, pub kind: Kind, pub fragment: bool, pub turn: i32
 #[derive(Clone, Debug)]
 pub struct Player {
     pub alive: bool, pub mission: Option<Arc<Vec<usize>>>, pub chests: Option<Set>, pub faction: u8, pub offer: Option<Arc<Vec<u8>>>,
-    pub cards: Vec<Card>, pub pieces: i32, pub gains: Option<i32>, pub guise: Option<u8>, pub bare: Option<bool>, pub zones: Option<Vec<i32>>, pub been: Option<Set>, pub owed: Option<i32>, pub reborn: Option<bool>, pub out: Option<i32>,
+    pub cards: Vec<Card>, pub pieces: i32, pub gains: Option<i32>, pub guise: Option<u8>, pub bare: Option<bool>, pub zones: Option<Vec<i32>>, pub been: Option<Set>, pub owed: Option<i32>, pub debt: Option<i32>, pub reborn: Option<bool>, pub out: Option<i32>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Decoy { pub n: i32, pub who: Vec<u8> }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stuck { pub t: usize, pub n: i32 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lure { pub p: usize, pub t: usize, pub n: i32, pub until: i32 }
 #[derive(Clone, Debug)]
 pub struct State {
     pub turn: i32, pub rng: Rng, pub owner: Vec<i8>, pub armies: Vec<i32>, pub players: Vec<Player>, pub cycle: Vec<u8>, pub scouting: Vec<u8>,
-    pub creeps: Option<Set>, pub decoy: Option<BTreeMap<u16, Decoy>>, pub stuck: Option<Vec<Stuck>>, pub crown: Option<Vec<u8>>, pub winner: Option<u8>, pub win_by: Option<WinBy>,
+    pub creeps: Option<Set>, pub decoy: Option<BTreeMap<u16, Decoy>>, pub stuck: Option<Vec<Stuck>>, pub lures: Vec<Lure>, pub crown: Option<Vec<u8>>, pub winner: Option<u8>, pub win_by: Option<WinBy>,
 }
 /// Une cible absente ou qui n'est pas un entier vaut `NO`, toujours refusée par `sanitize`.
 pub const NO: i32 = i32::MIN;
@@ -39,7 +42,7 @@ pub struct Seen { pub alive: bool, pub faction: u8, pub out: Option<i32>, pub hu
 pub struct View {
     pub turn: i32, pub me: usize, pub owner: Vec<i8>, pub armies: Vec<i32>, pub players: Vec<Seen>, pub offer: Option<Arc<Vec<u8>>>,
     pub cards: Vec<Card>, pub pieces: i32, pub income: i32, pub mission: Option<Arc<Vec<usize>>>, pub missions: Option<Vec<Vec<usize>>>,
-    pub gains: Option<i32>, pub disguised: bool, pub zones: Option<usize>, pub broken: Option<Vec<usize>>, pub owed: Option<i32>, pub been: Option<Set>, pub stuck: Option<Vec<Stuck>>, pub crown: Option<Vec<u8>>, pub creeps: Option<Set>, pub winner: Option<u8>, pub win_by: Option<WinBy>,
+    pub gains: Option<i32>, pub disguised: bool, pub zones: Option<usize>, pub broken: Option<Vec<usize>>, pub owed: Option<i32>, pub debt: Option<i32>, pub due: Option<i32>, pub lures: Vec<Lure>, pub been: Option<Set>, pub stuck: Option<Vec<Stuck>>, pub crown: Option<Vec<u8>>, pub creeps: Option<Set>, pub winner: Option<u8>, pub win_by: Option<WinBy>,
 }
 
 #[inline] pub fn round(v: f64) -> f64 { (v + 0.5 + 1e-9).floor() }
@@ -94,7 +97,7 @@ pub fn create_game(c: &Ctx, count: usize, seed: i32, factions: Option<&[u8]>, sl
     let mut cycle: Vec<u8> = (0..count as u8).collect(); rng.shuffle(&mut cycle);
     let mut players: Vec<Player> = (0..count).map(|i| Player {
         alive: true, faction: if cfg.factions { factions.and_then(|f| f.get(i).copied()).unwrap_or(d.none) } else { d.none },
-        mission: None, chests: None, offer: None, cards: vec![], pieces: 0, gains: None, guise: None, bare: None, zones: None, been: None, owed: None, reborn: None, out: None,
+        mission: None, chests: None, offer: None, cards: vec![], pieces: 0, gains: None, guise: None, bare: None, zones: None, been: None, owed: None, debt: None, reborn: None, out: None,
     }).collect();
     let mut creeps = None;
     if cfg.creep {
@@ -108,7 +111,7 @@ pub fn create_game(c: &Ctx, count: usize, seed: i32, factions: Option<&[u8]>, sl
         for (p, m) in deal_missions(map, &homes, creeps.as_ref(), &mut rng).into_iter().enumerate() { players[p].mission = Some(Arc::new(m)) }
     }
     if cfg.factions && factions.is_none() { for p in &mut players { let mut l = offered(cfg); rng.shuffle(&mut l); l.truncate(d.offer_size); p.offer = Some(Arc::new(l)) } }
-    State { turn: 1, rng, owner, armies, players, cycle, scouting: vec![], creeps, decoy: None, stuck: None, crown: None, winner: None, win_by: None }
+    State { turn: 1, rng, owner, armies, players, cycle, scouting: vec![], creeps, decoy: None, stuck: None, lures: vec![], crown: None, winner: None, win_by: None }
 }
 
 fn deal_missions(map: &Map, homes: &[&[usize]], creeps: Option<&Set>, s: &mut Rng) -> Vec<Vec<usize>> {
@@ -197,7 +200,7 @@ fn richest_neighbour(c: &Ctx, s: &State, p: usize) -> i32 {
 fn wild_neighbours(c: &Ctx, s: &State, p: usize) -> i32 {
     let me = p as i8; (0..c.map.n).filter(|&t| { let o = s.owner[t]; (o == NEUTRAL || (o != me && disguised(s, o))) && c.map.t[t].adj.iter().any(|&a| s.owner[a] == me) }).count() as i32
 }
-pub fn income_of(c: &Ctx, s: &State, p: usize) -> i32 {
+fn gross_income(c: &Ctx, s: &State, p: usize) -> i32 {
     let (owner, q) = (&s.owner, &s.players[p]);
     let f = faction(q.faction); let gains = q.gains.unwrap_or(0); let me = p as i8;
     let mut v = c.cfg.base_income + f.income - q.owed.unwrap_or(0) + (gains as f64 * f.per_gain).floor() as i32 + f.feast.min(gains);
@@ -211,6 +214,8 @@ pub fn income_of(c: &Ctx, s: &State, p: usize) -> i32 {
     if c.cfg.mode == Mode::Collines { for &t in &c.map.hills { if owner[t] == me { v += c.cfg.hill_income } } }
     v.max(0)
 }
+pub fn due_of(c: &Ctx, s: &State, p: usize) -> i32 { match s.players[p].debt { Some(d) if d != 0 => data().pact_due.min(d).min(gross_income(c, s, p)), _ => 0 } }
+pub fn income_of(c: &Ctx, s: &State, p: usize) -> i32 { gross_income(c, s, p) - due_of(c, s, p) }
 #[inline] pub fn guard_of(c: &Ctx, f: u8) -> i32 { (c.cfg.guard || faction(f).guard) as i32 }
 
 pub fn flight_path(map: &Map, owner: &[i8], p: usize, from: usize, to: usize) -> bool {
@@ -264,12 +269,24 @@ pub fn visible_set(c: &Ctx, s: &State, p: usize) -> Set {
     v
 }
 fn masked(s: &State, who: i8, p: usize) -> bool { who >= 0 && who != p as i8 && s.winner.is_none() && s.players[p].alive && faction(s.players[who as usize].faction).hidden }
+/// Armées imaginaires que `p` croit voir en plus sur `t`.
+fn swollen(s: &State, t: usize, p: usize) -> i32 { s.lures.iter().find(|l| l.t == t).map_or(0, |l| if s.owner[t] == l.p as i8 && fooled(s, p, &[l.p as u8]) { l.n } else { 0 }) }
+fn drop_lure(s: &mut State, t: usize) -> i32 { s.lures.iter().position(|l| l.t == t).map_or(0, |i| s.lures.remove(i).n) }
+/// Installe les leurres que `p` vient de jouer sur `t`.
+fn set_lure(s: &mut State, played: &mut [Lure], p: usize, t: usize) {
+    for l in played { if l.t == t && l.p == p && l.n != 0 { let old = drop_lure(s, t); s.lures.push(Lure { n: l.n + old, ..*l }); l.n = 0 } }
+}
+/// Tue `n` armées hors combat ; s'il n'y en a pas assez de vraies, les imaginaires tombent.
+fn cull(s: &mut State, t: usize, n: i32) {
+    let k = n.min(s.armies[t]); s.armies[t] -= k;
+    if let Some(l) = s.lures.iter_mut().find(|l| l.t == t) { l.n -= n - k; if l.n <= 0 { drop_lure(s, t); } }
+}
 fn project(c: &Ctx, s: &State, p: usize, vis: &Set, hush: bool) -> (Vec<i8>, Vec<i32>) {
     let (map, light) = (c.map, c.cfg.fog == Fog::Leger); let hills = c.cfg.mode == Mode::Collines;
     let hid: u32 = if hush { 0 } else { (0..s.players.len()).filter(|&i| masked(s, i as i8, p)).fold(0, |a, i| a | 1 << i) };
     let mut owner = if light { s.owner.clone() } else { vec![UNKNOWN; map.n] }; let mut armies = vec![HIDDEN; map.n];
     if hills { for &t in &map.hills { owner[t] = s.owner[t] } }
-    for t in vis.iter() { let o = s.owner[t]; owner[t] = o; if o < 0 || hid >> o & 1 == 0 { armies[t] = s.armies[t] } }
+    for t in vis.iter() { let o = s.owner[t]; owner[t] = o; if o < 0 || hid >> o & 1 == 0 { armies[t] = s.armies[t] + if hush { 0 } else { swollen(s, t, p) } } }
     if !hush && (s.decoy.is_some() || (0..s.players.len()).any(|i| disguised(s, i as i8))) {
         for t in 0..map.n {
             if owner[t] == UNKNOWN { continue }
@@ -315,7 +332,7 @@ pub fn view_for(c: &Ctx, s: &State, p: usize) -> View {
         cards: me.cards.clone(), pieces: me.pieces, income: if me.alive { income_of(c, s, p) } else { 0 },
         gains: me.gains, disguised: disguised(s, p as i8), zones: me.zones.as_ref().map(|z| z.len()),
         broken: Some((0..c.map.regions.len()).filter(|&r| holds(c, s, r, p) && spoiled(c, s, r, p)).collect::<Vec<_>>()).filter(|b| !b.is_empty()),
-        owed: me.owed, been: me.been, stuck: s.stuck.as_ref().map(|l| l.iter().copied().filter(|x| s.owner[x.t] == p as i8).collect::<Vec<_>>()).filter(|l| !l.is_empty()),
+        owed: me.owed, debt: me.debt.filter(|&d| d != 0), due: me.debt.filter(|&d| d != 0).map(|_| due_of(c, s, p)), lures: s.lures.iter().copied().filter(|l| l.p == p).collect(), been: me.been, stuck: s.stuck.as_ref().map(|l| l.iter().copied().filter(|x| s.owner[x.t] == p as i8).collect::<Vec<_>>()).filter(|l| !l.is_empty()),
         crown: if faction(me.faction).regicide.is_some_and(|x| x != 0.0) { Some(crown_for(&leaders(s), p).to_vec()) } else { None },
         creeps: Some(known_chests(c, s, p)),
         missions: if me.mission.is_some() && s.winner.is_some() { Some(s.players.iter().map(|q| q.mission.as_ref().map_or(vec![], |m| m.to_vec())).collect()) } else { None },
@@ -337,9 +354,10 @@ pub fn sanitize(c: &Ctx, s: &State, p: usize, o: &Orders) -> Orders {
         let (a, b) = (x.target, x.target2);
         match card.kind {
             Kind::Bombe if !(ok(a) && !mine(a as usize) && map.t[a as usize].adj.iter().any(|&t| mine(t))) => continue,
-            Kind::Rempart if !(ok(a) && mine(a as usize)) => continue,
+            Kind::Rempart | Kind::Leurre if !(ok(a) && mine(a as usize)) => continue,
             Kind::Echange if !(ok(a) && ok(b) && a != b && mine(a as usize) && mine(b as usize)) => continue,
             Kind::Renfort => budget += c.cfg.reinforce_value,
+            Kind::Pacte => budget += data().pact_armies,
             _ => {}
         }
         out.cards.push(Played { id: card.id, target: if ok(a) { a } else { NO }, target2: if card.kind == Kind::Echange { b } else { NO } });
@@ -390,12 +408,13 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
     let mut captured = [false; 8]; let mut gains = [0i32; 8]; let mut owed = [0i32; 8]; let (mut lost, mut looted, mut kills) = ([0i32; 8], [0u32; 8], [0i32; 8]); let mut caught: Vec<Stuck> = vec![];
     for p in 0..count { if faction(s.players[p].faction).haunt { let mut b = s.players[p].been.unwrap_or_default(); for t in 0..map.n { if s.owner[t] == p as i8 { b.add(t) } } s.players[p].been = Some(b) } } let mut fights: Vec<(usize, usize)> = vec![];
     let (mut left, mut struck, mut rampart) = (Set::default(), Set::default(), Set::default());
+    for p in 0..count { if let Some(x) = s.players[p].debt { let rest = x - due_of(c, &s, p); s.players[p].debt = if rest != 0 { Some(rest) } else { None } } }
     let lead = match s.crown.take() { Some(l) => l, None => leaders(&s) };
 
     // 1. Cartes instantanées
     s.scouting.clear();
     if let Some(k) = s.creeps { for q in &mut s.players { q.chests.get_or_insert(k); } }
-    let mut scout_next: Vec<u8> = vec![];
+    let mut scout_next: Vec<u8> = vec![]; let mut lures: Vec<Lure> = vec![];
     fn play(s: &mut State, o: &Orders, p: usize, kind: Kind, mut f: impl FnMut(&mut State, &Played)) {
         if s.players[p].cards.is_empty() { return }
         for x in &o.cards {
@@ -408,18 +427,25 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
         play(&mut s, orders[p], p, Kind::Renfort, |_, _| {});
         play(&mut s, orders[p], p, Kind::Eclaireur, |_, _| scout_next.push(p as u8));
         play(&mut s, orders[p], p, Kind::Rempart, |_, x| rampart.add(x.target as usize));
+        play(&mut s, orders[p], p, Kind::Pacte, |s, _| s.players[p].debt = Some(s.players[p].debt.unwrap_or(0) + d.pact_debt));
+        let until = s.turn + d.lure_turns;
+        play(&mut s, orders[p], p, Kind::Leurre, |_, x| lures.push(Lure { p, t: x.target as usize, n: d.lure_armies, until }));
     }
-    // 2. Déploiements
-    for &p in &order { for x in &orders[p].deploy { s.armies[x.t as usize] += x.n } }
+    // 2. Déploiements. Les leurres arrivent avec les renforts de leur région.
+    for &p in &order {
+        for x in &orders[p].deploy { s.armies[x.t as usize] += x.n; set_lure(&mut s, &mut lures, p, x.t as usize) }
+        for i in 0..lures.len() { let l = lures[i]; if l.p == p && l.n != 0 { set_lure(&mut s, &mut lures, p, l.t) } }
+    }
     // 3. Bombes, 4. échanges
     for &p in &order { play(&mut s, orders[p], p, Kind::Bombe, |s, x| {
         let t = x.target as usize; let n = (s.armies[t] + 1).div_euclid(2); let def = s.owner[t];
         if def >= 0 && !disguised(s, def) { unmask(c, s, p) }
         let sham = sham_of(c, s, t); let hurt = (sham.as_ref().map_or(0, |d| d.n) + 1).div_euclid(2);
         if sham.is_some() || disguised(s, p as i8) { keep_up(s, p, t, hurt, false, sham.as_ref()) }
-        s.armies[t] -= n;
+        s.armies[t] -= n; let real = s.armies[t];
+        if let Some(l) = s.lures.iter_mut().find(|l| l.t == t) { l.n = (real + n + l.n).div_euclid(2) - real }
     }) }
-    for &p in &order { play(&mut s, orders[p], p, Kind::Echange, |s, x| s.armies.swap(x.target as usize, x.target2 as usize)) }
+    for &p in &order { play(&mut s, orders[p], p, Kind::Echange, |s, x| { let (a, b) = (x.target as usize, x.target2 as usize); s.armies.swap(a, b); for l in &mut s.lures { l.t = if l.t == a { b } else if l.t == b { a } else { l.t } } }) }
 
     // 5. Mouvements : un ordre par joueur, puis l'ordre des joueurs s'inverse, etc.
     let mut fresh = s.armies.clone(); for x in s.stuck.iter().flatten() { fresh[x.t] = (fresh[x.t] - x.n).max(0) } let mut again = vec![0i32; map.n];
@@ -454,7 +480,7 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
         if r.captured {
             s.armies[from] -= n; s.owner[to] = me; s.armies[to] = n - lost_a;
             fresh[to] = 0; again[to] = if power.twice && use_again == 0 { n - lost_a } else { 0 };
-            rampart.del(to); captured[p] = true; gains[p] += 1;
+            rampart.del(to); drop_lure(&mut s, to); captured[p] = true; gains[p] += 1;
             if def >= 0 { lost[def as usize] += 1 }
             if let Some(b) = &mut s.players[p].been { if power.haunt { b.add(to) } }
             caught.retain(|x| x.t != to); if foe.is_some_and(|f| f.web) { caught.push(Stuck { t: to, n: n - lost_a }) }
@@ -466,10 +492,10 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
             struck.add(from); struck.add(to);
             if let Some(f) = foe {
                 let next = &map.t[to].adj;
-                let hurt: Vec<usize> = if f.blast != 0 { next.iter().copied().filter(|&a| s.owner[a] >= 0 && s.owner[a] != def && !disguised(&s, s.owner[a]) && s.armies[a] > 0).collect() } else { vec![] };
+                let hurt: Vec<usize> = if f.blast != 0 { next.iter().copied().filter(|&a| s.owner[a] >= 0 && s.owner[a] != def && !disguised(&s, s.owner[a]) && s.armies[a] + swollen(&s, a, def as usize) > 0).collect() } else { vec![] };
                 let mut kin: Vec<usize> = if f.regrow != 0 { next.iter().copied().filter(|&a| s.owner[a] == def).collect() } else { vec![] };
                 kin.sort_by_key(|&a| (s.armies[a], a)); kin.truncate(f.heads.unwrap_or(99));
-                for a in hurt { let rest = (s.armies[a] - f.blast).max(0); s.armies[a] = rest; fresh[a] = fresh[a].min(rest); again[a] = again[a].min(rest - fresh[a]) }
+                for a in hurt { cull(&mut s, a, f.blast); let rest = s.armies[a]; fresh[a] = fresh[a].min(rest); again[a] = again[a].min(rest - fresh[a]) }
                 for a in kin { s.armies[a] += f.regrow }
                 owed[p] += f.curse; if power.plunder != 0 && looted[p] >> def & 1 == 0 { looted[p] |= 1 << def; owed[def as usize] += power.plunder }
             }
@@ -495,9 +521,9 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
     for p in 0..count {
         let f = faction(s.players[p].faction); if !s.players[p].alive || (f.stab == 0 && f.plague == 0) { continue }
         let me = p as i8;
-        let prey: Vec<usize> = (0..map.n).filter(|&t| { let o = s.owner[t]; o >= 0 && o != me && s.armies[t] > 0 && !disguised(&s, o) && map.t[t].adj.iter().any(|&a| s.owner[a] == me) }).collect();
-        if f.stab != 0 && !prey.is_empty() { let t = prey.iter().copied().reduce(|a, b| if s.armies[b] > s.armies[a] { b } else { a }).unwrap(); s.armies[t] = (s.armies[t] - f.stab).max(0) }
-        if f.plague != 0 { for &t in &prey { if s.armies[t] >= f.plague { s.armies[t] -= 1 } } }
+        let prey: Vec<usize> = (0..map.n).filter(|&t| { let o = s.owner[t]; o >= 0 && o != me && s.armies[t] + swollen(&s, t, p) > 0 && !disguised(&s, o) && map.t[t].adj.iter().any(|&a| s.owner[a] == me) }).collect();
+        if f.stab != 0 && !prey.is_empty() { let t = prey.iter().copied().reduce(|a, b| if s.armies[b] + swollen(&s, b, p) > s.armies[a] + swollen(&s, a, p) { b } else { a }).unwrap(); cull(&mut s, t, f.stab) }
+        if f.plague != 0 { for &t in &prey { if s.armies[t] + swollen(&s, t, p) >= f.plague { cull(&mut s, t, 1) } } }
     }
     for p in 0..count { s.players[p].owed = if owed[p] != 0 { Some(owed[p]) } else { None } }
     for p in 0..count {
@@ -524,6 +550,7 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
         if let Some(d) = &mut s.decoy { d.remove(&(t as u16)); }
         caught.retain(|x| x.t != t);
     }
+    let (turn, owner) = (s.turn, &s.owner); s.lures.retain(|l| l.until > turn && owner[l.t] == l.p as i8);
     s.stuck = if caught.is_empty() { None } else { Some(caught) };
     for p in 0..count { if s.players[p].alive && !s.owner.contains(&(p as i8)) {
         let turn = s.turn; let q = &mut s.players[p]; q.alive = false; q.out = Some(turn); q.cards.clear();
@@ -553,7 +580,8 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
 }
 
 fn draw_chest(c: &Ctx, s: &mut State, p: usize) -> Kind {
-    let odds = |k: Kind| if k == Kind::Eclaireur && c.cfg.fog == Fog::Aucun { 0.0 } else { c.cfg.chest.of(k) };
+    let blind = faction(s.players[p].faction).hidden;
+    let odds = |k: Kind| if (k == Kind::Eclaireur && c.cfg.fog == Fog::Aucun) || (k == Kind::Leurre && blind) { 0.0 } else { c.cfg.chest.of(k) };
     let types = &data().card_types;
     let mut x = s.rng.next() * types.iter().fold(0.0, |a, &k| a + odds(k));
     if let Some(Some(k)) = c.loot.as_ref().and_then(|l| l.get(p).copied()) { return k }

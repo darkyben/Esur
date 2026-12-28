@@ -11,7 +11,7 @@ export function art(name: Icone, line: string, size = 44, cls = ''): HTMLElement
   return el;
 }
 
-export const CARD_ART: Record<CardType, Icone> = { renfort: 'plus-5', echange: 'cycle', bombe: 'bombe', eclaireur: 'longue-vue', rempart: 'mur' };
+export const CARD_ART: Record<CardType, Icone> = { renfort: 'plus-5', echange: 'cycle', bombe: 'bombe', eclaireur: 'longue-vue', rempart: 'mur', leurre: 'masque', pacte: 'provocation' };
 export const cardArt = (t: CardType, size?: number) => art(CARD_ART[t], t, size);
 
 export const MODE_ART: Record<Settings['mode'], [Icone, string]> = { conquete: ['banniere-rouge', 'ordre'], collines: ['colline-couronne', 'hill'], mission: ['parchemin-scelle', 'cible'] };
