@@ -1,6 +1,7 @@
 import { chooseFaction, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
 import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type Invite, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
+import { filmOf, packTurn, startOf, type Film, type Packed, type Start } from '../engine/film';
 import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
 import { store } from './ui';
@@ -17,17 +18,25 @@ export interface Session {
   resign(): Promise<void>;
   /** Lance la revanche sur cette carte ; rend son code, ou la partie solo prête à jouer. */
   rematch(map: string): Promise<string | Session>;
+  /** Partie finie : tout ce qui s'est passé, sans brouillard. */
+  film(): Promise<Film>;
   /** En ligne : ne pas jouer la revanche, ou changer d'avis. */
   sitOut?(out: boolean): Promise<void>;
   close(): void;
 }
 
 interface Saved { state: GameState; theme: Theme; names: string[]; replay: Replay | null; id: string; at: number; frames?: string[]; tally?: Tally[]; done?: boolean }
+/** Le replay d'une partie solo, rangé à part : s'il manque de place sur l'appareil, la partie elle-même n'est pas touchée. */
+interface Reel extends Start { turns: Packed[][] }
+const reel = (id: string) => store.get<Reel | null>('film:' + id, null);
 export const localGames = (): Saved[] => store.get<Saved[]>('solo', []);
 
 export class LocalSession implements Session {
-  local = true; onChange = () => {}; packet!: Packet; private minds = new Minds();
-  constructor(private g: Saved) { this.refresh(); }
+  local = true; onChange = () => {}; packet!: Packet; private minds = new Minds(); private reel: Reel;
+  constructor(private g: Saved) { 
+    // Un replay qui ne s'arrête pas juste avant le tour en cours a perdu des tours (mémoire pleine) : on repart d'ici.
+    const r = reel(g.id), next = g.state.turn + (g.state.winner !== null ? 1 : 0); this.reel = r && r.from + r.turns.length === next ? r : { ...startOf(g.state), turns: [] }; this.refresh();
+  }
   static create(n: NewGame, name: string) {
     const seed = crypto.getRandomValues(new Int32Array(1))[0], count = Math.min(5, Math.max(2, n.players ?? 4));
     const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: n.creep !== false });
@@ -39,15 +48,16 @@ export class LocalSession implements Session {
     this.packet = {
       code: this.g.id, status: s.winner !== null ? 'over' : 'playing', theme: this.g.theme, me: 0, host: true, settings: s.settings,
       seats: this.g.names.map((name, i) => ({ name, bot: i > 0, committed: i > 0 })),
-      view: viewFor(s, 0), orders: null, replay: this.g.replay, deadline: null, turnHours: null,
+      view: viewFor(s, 0), orders: null, replay: this.g.replay, deadline: null, turnHours: null, ...(s.winner !== null && this.reel.turns.length ? { film: this.reel.from } : {}),
     };
     this.g.at = Date.now();
-    store.set('solo', [this.g, ...localGames().filter((x) => x.id !== this.g.id)].slice(0, 5));
+    const all = [this.g, ...localGames().filter((x) => x.id !== this.g.id)];
+    all.slice(5).forEach((x) => store.set('film:' + x.id, null)); store.set('solo', all.slice(0, 5));
   }
   private step(mine: Orders | null) {
     const s = this.g.state, r = { rng: s.rng ^ 0x2545f491 }, rand = () => nextRandom(r); chooseMissing(s, rand); const before = viewFor(s, 0);
     const orders = s.players.map((p, i) => (!p.alive ? null : i === 0 ? sanitize(s, 0, mine) : sanitize(s, i, this.minds.orders(viewFor(s, i), rand, s.players[0].alive))));
-    const res = resolveTurn(s, orders);
+    const res = resolveTurn(s, orders); this.reel.turns.push(packTurn(s, res));
     this.g.state = res.state;
     this.g.frames?.push(frameOf(res.state)); if (this.g.tally) addTally(this.g.tally, res.all);
     this.g.replay = { turn: s.turn, owner: before.owner, armies: before.armies, creeps: before.creeps, events: res.seen[0] };
@@ -63,7 +73,7 @@ export class LocalSession implements Session {
     this.step(o);
     // Éliminé : les IA finissent entre elles, et le joueur revoit le tour où il est tombé.
     const last = this.g.replay; for (let k = 0; k < 60 && !this.g.state.players[0].alive && this.g.state.winner === null; k++) this.step(null);
-    this.g.replay = last; if (this.g.state.winner !== null || !this.g.state.players[0].alive) this.report(false);
+    this.g.replay = last; store.set('film:' + this.g.id, this.reel); if (this.g.state.winner !== null || !this.g.state.players[0].alive) this.report(false);
     this.refresh(); this.onChange(); }
   async uncommit() {}
   /** Mêmes réglages et mêmes adversaires, sur une autre carte. */
@@ -71,8 +81,9 @@ export class LocalSession implements Session {
     const { settings: s, players } = this.g.state;
     return LocalSession.create({ mapId: map, mode: s.mode, fog: s.fog, theme: this.g.theme, players: players.length, bots: players.length - 1, turnHours: null, factions: s.factions, creep: !!s.creep }, this.g.names[0]);
   }
+  async film() { return filmOf(this.g.state, this.reel, this.reel.turns, this.g.id, 0, this.packet.seats); }
   async choose(f: FactionId) { if (chooseFaction(this.g.state, 0, f)) this.refresh(); this.onChange(); }
-  async resign() { if (this.g.state.turn > 1 && this.g.state.winner === null) this.report(true); store.set('solo', localGames().filter((x) => x.id !== this.g.id)); }
+  async resign() { if (this.g.state.turn > 1 && this.g.state.winner === null) this.report(true); store.set('film:' + this.g.id, null); store.set('solo', localGames().filter((x) => x.id !== this.g.id)); }
   close() {}
 }
 
@@ -134,6 +145,7 @@ export class OnlineSession implements Session {
   start() { return this.act('/start', 'POST'); }
   resign() { return this.act('/resign', 'POST'); }
   async rematch(map: string) { await this.act('/rematch', 'POST', { map }); return this.packet.rematch!.code!; }
+  film() { return api<Film>(`/games/${this.packet.code}/replay`); }
   sitOut(out: boolean) { return this.act('/rematch', 'POST', { out }); }
   close() { this.dead = true; clearTimeout(this.timer); this.ws?.close(); document.removeEventListener('visibilitychange', this.wake); }
 }

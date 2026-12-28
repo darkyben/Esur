@@ -1,4 +1,5 @@
 import { CREEP_ARMIES, DEFAULTS, FACTIONS, MAPS, MISSION_SIZE, PLAYABLE, UNKNOWN, attackRate, fight, guardOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import type { Film } from '../engine/film';
 import type { Packet } from '../engine/protocol';
 import { art, cardArt, modeArt, folkArt, powerArt } from './art';
 import { MapView, type Arrow } from './mapview';
@@ -221,7 +222,7 @@ export class GameScreen {
     this.draw();
   }
   private key = (e: KeyboardEvent) => {
-    if (document.querySelector('.veil') || (e.target as HTMLElement).matches?.('input[type=text],input[type=password],select')) return;
+    if (document.querySelector('.veil, .cine') || (e.target as HTMLElement).matches?.('input[type=text],input[type=password],select')) return;
     if (this.mode === 'replay') { if (e.key === ' ') { e.preventDefault(); this.toggle(); } if (e.key === 'ArrowRight') this.jump(false); if (e.key === 'ArrowLeft') this.jump(true); if (e.key === 'Escape' && !this.waiting) this.skip(); return; }
     const k = e.key.toLowerCase();
     if (this.edit || this.dep !== null) { if (k === 'escape') return this.cancelBubble(); if (k === 'enter' && !(e.target as HTMLElement).closest('button')) return this.okBubble(); }
@@ -290,7 +291,7 @@ export class GameScreen {
       h('div', { class: 'trio' }, small('Action précédente', () => this.jump(true), icon('prev', 22)), small(this.rp.playing ? 'Pause' : 'Lecture', () => this.toggle(), icon(this.rp.playing ? 'pause' : 'play', 24), true), small('Action suivante', () => this.jump(false), icon('step', 22))),
       h('div', { class: 'pair rp' }, h('div', { class: 'duo' }, small('Vitesse', () => { this.rp.speed = this.rp.speed === 1 ? 2 : this.rp.speed === 2 ? 4 : 1; store.set('speed', this.rp.speed); this.drawIlot(); }, '×' + this.rp.speed), small('Afficher tous les ordres à la fois', () => this.showAll(!this.rp.all), two('Tout voir', 'eclaireur'), this.rp.all)),
         h('button', { class: 'skip', 'aria-label': 'Passer la résolution', onclick: () => this.skip() }, two('Passer', 'skip'))));
-    else if (over) kids.push(big('Accueil', 'back', this.leave));
+    else if (over) kids.push(...(this.p.film ? [big('Revoir', 'play', this.watchFilm)] : []), big('Accueil', 'back', this.leave, this.p.film ? 'undo' : 'go'));
     else if (v.offer) kids.push(big('Ton peuple', 'hill', this.askFaction));
     else if (this.locked) kids.push(v.players[this.p.me].alive ? [h('p', { class: 'state' }, h('span', { class: 'wait' }, icon('hourglass', 18)), 'Validé'), big('Modifier', 'back', async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } }, 'undo', this.busy)] : h('p', { class: 'state' }, 'Éliminé'));
     else kids.push(
@@ -564,27 +565,7 @@ export class GameScreen {
   }
 
   // ---------- Résolution ----------
-  private say(e: SeenEvent): string {
-    const me = 'p' in e && e.p === this.p.me, W = me && ['move', 'coffre'].includes(e.k) && !(e.k === 'move' && e.result === 'transfert') ? 'Tu' : 'p' in e ? this.who(e.p) : '', q = (n: number | null) => (n === null ? '?' : n);
-    switch (e.k) {
-      case 'deploy': return `${W} : +${q(e.n)} à ${this.tn(e.t)}`;
-      case 'card': return `${W} : ${CARDS[e.type].name}${e.t !== undefined ? ' sur ' + this.tn(e.t) : ''}${e.t2 !== undefined ? (e.t !== undefined ? ' et ' : ' sur ') + this.tn(e.t2) : ''}${e.n ? ` (${plural(e.n, 'armée détruite', 'armées détruites')})` : ''}`;
-      case 'move': return e.result === 'transfert' ? `${W} : ${q(e.n)} vers ${this.tn(e.to)}` : e.result === 'conquete' ? `${W} ${me ? 'prends' : 'prend'} ${this.tn(e.to)} avec ${q(e.n)} (pertes : ${q(e.lostA)})` : `${W} ${me ? 'échoues' : 'échoue'} devant ${this.tn(e.to)} (pertes : ${q(e.lostA)}, en face : ${q(e.lostD)})`;
-      case 'annule': return `Ordre annulé, ${this.tn(e.from)} vers ${this.tn(e.to)} : ${e.why === 'perdu' ? 'territoire perdu' : 'plus d’armée disponible'}`;
-      case 'effet': {
-        const at = e.t !== undefined ? this.tn(e.t) : 'Un territoire';
-        return e.type === 'explosion' ? `${at} explose à la figure des voisins` : e.type === 'repousse' ? `${at} tombe, un voisin repousse` : 'Une malédiction ronge les terres prises'; // journaux d’avant le changement des Maudits
-      }
-      case 'maudit': return `Malédiction : ${plural(e.n, 'renfort')} en moins au prochain tour`;
-      case 'demasque': return me ? 'Ton déguisement tombe' : `${W} se démasque : c’étaient ${FACTIONS.changelins.name}`;
-      case 'renait': return `${me ? 'Tu renais' : `${W} renaît`} de ses cendres${e.t !== undefined ? ` à ${this.tn(e.t)}` : ''} avec ${plural(e.n, 'armée')}`.replace('Tu renais de ses', 'Tu renais de tes');
-      case 'elimine': return me ? 'Tu es éliminé' : `${W} est éliminé`;
-      case 'coffre': return `${W} ${me ? 'ouvres' : 'ouvre'} le coffre de ${this.tn(e.hill)}${e.type ? ' : ' + CARDS[e.type].name : ''}`;
-      case 'fragment': return e.complete ? 'Carte Renfort complétée' : 'Fragment de carte gagné';
-      case 'victoire': return me ? 'Tu gagnes la partie' : `${W} gagne la partie`;
-      case 'vue': return e.patch.map(([t, o]) => (o >= 0 ? `${this.tn(t)} passe à ${this.who(o)}` : '')).filter(Boolean).join(', ');
-    }
-  }
+  private say(e: SeenEvent) { return tell(e, { me: this.p.me, who: (p) => this.who(p), tn: (t) => this.tn(t) }); }
   private renderReplay(owner: number[], armies: (number | null)[]) {
     const arrows = this.rp.all ? this.p.replay!.events.flatMap((e): Arrow[] => (e.k === 'move' && e.from !== null ? [{ from: e.from, to: e.to, n: e.n, kind: e.result === 'transfert' ? 'transfert' : 'attaque' }] : [])) : undefined;
     this.view.render({ owner, armies, me: this.p.me, arrows, creeps: this.replayChests, goals: new Set(this.goals) }); this.hillOwners = null;
@@ -674,8 +655,10 @@ export class GameScreen {
   private closeEnd() { this.end?.close(); this.end = null; }
   private openEnd = () => {
     this.closeEnd(); const box = new RematchBox(this.ses, this.follow);
-    this.end = { box, close: modal(this.verdict(), h('div', { class: 'stack' }, h('p', {}, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : this.v.winBy === 'mission' ? `Mission secrète remplie : ${this.v.winner === this.p.me ? 'tes' : 'ses'} quatre territoires sont marqués en or sur la carte.` : 'Il ne reste plus personne en face.'), box.el), [{ label: 'Regarder la carte' }]) };
+    this.end = { box, close: modal(this.verdict(), h('div', { class: 'stack' }, h('p', {}, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : this.v.winBy === 'mission' ? `Mission secrète remplie : ${this.v.winner === this.p.me ? 'tes' : 'ses'} quatre territoires sont marqués en or sur la carte.` : 'Il ne reste plus personne en face.'), box.el), [...(this.p.film ? [{ label: 'Revoir la partie', run: this.watchFilm }] : []), { label: 'Regarder la carte' }]) };
   };
+  /** Le replay complet se pose par-dessus la partie : la revanche continue de se suivre derrière. */
+  private watchFilm = () => openFilm(() => this.ses.film());
   private rematchBtn(cls = '') {
     const r = this.p.rematch, { button } = rematchLine(this.p, this.ses.local); if (!button) return null;
     return h('button', { class: 'btn primary ' + cls, onclick: () => (r?.code ? this.follow(r.code) : this.openEnd()) }, button);
@@ -688,6 +671,37 @@ export class GameScreen {
     const box = h('div', { class: 'veil' }, h('div', { class: 'modal center', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Coffre' }, h('h2', {}, `Coffre : ${this.tn(e.hill)}`), chest, loot, btn));
     document.body.append(box); chest.focus();
   }
+}
+
+/** Raconte un événement en une ligne. `at` : qui lit, et comment nommer joueurs et territoires. */
+export function tell(e: SeenEvent, at: { me: number; who: (p: number) => string; tn: (t: number) => string }): string {
+  const { who, tn } = at;
+  const me = 'p' in e && e.p === at.me, W = me && ['move', 'coffre'].includes(e.k) && !(e.k === 'move' && e.result === 'transfert') ? 'Tu' : 'p' in e ? who(e.p) : '', q = (n: number | null) => (n === null ? '?' : n);
+  switch (e.k) {
+    case 'deploy': return `${W} : +${q(e.n)} à ${tn(e.t)}`;
+    case 'card': return `${W} : ${CARDS[e.type].name}${e.t !== undefined ? ' sur ' + tn(e.t) : ''}${e.t2 !== undefined ? (e.t !== undefined ? ' et ' : ' sur ') + tn(e.t2) : ''}${e.n ? ` (${plural(e.n, 'armée détruite', 'armées détruites')})` : ''}`;
+    case 'move': return e.result === 'transfert' ? `${W} : ${q(e.n)} vers ${tn(e.to)}` : e.result === 'conquete' ? `${W} ${me ? 'prends' : 'prend'} ${tn(e.to)} avec ${q(e.n)} (pertes : ${q(e.lostA)})` : `${W} ${me ? 'échoues' : 'échoue'} devant ${tn(e.to)} (pertes : ${q(e.lostA)}, en face : ${q(e.lostD)})`;
+    case 'annule': return `Ordre annulé, ${tn(e.from)} vers ${tn(e.to)} : ${e.why === 'perdu' ? 'territoire perdu' : 'plus d’armée disponible'}`;
+    case 'effet': {
+      const at = e.t !== undefined ? tn(e.t) : 'Un territoire';
+      return e.type === 'explosion' ? `${at} explose à la figure des voisins` : e.type === 'repousse' ? `${at} tombe, un voisin repousse` : 'Une malédiction ronge les terres prises'; // journaux d’avant le changement des Maudits
+    }
+    case 'maudit': return `Malédiction : ${plural(e.n, 'renfort')} en moins au prochain tour`;
+    case 'demasque': return me ? 'Ton déguisement tombe' : `${W} se démasque : c’étaient ${FACTIONS.changelins.name}`;
+    case 'renait': return `${me ? 'Tu renais' : `${W} renaît`} de ses cendres${e.t !== undefined ? ` à ${tn(e.t)}` : ''} avec ${plural(e.n, 'armée')}`.replace('Tu renais de ses', 'Tu renais de tes');
+    case 'elimine': return me ? 'Tu es éliminé' : `${W} est éliminé`;
+    case 'coffre': return `${W} ${me ? 'ouvres' : 'ouvre'} le coffre de ${tn(e.hill)}${e.type ? ' : ' + CARDS[e.type].name : ''}`;
+    case 'fragment': return e.complete ? 'Carte Renfort complétée' : 'Fragment de carte gagné';
+    case 'victoire': return me ? 'Tu gagnes la partie' : `${W} gagne la partie`;
+    case 'vue': return e.patch.map(([t, o]) => (o >= 0 ? `${tn(t)} passe à ${who(o)}` : '')).filter(Boolean).join(', ');
+  }
+}
+
+/** Ouvre le replay d'une partie finie. Son code n'est chargé qu'à ce moment. */
+export async function openFilm(load: () => Promise<Film>) {
+  if (document.querySelector('.cine')) return; toast('Chargement du replay…');
+  try { const [film, { ReplayScreen }] = await Promise.all([load(), import('./replay')]); document.querySelector('.toast')?.classList.remove('on'); if (!document.querySelector('.cine')) new ReplayScreen(film); }
+  catch (e) { toast(e instanceof TypeError ? 'Le replay ne s’est pas chargé. Recharge la page et réessaie.' : (e as Error).message); }
 }
 
 export async function shareGame(code: string) {

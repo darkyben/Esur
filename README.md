@@ -25,6 +25,17 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 
 À la fin d'une partie, le perdant choisit la carte et la revanche démarre aussitôt : mêmes réglages, mêmes joueurs, mêmes IA. Le perdant est le premier joueur éliminé ou parti (`losersFirst` dans `src/engine/results.ts`), sinon le plus petit score. Un joueur qui a abandonné retrouve l'accès à la partie une fois qu'elle est finie. Sans choix au bout de 12 h (`REMATCH_HOURS`), tout le monde peut choisir ; « Je ne rejoue pas » passe la main au perdant suivant et retire la place. Tout est dans `meta.rematch` de l'objet `Game` ; la nouvelle partie est ouverte par `relaunch`.
 
+## Replay et vidéo
+
+À la fin d'une partie, « Revoir la partie » (fenêtre de fin, îlot, page de l'historique) rejoue tout sans brouillard, tour par tour ou action par action, puis en fait une vidéo de 45 s au plus.
+
+- `src/engine/film.ts` : chaque tour résolu est gardé avec ses résultats, jamais ses ordres : une règle changée plus tard ne change pas une partie déjà jouée. `resolveTurn` les donne dans `full`. En ligne, une ligne `rec:N` par tour dans l'objet `Game` ; en solo, `esur:film:<id>` sur l'appareil, pour les cinq dernières parties.
+- Le replay révèle tout : `GET /api/games/:code/replay` ne répond qu'aux joueurs de la partie, et seulement une fois qu'elle est finie.
+- `src/client/timeline.ts` : `Story` donne la carte et les compteurs après n'importe quel événement ; `Timeline` place chaque événement dans le temps, en résumé ou en détail. Tout se déduit de l'instant demandé, sans horloge ni transition CSS : lecture, saut en arrière et vidéo donnent la même image.
+- `src/client/replay.ts` est le lecteur, `affiche.ts` l'image 16:9, `video.ts` l'encodage (WebCodecs et [Mediabunny](https://mediabunny.dev), chargés seulement à la demande). Rien ne passe par le serveur. MP4 H.264 si le navigateur sait le faire, sinon WebM ; au-delà de 9,9 Mo, l'encodage recommence avec un débit réduit.
+- Un nouveau type d'événement s'affiche au replay s'il a une durée dans `detailMs` et un dessin dans `effects`. Sans cela, la carte reste juste mais l'événement passe inaperçu.
+- Les parties finies avant le 2026-12-28 n'ont que leur film des territoires, tour par tour. Celles qui étaient en cours commencent au premier tour enregistré.
+
 ## Habillage fantastique
 
 `src/client/fantasy.css` habille le thème fantastique (le thème spatial n'est pas touché). Ses images, environ 85 Ko en tout, sont calculées par `python3 tools/habillage.py` (numpy et Pillow) : changer une couleur ou un cadre se fait là, puis on relance le script.
