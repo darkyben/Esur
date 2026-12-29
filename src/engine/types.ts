@@ -141,7 +141,7 @@ export type Patch = [number, number, number | null];
 export type GameEvent =
   | { k: 'card'; p: number; type: CardType; t?: number; t2?: number; n?: number | null; /** pari gagné ou perdu */ won?: boolean }
   | { k: 'deploy'; p: number; t: number; n: number | null }
-  | { k: 'move'; p: number; from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
+  | { k: 'move'; p: number; /** null : départ caché, seulement dans les tours joués avant le 30 décembre 2026. */ from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
   | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
   | { k: 'elimine'; p: number }
   /** Pouvoir déclenché autour de la région `t` ; `p` est le joueur qui a ce pouvoir. `t` absent : hors de vue, ou plusieurs régions. */

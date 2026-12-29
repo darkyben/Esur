@@ -510,17 +510,16 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       let show = who === 'tous' || actor || (who === 'vue' && !secret && where.some(see)), ev = e;
       if ((empty && !taken) || dark) show = false;
       if (taken && ev.k === 'deploy') ev = { ...ev, n: ev.n! + fake };
+      // Ce qui touche une région vue se voit en entier, même si l'autre bout est dans le brouillard. Cette autre région, elle, reste cachée sur la carte.
       if (show && !actor) {
         const hide = masked(s, e.p, p);
         if (ev.k === 'move') {
           const hideD = ev.def >= 0 && masked(s, ev.def, p);
-          ev = { ...ev, from: ev.from !== null && see(ev.from) ? ev.from : null, n: hide ? null : ev.n, lostA: hide ? null : ev.lostA, lostD: hideD ? null : ev.lostD };
-          if (ev.result === 'transfert' && ev.from === null) ev.from = ev.to;
+          ev = { ...ev, n: hide ? null : ev.n, lostA: hide ? null : ev.lostA, lostD: hideD ? null : ev.lostD };
         } else if (ev.k === 'deploy' && hide) ev = { ...ev, n: null };
         else if (ev.k === 'coffre') ev = { ...ev, type: null };
-        else if (ev.k === 'effet' && ev.t !== undefined && !see(ev.t)) ev = { ...ev, t: undefined };
+        else if (ev.k === 'effet' && who === 'tous' && ev.t !== undefined && !see(ev.t)) ev = { ...ev, t: undefined };
         else if (ev.k === 'renait') ev = { ...ev, t: see(ev.t!) ? ev.t : undefined };
-        else if (ev.k === 'card' && ev.type === 'echange') ev = { ...ev, t: see(ev.t!) ? ev.t : undefined, t2: see(ev.t2!) ? ev.t2 : undefined };
       } else if (show && ev.k === 'move' && ev.def >= 0 && masked(s, ev.def, p)) ev = { ...ev, lostD: null };
       if (show && sham && fooled(s, p, sham.who)) { if (ev.k === 'move') ev = { ...ev, def: NEUTRAL, lostD: sham.n }; else if (ev.k === 'card') ev = { ...ev, n: sham.n }; }
       if (show) seen[p].push({ ...ev, patch } as SeenEvent);

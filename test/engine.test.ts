@@ -164,6 +164,21 @@ describe('brouillard', () => {
     const s = board(pos); const r = resolveTurn(s, [none, sanitize(s, 1, { ...none, deploy: [{ t: at('rennes'), n: 5 }], moves: [mv('rennes', 'vitre', 8)] })]);
     expect(r.seen[0].filter((e) => 'p' in e && e.p === 1)).toEqual([]);
   });
+  it('toute action qui touche une région vue se voit en entier, sans dévoiler l’autre bout sur la carte', () => {
+    // On cherche sur la carte : a (à moi), b (adversaire, vu), c (voisin de b, hors de vue).
+    const T = map.territories, id = (t: number) => T[t].id, a = at('crozon');
+    const [b, c] = T[a].adj.flatMap((x) => T[x].adj.filter((y) => y !== a && !T[a].adj.includes(y) && !T[y].hill).map((y) => [x, y]))[0];
+    const seen = (from: number, to: number, mine: number) => {
+      const s = board({ [id(a)]: [0, 3], [id(b)]: [1, 9], [id(c)]: [mine, 9] }); expect(viewFor(s, 0).owner[c]).toBe(UNKNOWN);
+      const r = run(s, {}, { moves: [mv(id(from), id(to), 5)] }); expect(viewFor(r.state, 0).owner[c]).toBe(UNKNOWN);
+      for (const e of r.seen[0]) for (const [t] of e.patch) expect(t).not.toBe(c);
+      return r.seen[0].filter((e) => e.k === 'move');
+    };
+    expect(seen(b, c, NEUTRAL)).toMatchObject([{ p: 1, from: b, to: c, n: 5, result: 'echec' }]); // attaque vers le brouillard
+    expect(seen(c, b, 1)).toMatchObject([{ p: 1, from: c, to: b, n: 5, result: 'transfert' }]); // renfort venu du brouillard
+    const s = board({ [id(a)]: [0, 3], [id(b)]: [NEUTRAL, 2], [id(c)]: [1, 9] }), r = run(s, {}, { moves: [mv(id(c), id(b), 8)] });
+    expect(r.seen[0].filter((e) => e.k === 'move')).toMatchObject([{ p: 1, from: c, to: b, n: 8, result: 'conquete' }]); expect(viewFor(r.state, 0).owner[c]).toBe(UNKNOWN); // attaque venue du brouillard
+  });
   it('en brouillard léger, une conquête lointaine ne montre que la couleur', () => {
     const s = board(pos, { fog: 'leger' }); const r = resolveTurn(s, [none, sanitize(s, 1, { ...none, moves: [mv('rennes', 'vitre', 8)] })]);
     expect(r.seen[0].filter((e) => e.patch.length)).toEqual([{ k: 'vue', p: -1, patch: [[at('vitre'), 1, null]] }]);
