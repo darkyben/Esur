@@ -76,6 +76,7 @@ select { width: 100%; min-height: 50px; padding: 0 40px 0 14px; font: inherit; f
 
 /* Clans */
 @media (max-width: 640px) { .navbox.pc { display: none; } } .check .crest { margin-left: 2px; }
+.people .under { margin: -7px 0 4px 38px; } .people .under:empty { display: none; }
 .clan-all { width: 100%; justify-content: flex-start; min-height: 54px; } .clan-all span:last-child { overflow: hidden; text-overflow: ellipsis; } .clan-all.on { border-color: var(--accent); color: var(--accent); } .clan-all.on::after { content: '✓'; margin-left: auto; font-size: 1.2em; }
 
 /* Classement */

@@ -51,6 +51,7 @@ export interface Profile { me: Me; since: number; recovery: boolean; stats: Reco
 export type PublicGame = Omit<PastGame, 'id' | 'code' | 'solo'>;
 /** Ce que tout le monde peut lire d'un compte. Seules y figurent les parties en ligne terminées à plusieurs humains. `me` : c'est celui qui lit. */
 export interface PublicProfile extends Look {
+  clans: ClanCard[];
   name: string; since: number; me: boolean; rank: number | null; stats: Stats;
   maps: { map: string; games: number; wins: number }[];
   /** `id` absent : joueur invité, sans profil. */
@@ -67,7 +68,8 @@ export const cleanClan = (n: string) => cleanName(n, CLAN_NAME);
 export interface ClanMember extends Person { admin: boolean; account: boolean; me?: boolean }
 /** Un clan vu par un joueur : `member` et `admin` parlent de lui. */
 export interface Clan { id: string; name: string; banner: string; since: number; member: boolean; admin: boolean; members: ClanMember[]; /** admins seulement : invités sans réponse, et lien secret qui fait entrer dans le clan */ invited?: Person[]; link?: string }
-export interface ClanInvite { id: string; name: string; banner: string; by: string; members: number }
+export interface ClanCard { id: string; name: string; banner: string; members: number }
+export interface ClanInvite extends ClanCard { by: string }
 export interface Clans { clans: Clan[]; invites: ClanInvite[] }
 export interface NewGame { mapId?: string; mode: Settings['mode']; fog: Settings['fog']; theme: Theme; /** solo seulement : en ligne, la partie s'adapte aux présents */ players?: number; bots?: number; /** amis et membres de mes clans à inviter */ friends?: string[]; turnHours: number | null; factions: boolean; creep?: boolean }
 export const BOT_NAMES = ['Morgane', 'Gwenc’hlan', 'Nominoë', 'Dahut', 'Merlin'];

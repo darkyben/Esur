@@ -315,7 +315,7 @@ export class Hub extends DurableObject<Env> {
     const u = this.one<Dressed & { id: string; name: string; created: number }>('SELECT id, name, created, crest, color FROM users WHERE pid = ? AND login IS NOT NULL', pid); if (!u) return null;
     this.nameAll();
     return {
-      name: u.name, ...cleanLook(u), since: u.created, me: u.id === viewer, rank: this.ranking(viewer).find((r) => r.id === pid)?.rank ?? null,
+      name: u.name, ...cleanLook(u), since: u.created, me: u.id === viewer, clans: this.clans.cards(u.id), rank: this.ranking(viewer).find((r) => r.id === pid)?.rank ?? null,
       stats: statsOf(this.rowsOf(u.id).filter((r) => r.humans > 1)),
       maps: this.sql.exec<{ map: string; games: number; wins: number }>('SELECT map, COUNT(*) AS games, SUM(won) AS wins FROM results WHERE uid = ? AND humans > 1 GROUP BY map ORDER BY games DESC, wins DESC, map LIMIT 8', u.id).toArray(),
       rivals: this.rivalsOf(u.id).map(({ uid, pid: id, account, ...r }) => ({ ...r, ...(account && id ? { id } : {}), ...(uid === viewer ? { me: true } : {}) })),
