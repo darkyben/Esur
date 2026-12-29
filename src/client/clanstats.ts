@@ -1,20 +1,22 @@
 import './clanstats.css';
 import { FACTIONS, MAPS } from '../engine/engine';
 import { ENOUGH, NO_FILTER, keep, reportOf, type Aim, type Bond, type ClanGame, type ClanStats, type Filter, type Relation, type Report } from '../engine/clanstats';
+import { anecdotesOf, recordsOf, type Anecdote, type ClanRecord } from '../engine/records';
 import type { Film } from '../engine/film';
 import { COLORS, assignColors } from '../engine/look';
 import { MODE_NAMES } from '../engine/protocol';
 import { folkArt } from './art';
 import { banner } from './banner';
+import { cardImage, shareImage, sheetImage, type Hero } from './carton';
 import { crest } from './crest';
 import { openFilm } from './game';
 import type { Host } from './profile';
 import { api } from './session';
 import { h, icon, modal, plural, s, store } from './ui';
 
-type Tab = 'scores' | 'rivalites' | 'peuples';
+type Tab = 'scores' | 'rivalites' | 'records' | 'peuples';
 type Metric = 'hits' | 'kill' | 'rate' | 'index';
-const TABS: [Tab, string][] = [['scores', 'Scores'], ['rivalites', 'Rivalités'], ['peuples', 'Peuples et cartes']];
+const TABS: [Tab, string][] = [['scores', 'Scores'], ['rivalites', 'Rivalités'], ['records', 'Records'], ['peuples', 'Peuples et cartes']];
 const METRICS: Record<Metric, [string, string]> = {
   hits: ['Attaques', 'Nombre d’attaques lancées par le joueur de la ligne contre celui de la colonne.'],
   kill: ['Armées tuées', 'Armées de la colonne tuées par les attaques de la ligne.'],
@@ -59,9 +61,9 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
         drop('Mode', [['', 'Tous les modes'], ...uses((g) => g.mode).map((k): [string, string] => [k, MODE_NAMES[k as ClanGame['mode']] ?? k])], filter.mode, (v) => set({ mode: v })),
         drop('Présence d’IA', [['tous', 'Avec ou sans IA'], ['sans', 'Sans IA'], ['avec', 'Avec des IA']], filter.bots, (v) => set({ bots: v as Filter['bots'] }))),
       h('div', { class: 'tiles' }, ([[r.games.length, r.games.length > 1 ? 'parties communes' : 'partie commune'], [r.hits, r.hits > 1 ? 'attaques entre vous' : 'attaque entre vous'], [r.dead, r.dead > 1 ? 'armées tombées' : 'armée tombée'], [lone, lone > 1 ? 'cartes jouées' : 'carte jouée']] as [number, string][]).map(([n, l]) => h('div', { class: 'tile' }, h('strong', {}, num(n)), h('span', {}, l)))),
-      chips('Rubrique', TABS, tab, (k) => { tab = k as Tab; store.set('clan:onglet', k); draw(); }));
+      h('div', { class: 'clst-tabs' }, chips('Rubrique', TABS, tab, (k) => { tab = k as Tab; store.set('clan:onglet', k); draw(); })));
     if (!r.games.length) return body.replaceChildren(h('section', { class: 'form' }, h('p', {}, data.games.length ? 'Aucune partie ne correspond à ces filtres.' : 'Aucune partie terminée entre membres du clan pour l’instant. Il en faut une, en ligne, avec au moins deux d’entre vous.'), data.games.length > 0 && h('button', { class: 'btn', onclick: () => set(NO_FILTER) }, 'Effacer les filtres')));
-    body.replaceChildren(...(tab === 'scores' ? scores(r) : tab === 'rivalites' ? rivalries(r, old) : folks(r)));
+    body.replaceChildren(...(tab === 'scores' ? scores(r) : tab === 'rivalites' ? rivalries(r, old) : tab === 'records' ? feats(r) : folks(r)));
   }
 
   // ---------- Scores ----------
@@ -152,7 +154,7 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
     const first = (g: ClanGame) => { const s = g.seats.filter((x) => x.m === r.a || x.m === r.b).sort((x, y) => Number(x.quit) - Number(y.quit) || x.rank - y.rank); return s[0].rank === s[1].rank && s[0].quit === s[1].quit ? 'à égalité' : `${name(s[0].m)} devant`; };
     const clash = (g: ClanGame) => g.duels!.filter((d) => d.top && [d.a, d.b].includes(r.a) && [d.a, d.b].includes(r.b)).sort((x, y) => y.top![3] + y.top![4] - x.top![3] - x.top![4])[0]?.top?.[0];
     const close = modal(`${name(r.a)} contre ${name(r.b)}`, h('div', { class: 'stack clst-dossier' },
-      h('div', { class: 'clst-vs' }, h('div', {}, face(r.a, 60)), h('div', { class: 'clst-note' }, h('b', {}, r.heat ?? '–'), h('small', {}, 'sur 100')), h('div', {}, face(r.b, 60)), h('p', {}, bond(r), h('span', {}, BONDS[r.bond][1](r)))),
+      h('div', { class: 'clst-vs' }, h('div', {}, face(r.a, 60)), h('div', { class: 'clst-note' }, h('b', {}, r.heat ?? '–'), h('small', {}, 'sur 100')), h('div', {}, face(r.b, 60)), h('p', {}, bond(r), h('span', {}, BONDS[r.bond][1](r))), seen && h('div', { class: 'large' }, shareBtn('Partager ce dossier en image', () => shareDuel(r)))),
       h('table', { class: 'clst-face' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, name(r.a)), h('td', {}), h('th', { scope: 'col' }, name(r.b)))), h('tbody', {},
         h('tr', {}, h('td', {}, r.aheadA), h('th', { scope: 'row' }, `Devant, sur ${plural(r.games, 'partie')}`), h('td', {}, r.aheadB)),
         seen && [line('Attaques', (d) => num(d.hits)), line('Réussies', (d) => pct(d.won, d.hits)), line('Armées envoyées', (d) => num(d.sent)), line('Armées tuées en attaquant', (d) => num(d.kill)), line('Préférence', (d) => pct(d.pick, d.opp)), line('Acharnement', choice), line('Riposte au tour suivant', (d) => (d.due ? `${d.back} / ${d.due}` : '–'))])),
@@ -161,6 +163,34 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
       h('strong', {}, 'Leurs parties'), h('ul', { class: 'clst-list' }, r.list.slice(0, 30).map((g) => h('li', {}, h('span', { class: 'grow' }, h('b', {}, `${mapName(g.map)}, ${date(g.ended)}`), h('small', {}, `${first(g)} · ${war(g)}`)),
         g.code && g.duels && h('button', { class: 'btn small', 'aria-label': `Revoir la partie du ${date(g.ended, true)}`, onclick: () => { close(); void openFilm(() => api<Film>(`/games/${g.code}/replay`), clash(g)); } }, icon('play', 16), 'Revoir')))),
       r.list.length > 30 && h('p', { class: 'note' }, `Les 30 plus récentes sur ${r.list.length}.`)));
+  }
+
+  // ---------- Records, anecdotes et images à partager ----------
+  const real = () => data.members.map((m) => m.name), hero = (m: number): Hero => ({ ...who(m), tint: tints[m] });
+  /** Ce que couvrent les chiffres : écrit sur les images, qui voyagent sans la page. */
+  const scope = () => [filter.days ? `${filter.days} derniers jours` : 'Depuis toujours', filter.map && mapName(filter.map), filter.mode && (MODE_NAMES[filter.mode as ClanGame['mode']] ?? filter.mode), filter.bots === 'sans' ? 'sans IA' : filter.bots === 'avec' && 'avec des IA'].filter(Boolean).join(', ');
+  const file = (x: string) => `lastombe-${x}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const place = (x: ClanRecord) => `${mapName(x.game.map)}, ${x.turn ? `tour ${x.turn}, ` : ''}${date(x.game.ended)}`;
+  const shareBtn = (label: string, run: () => void) => h('button', { class: 'btn small', 'aria-label': label, title: label, onclick: run }, icon('share', 16), 'Image');
+  const shareRecord = (x: ClanRecord) => shareImage(x.title, file(x.title), () => cardImage(data.clan, { over: x.shame ? 'Mur de la honte' : 'Records du clan', title: x.title, value: num(x.value), unit: x.unit, text: x.text, foot: place(x), people: x.people.map(hero) }));
+  const shareAnecdote = (x: Anecdote) => shareImage(x.title, file(x.title), () => cardImage(data.clan, { over: 'Anecdote du clan', title: x.title, text: x.text, foot: scope(), people: x.people.map(hero) }));
+  const shareDuel = (r: Relation) => { const n = real(); return shareImage(`${n[r.a]} contre ${n[r.b]}`, file(`${n[r.a]}-${n[r.b]}`), () => cardImage(data.clan, { over: 'Dossier de rivalité', title: BONDS[r.bond][0], value: r.heat === null ? '–' : String(r.heat), unit: 'sur 100', text: `${[r.ab, r.ba].map((d) => `${n[d.a]} attaque ${num(d.hits)} fois et tue ${plural(d.kill, 'armée')}.`).join(' ')} ${plural(r.war, 'tour')} de guerre sur ${r.turns} de frontière commune.`, foot: `${plural(r.filmed, 'partie enregistrée', 'parties enregistrées')}. ${scope()}`, people: [hero(r.a), hero(r.b)] })); };
+
+  function feats(r: Report) {
+    const names = real(), all = recordsOf(r.games, names), facts = anecdotesOf(r, names), fresh = r.games.some((g) => g.duels && !g.feats), top = r.relations.find((x) => x.heat !== null && x.turns >= 3 && x.ab.hits + x.ba.hits > 0);
+    const card = (x: ClanRecord) => h('li', {}, h('div', { class: 'clst-feat' }, h('div', { class: 'clst-faces' }, x.people.length ? x.people.map((m) => face(m, 40)) : icon('hourglass', 34)), h('div', { class: 'grow' }, h('h3', {}, x.title), h('p', { class: 'clst-value' }, h('b', {}, num(x.value)), ' ' + x.unit))), h('p', {}, x.text), h('div', { class: 'row' }, h('small', { class: 'grow' }, place(x)),
+      x.game.code && x.game.duels && h('button', { class: 'btn small', 'aria-label': `Revoir : ${x.title}`, onclick: () => void openFilm(() => api<Film>(`/games/${x.game.code}/replay`), x.turn || undefined) }, icon('play', 16), 'Revoir'), shareBtn(`Partager : ${x.title}`, () => shareRecord(x))));
+    const wall = (title: string, list: ClanRecord[]) => list.length > 0 && h('section', { class: 'form' }, h('h2', {}, title), h('ul', { class: 'clst-feats' }, list.map(card)));
+    const best = [...all.filter((x) => !x.shame).slice(0, 3), ...all.filter((x) => x.shame).slice(0, 3)];
+    const sheet = () => shareImage('Le carnet du clan', file(`carnet-${data.clan.name}`), () => sheetImage(data.clan, { sub: scope(), tiles: [[num(r.games.length), r.games.length > 1 ? 'parties' : 'partie'], [num(r.hits), 'attaques entre membres'], [num(r.dead), 'armées tombées']], duel: top && { a: hero(top.a), b: hero(top.b), note: String(top.heat), label: BONDS[top.bond][0] },
+      rows: best.map((x) => ({ title: x.title, value: num(x.value), unit: x.unit, who: `${x.people.length ? x.people.map((m) => names[m]).join(x.kind === 'guerre' || x.kind === 'paix' ? ' et ' : ' contre ') + ', ' : ''}${mapName(x.game.map)}`, people: x.people.map(hero) })), quote: facts[0] }));
+    return [
+      h('section', { class: 'form clst-share' }, h('div', { class: 'grow' }, h('h2', {}, 'Le carnet du clan'), h('p', { class: 'note' }, 'Totaux, rivalité n° 1 et records en une image, prête pour Discord. Elle suit les filtres choisis.')), h('button', { class: 'btn primary', onclick: sheet }, icon('share', 18), 'Créer l’image')),
+      fresh && h('p', { class: 'note', role: 'status' }, 'Relecture des anciennes parties en cours, d’autres records vont apparaître.'),
+      h('section', { class: 'form' }, h('h2', {}, 'Anecdotes'), facts.length ? h('ul', { class: 'clst-facts' }, facts.map((x) => h('li', {}, h('div', { class: 'clst-faces' }, x.people.map((m) => face(m, 36))), h('div', { class: 'grow' }, h('h3', {}, x.title), h('p', {}, x.text)), shareBtn(`Partager : ${x.title}`, () => shareAnecdote(x))))) : h('p', {}, 'Rien d’assez net pour l’instant. Elles arrivent après quelques parties ensemble : sous un certain nombre de tours et d’attaques, on préfère se taire.')),
+      wall('Records du clan', all.filter((x) => !x.shame)), wall('Mur de la honte', all.filter((x) => x.shame)),
+      h('p', { class: 'note' }, 'Les records de combat existent depuis le 28 décembre 2026. À égalité, le premier à l’avoir fait garde le record. « Revoir » ouvre le replay au bon tour, si tu as joué la partie.'),
+    ].filter((x): x is HTMLElement => !!x);
   }
 
   // ---------- Peuples et cartes ----------

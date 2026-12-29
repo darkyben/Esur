@@ -1,4 +1,5 @@
 import type { Duel, GameDuels, Near } from './duels';
+import { featsAmong, type Feat } from './feats';
 import type { Look } from './look';
 import type { FactionId, GameMode } from './types';
 
@@ -7,7 +8,7 @@ export interface ClanSeat { m: number; seat: number; rank: number; won: boolean;
 export interface ClanGame {
   id: number; ended: number; mode: GameMode; map: string; turns: number; players: number; bots: number; seats: ClanSeat[];
   /** Seulement ce qui oppose deux membres, avec leurs rangs dans `members`. null : partie d'avant le replay. */
-  duels: Duel[] | null; near: Near[];
+  duels: Duel[] | null; near: Near[]; /** le meilleur de chaque sorte */ feats?: Feat[];
   /** Présent si celui qui lit a joué cette partie : il peut en ouvrir le replay. */ code?: string;
 }
 export interface ClanMember extends Look { id: string; name: string; me?: true }
@@ -18,15 +19,15 @@ export const NO_FILTER: Filter = { days: 0, map: '', mode: '', bots: 'tous' };
 export const keep = (g: ClanGame, f: Filter, now: number) => (!f.days || g.ended > now - f.days * 864e5) && (!f.map || g.map === f.map) && (!f.mode || g.mode === f.mode) && (f.bots === 'tous' || (f.bots === 'sans') === !g.bots);
 
 /** Ne garde d'une partie que ce qui oppose des membres. `at[place]` : le membre assis là, ou undefined. */
-export function between(d: GameDuels, at: (number | undefined)[]): Pick<ClanGame, 'duels' | 'near'> {
+export function between(d: GameDuels, at: (number | undefined)[]): Pick<ClanGame, 'duels' | 'near' | 'feats'> {
   const swap = <T extends { a: number; b: number }>(l: T[]) => l.flatMap((x) => { const a = at[x.a], b = at[x.b]; return a === undefined || b === undefined ? [] : [{ ...x, a, b }]; });
-  return { duels: d.from === null ? null : swap(d.duels), near: swap(d.near) };
+  return { duels: d.from === null ? null : swap(d.duels), near: swap(d.near), ...(d.feats ? { feats: featsAmong(d.feats, at) } : {}) };
 }
 
 export interface Score { m: number; games: number; wins: number; avgRank: number | null; /** duels au classement */ ahead: number; behind: number; kill: number; lost: number; folks: Tallied<FactionId>[] }
 export interface Tallied<K extends string = string> { k: K; games: number; wins: number }
 /** Le total de `a` contre `b` sur toutes les parties. `index` : attaques choisies / attendues, null sans choix observé. */
-export interface Aim extends Duel { games: number; index: number | null; /** fourchette à 90 % */ low: number; high: number; solid: boolean }
+export interface Aim extends Duel { games: number; /** éliminations */ outs: number; index: number | null; /** fourchette à 90 % */ low: number; high: number; solid: boolean }
 export type Bond = 'jures' | 'obsession' | 'pacte' | 'froide' | 'maudits' | 'ordinaire' | 'attente';
 export interface Relation {
   a: number; b: number; ab: Aim; ba: Aim;
@@ -52,7 +53,7 @@ function spread(rows: Duel[]): [number, number] {
 function aimOf(a: number, b: number, rows: Duel[]): Aim {
   const s = zero(a, b); for (const x of rows) { for (const k of SUMS) s[k] += x[k]; if (x.top && (!s.top || x.top[3] + x.top[4] > s.top[3] + s.top[4])) s.top = x.top; }
   const seen = rows.filter((x) => x.opp > 0), [low, high] = seen.length > 1 ? spread(seen) : [0, 0];
-  return { ...s, games: seen.length, index: s.exp > 0 ? s.pick / s.exp : null, low, high, solid: s.opp >= ENOUGH.picks && seen.length >= ENOUGH.games };
+  return { ...s, games: seen.length, outs: rows.filter((x) => x.out).length, index: s.exp > 0 ? s.pick / s.exp : null, low, high, solid: s.opp >= ENOUGH.picks && seen.length >= ENOUGH.games };
 }
 /** `x` finit devant `y` : un abandon passe derrière ceux qui sont restés. */
 const ahead = (x: ClanSeat, y: ClanSeat) => (x.quit !== y.quit ? y.quit : x.rank < y.rank);
