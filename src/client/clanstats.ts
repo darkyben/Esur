@@ -26,7 +26,7 @@ const times = (n: number) => '×' + n.toLocaleString('fr-FR', { maximumFractionD
 const date = (t: number, long = false) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: long ? 'long' : 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 const mapName = (id: string) => MAPS[id]?.name ?? id;
 /** Hostile, pacifique ou neutre : ce que disent les choix de cible des deux joueurs réunis. */
-const lean = (r: Relation): 'chaud' | 'froid' | 'neutre' => { const p = r.ab.pick + r.ba.pick, e = r.ab.exp + r.ba.exp; return r.ab.opp + r.ba.opp < ENOUGH.picks || !e ? 'neutre' : p / e >= 1.2 ? 'chaud' : p / e <= 0.8 ? 'froid' : 'neutre'; };
+const lean = (r: Relation): 'chaud' | 'froid' | 'neutre' => { const p = r.ab.pick + r.ba.pick, e = r.ab.exp + r.ba.exp; return r.ab.opp + r.ba.opp < ENOUGH.picks || Math.max(r.ab.games, r.ba.games) < ENOUGH.games || !e ? 'neutre' : p / e >= 1.2 ? 'chaud' : p / e <= 0.8 ? 'froid' : 'neutre'; };
 
 /** Les statistiques d'un clan : scores, rivalités, peuples et cartes, sur ses parties en ligne terminées. */
 export async function clanStatsPage(host: Host, id: string, back: () => void) {
@@ -133,7 +133,7 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
     const n = data.members.length, W = 440, H = 360, spot = (m: number): [number, number] => { const a = (2 * Math.PI * m) / n - Math.PI / 2 + (n === 4 ? Math.PI / 4 : n === 2 ? Math.PI / 2 : 0); const k = n === 4 ? 1.25 : 1; return [W / 2 + Math.cos(a) * 165 * k, H / 2 - 10 + Math.sin(a) * 122 * k]; };
     const max = Math.max(1, ...r.relations.map((x) => x.ab.hits + x.ba.hits)), links = r.relations.filter((x) => x.filmed).sort((x, y) => x.ab.hits + x.ba.hits - y.ab.hits - y.ba.hits);
     const lines = links.map((x) => {
-      const [x1, y1] = spot(x.a), [x2, y2] = spot(x.b), hits = x.ab.hits + x.ba.hits, label = `${name(x.a)} et ${name(x.b)} : ${plural(hits, 'attaque')}, ${BONDS[x.bond][0].toLowerCase()}`, k = n > 3 ? 0.34 : 0.5, open = () => dossier(x);
+      const [x1, y1] = spot(x.a), [x2, y2] = spot(x.b), hits = x.ab.hits + x.ba.hits, label = `${name(x.a)} et ${name(x.b)} : ${plural(hits, 'attaque')}, ${BONDS[x.bond][0].toLowerCase()}`, k = x.b - x.a === 1 || x.b - x.a === n - 1 ? 0.5 : 0.36, open = () => dossier(x);
       const g = s('g', { class: `lien ${lean(x)}`, 'data-a': x.a, 'data-b': x.b, tabindex: 0, role: 'button', 'aria-label': label }, s('title', {}, label), s('line', { class: 'prise', x1, y1, x2, y2 }), s('line', { class: 'trait', x1, y1, x2, y2, 'stroke-width': hits ? 2.5 + (hits / max) * 11 : 1.5 }),
         ...(hits && n < 7 ? [s('g', { transform: `translate(${x1 + (x2 - x1) * k} ${y1 + (y2 - y1) * k})` }, s('rect', { x: -17, y: -12, width: 34, height: 24, rx: 5 }), s('text', { y: 5.5 }, String(hits)))] : []));
       g.addEventListener('click', open); g.addEventListener('keydown', (e) => { const k = (e as KeyboardEvent).key; if (k === 'Enter' || k === ' ') { e.preventDefault(); open(); } }); return g;
