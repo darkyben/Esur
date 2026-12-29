@@ -1,5 +1,6 @@
 import { cleanLook, type Look } from '../engine/look';
 import type { NewGame, SoloReport } from '../engine/protocol';
+import type { GameDuels } from '../engine/duels';
 import type { Game } from './game';
 import type { Hub, User } from './hub';
 import type { Res } from './res';
@@ -98,6 +99,14 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
   if (path === '/friends' && M === 'POST') return reply(await hub.addFriend(user, { name: body.name, id: body.id, link: body.link }, url.origin));
   const friend = path.match(/^\/friends\/([a-f0-9]{16})$/);
   if (friend && M === 'DELETE') { await hub.removeFriend(user.id, friend[1]); return json({}); }
+  const stats = path.match(/^\/clans\/([a-f0-9]{16})\/stats$/);
+  if (stats && M === 'GET') {
+    // Chaque partie n'est relue qu'une fois ; au-delà de vingt, la page redemande la suite.
+    const todo = await hub.clanMissing(stats[1], user.id); if ('error' in todo) return reply(todo);
+    const batch = todo.ok.slice(0, 20), read = await Promise.all(batch.map(async (code) => { try { const duels = (await env.GAME.getByName(code).duels()) as GameDuels | null; return duels ? [{ code, duels }] : []; } catch (e) { console.error(JSON.stringify({ duels: code, erreur: String(e) })); return []; } }));
+    if (read.flat().length) await hub.saveDuels(read.flat());
+    return reply(await hub.clanStats(stats[1], user.id, todo.ok.length > batch.length && read.flat().length > 0));
+  }
   if (path === '/clans' && M === 'GET') return json(await hub.clansOf(user.id));
   if (path === '/clans' && M === 'POST') return reply(await hub.clanAct(user.id, 'create', null, body));
   if (path === '/clans/join' && M === 'POST') return reply(await hub.clanAct(user.id, 'link', null, body));

@@ -5,6 +5,7 @@ import type { Film } from '../engine/film';
 import { COLORS, assignColors } from '../engine/look';
 import { MODE_NAMES } from '../engine/protocol';
 import { folkArt } from './art';
+import { banner } from './banner';
 import { crest } from './crest';
 import { openFilm } from './game';
 import type { Host } from './profile';
@@ -34,7 +35,7 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
   let data: ClanStats; const load = () => api<ClanStats>(`/clans/${id}/stats`);
   try { data = await load(); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message), h('button', { class: 'btn', onclick: () => clanStatsPage(host, id, back) }, 'Réessayer')); return; }
   if (!root.isConnected) return;
-  title.textContent = `Statistiques · ${data.clan.name}`;
+  title.textContent = `Statistiques · ${data.clan.name}`; title.before(banner(data.clan, 44));
   let tab = store.get<Tab>('clan:onglet', 'scores'), metric: Metric = 'hits', filter: Filter = { ...NO_FILTER };
   if (!TABS.some(([k]) => k === tab)) tab = 'scores';
   const body = h('div', { class: 'clst' }), head = h('div', { class: 'clst' });

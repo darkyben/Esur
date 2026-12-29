@@ -3,6 +3,7 @@ import { banner, bannerPicker } from './banner';
 import { crest } from './crest';
 import { friendsPage, getFriends } from './friends';
 import { auth, type Host } from './profile';
+import { clanStatsPage } from './clanstats';
 import { api } from './session';
 import { h, icon, modal, plural, toast } from './ui';
 
@@ -25,6 +26,7 @@ export const socialTabs = (host: Host, on: 'amis' | 'clans', friends: () => void
 
 export const openClans = (host: Host) => { host.go('/clans'); void clansPage(host); };
 export const openClan = (host: Host, id: string) => { host.go('/clan/' + id); void clanPage(host, id); };
+export const openClanStats = (host: Host, id: string, push = true) => { if (push) host.go(`/clan/${id}/stats`); void clanStatsPage(host, id, () => openClan(host, id)); };
 /** Une invitation reçue, avec ses deux réponses. */
 export function clanInvite(host: Host, x: ClanInvite, gone: () => void) {
   return h('div', { class: 'form invite' }, h('div', { class: 'pic' }, banner(x, 52), h('p', {}, h('strong', {}, `${x.by} t’invite dans le clan ${x.name}`), h('small', {}, plural(x.members, 'membre')))),
@@ -85,6 +87,7 @@ export async function clanPage(host: Host, id: string) {
     root.replaceChildren(
       h('section', { class: 'form idcard' }, banner(c, 84), h('div', { class: 'grow' }, h('strong', {}, c.name), h('small', {}, plural(c.members.length, 'membre')), h('small', {}, `Depuis le ${new Date(c.since).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`)),
         c.admin && h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', onclick: () => ask(c) }, icon('user'), 'Inviter'), h('button', { class: 'btn', onclick: () => form('Modifier le clan', 'Enregistrer', c, async (v) => { const n = await api<Clan>(url, 'PUT', v); toast('Clan modifié'); draw(n); }) }, 'Changer le nom ou le blason'))),
+      ...(c.member ? [h('button', { class: 'btn primary big', onclick: () => openClanStats(host, id) }, icon('list'), 'Statistiques et rivalités')] : []),
       h('section', { class: 'form' }, h('h2', {}, 'Membres'), h('ul', { class: 'people' }, c.members.map((m) => h('li', {}, crest(m, 36, true), h('span', { class: 'grow' }, h('strong', {}, m.name), h('small', {}, [m.me && 'toi', m.admin && 'admin', !m.account && 'sans compte'].filter(Boolean).join(', '))), c.admin && !m.me && h('button', { class: 'btn small', 'aria-label': `Gérer ${m.name}`, onclick: () => manage(m) }, 'Gérer')))),
         c.member && !c.admin && h('p', { class: 'note' }, 'Seuls les admins invitent des joueurs et changent le nom ou le blason.')),
       ...(c.invited?.length ? [h('section', { class: 'form' }, h('h2', {}, 'Invitations sans réponse'), h('ul', { class: 'people' }, c.invited.map((x) => h('li', {}, crest(x, 36, true), h('span', { class: 'grow' }, h('strong', {}, x.name)), h('button', { class: 'btn small', onclick: () => act('/members/' + x.id, 'DELETE') }, 'Annuler')))))] : []),
