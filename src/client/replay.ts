@@ -25,7 +25,7 @@ export class ReplayScreen {
   private track = h('input', { type: 'range', min: 0, step: 1, 'aria-label': 'Moment de la partie' }) as HTMLInputElement; private marks = h('div', { class: 'cine-marks', 'aria-hidden': 'true' }); private time = h('span', { class: 'cine-time' });
   private playBtn = h('button', { class: 'cine-play', onclick: () => this.toggle() }); private modes = h('div', { class: 'seg', role: 'group', 'aria-label': 'Rythme' }); private followBtn: HTMLElement; private note = h('p', { class: 'note' });
 
-  constructor(private film: Film) {
+  constructor(private film: Film, turn?: number) {
     this.story = new Story(film); this.line = new Timeline(this.story, store.get<Preset>('film:rythme', 'resume'));
     paint(film.seats); const stage = h('div', { class: 'cine-stage' }), b = (ic: string, label: string, run: () => void, cls = '') => h('button', { class: 'ib ' + cls, 'aria-label': label, title: label, onclick: run }, icon(ic));
     this.rows = film.seats.map((s, p) => {
@@ -51,7 +51,7 @@ export class ReplayScreen {
     if (location.hash === '#test') (window as any).cine = this;
     this.track.addEventListener('input', () => { this.pause(); this.seek(+this.track.value); });
     document.addEventListener('keydown', this.key); document.addEventListener('visibilitychange', this.hide);
-    this.setup(); this.draw(); this.playBtn.focus({ preventScroll: true });
+    this.setup(); if (turn === undefined) this.draw(); else this.seek(this.line.turns[turn - film.from] ?? 0); this.playBtn.focus({ preventScroll: true });
   }
   private close() { cancelAnimationFrame(this.raf); this.view.destroy(); document.removeEventListener('keydown', this.key); document.removeEventListener('visibilitychange', this.hide); this.root.remove(); if (document.fullscreenElement) void document.exitFullscreen(); }
   /** Onglet caché : on s'arrête, pour ne pas sauter au retour. */

@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, isMode, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, losersFirst, countIn, ranks, type Tally } from '../engine/results';
 import { filmOf, packTurn, startOf, type Film as FullFilm, type Packed, type Start } from '../engine/film';
+import { duelsOf, type GameDuels } from '../engine/duels';
 import { assignColors, recolor, type ColorId, type Look } from '../engine/look';
 import { type Archive, BOT_NAMES, MAX_SEATS, MODE_NAMES, REMATCH_HOURS, TURN_HOURS, type NewGame, type Packet, type Rematch, type Replay, type Theme } from '../engine/protocol';
 import { chooseMissing } from '../ai/bot';
@@ -23,13 +24,15 @@ export class Game extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
-    this.meta = this.read('meta'); this.state = this.read('state'); this.orders = this.read('orders') ?? {}; this.replays = this.read('replays'); this.film = this.read('film');
+    this.meta = this.read('meta'); this.state = this.read('state'); this.orders = this.read('orders') ?? {}; this.replays = this.read('replays'); this.film = this.read('film'); this.auto = this.read('auto') ?? [];
     // Salons d'avant l'adaptation aux présents : les places vides n'existent plus.
     if (this.meta?.status === 'lobby') this.meta.seats = this.meta.seats.filter((s) => s.uid || s.bot);
   }
   private read<T>(k: string): T | null { const r = this.ctx.storage.sql.exec<{ v: string }>('SELECT v FROM kv WHERE k = ?', k).toArray()[0]; return r ? JSON.parse(r.v) : null; }
   /** Tours résolus, pas encore écrits. */
   private fresh: [number, Packed[]][] = [];
+  /** Les [tour, place] joués par l'IA à la place d'un absent, pour ne pas prêter ses choix au joueur dans les statistiques. */
+  private auto: [number, number][] = [];
   private put(k: string, v: unknown) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO kv VALUES (?, ?)', k, JSON.stringify(v)); }
   /** La place d'un joueur. Une fois la partie finie, celui qui avait abandonné la retrouve, pour la revanche. */
   private seatOf(uid: string) {
@@ -166,6 +169,7 @@ export class Game extends DurableObject<Env> {
 
   private step(watch: boolean) {
     const m = this.meta!, s = this.state!, r = { rng: rand32() }, rand = () => nextRandom(r); chooseMissing(s, rand);
+    s.players.forEach((p, i) => { if (p.alive && !m.seats[i].bot && !this.orders[i]) this.auto.push([s.turn, i]); });
     const before = s.players.map((_, p) => viewFor(s, p));
     const all = s.players.map((p, i) => (!p.alive ? null : this.orders[i] ?? sanitize(s, i, this.minds.orders(before[i], rand, m.seats.some((x, k) => !x.bot && s.players[k].alive)))));
     // Le replay complet : un départ, puis un enregistrement par tour. Il reste ici jusqu'à la fin de la partie.
@@ -185,7 +189,7 @@ export class Game extends DurableObject<Env> {
     if (this.state!.winner === null && !humans()) { const n = this.state!.players.map((_, p) => this.state!.owner.filter((o) => o === p).length); this.state!.winner = n.indexOf(Math.max(...n)); this.state!.winBy = 'elimination'; }
     if (this.state!.winner !== null) { m.status = 'over'; m.ended = Date.now(); m.rematch = { out: [], until: null }; this.reserveChoice(); }
     await this.arm();
-    this.ctx.storage.transactionSync(() => { this.put('state', this.state); this.put('orders', this.orders); this.put('replays', this.replays); this.put('film', this.film); this.put('meta', m); for (const [t, x] of this.fresh.splice(0)) this.put('rec:' + t, x); });
+    this.ctx.storage.transactionSync(() => { this.put('state', this.state); this.put('orders', this.orders); this.put('replays', this.replays); this.put('film', this.film); this.put('auto', this.auto); this.put('meta', m); for (const [t, x] of this.fresh.splice(0)) this.put('rec:' + t, x); });
     await this.record();
     await this.publish();
     const uids = m.seats.flatMap((s) => (s.uid && !s.bot ? [s.uid] : []));
@@ -288,9 +292,15 @@ export class Game extends DurableObject<Env> {
     const me = this.seatOf(uid), m = this.meta, s = this.state; if (me < 0) return err('Tu ne joues pas dans cette partie.', 403);
     if (m!.status !== 'over' || !s) return err('Le replay s’ouvre à la fin de la partie.', 409);
     const start = this.read<Start>('rec'); if (!start) return err('Cette partie a été jouée avant l’arrivée du replay.', 404);
-    const turns: Packed[][] = []; for (let t = start.from; t <= s.turn; t++) { const x = this.read<Packed[]>('rec:' + t); if (!x) break; turns.push(x); }
-    return { ok: filmOf(s, start, turns, m!.code, me, m!.seats.map((x) => ({ name: x.quit?.name ?? x.name, bot: x.bot && !x.quit, crest: x.look?.crest, color: x.color }))) };
+    return { ok: filmOf(s, start, this.recorded(start), m!.code, me, m!.seats.map((x) => ({ name: x.quit?.name ?? x.name, bot: x.bot && !x.quit, crest: x.look?.crest, color: x.color }))) };
   }
+  /** Qui a attaqué qui, pour les statistiques de clan. null tant que la partie n'est pas finie : elles perceraient le brouillard. */
+  duels(): GameDuels | null {
+    const m = this.meta, s = this.state; if (!m || !s || m.status !== 'over') return null;
+    const factions = s.players.map((p) => p.faction), start = this.read<Start>('rec'); if (!start) return { factions, from: null, duels: [], near: [] };
+    return duelsOf({ ...start, turns: this.recorded(start), settings: s.settings }, factions, m.seats.map((x) => (x.quit ? Math.floor(x.quit.turn ?? 0) : x.bot ? null : 1e9)), this.auto);
+  }
+  private recorded(start: Start): Packed[][] { const out: Packed[][] = []; for (let t = start.from; t <= this.state!.turn; t++) { const x = this.read<Packed[]>('rec:' + t); if (!x) break; out.push(x); } return out; }
   /** Un joueur change de pseudo, de blason ou de couleur, ou ses places passent d'un invité à son compte. */
   async reseat(from: string, to: string, name: string, look: Look) {
     const m = this.meta; if (!m) return;

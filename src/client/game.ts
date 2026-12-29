@@ -819,10 +819,10 @@ export function tell(e: SeenEvent, at: { me: number; who: (p: number) => string;
   }
 }
 
-/** Ouvre le replay d'une partie finie. Son code n'est chargé qu'à ce moment. */
-export async function openFilm(load: () => Promise<Film>) {
+/** Ouvre le replay d'une partie finie, au début du tour `turn` s'il est donné. Son code n'est chargé qu'à ce moment. */
+export async function openFilm(load: () => Promise<Film>, turn?: number) {
   if (document.querySelector('.cine')) return; toast('Chargement du replay…');
-  try { const [film, { ReplayScreen }] = await Promise.all([load(), import('./replay')]); document.querySelector('.toast')?.classList.remove('on'); if (!document.querySelector('.cine')) new ReplayScreen(film); }
+  try { const [film, { ReplayScreen }] = await Promise.all([load(), import('./replay')]); document.querySelector('.toast')?.classList.remove('on'); if (!document.querySelector('.cine')) new ReplayScreen(film, turn); }
   catch (e) { toast(e instanceof TypeError ? 'Le replay ne s’est pas chargé. Recharge la page et réessaie.' : (e as Error).message); }
 }
 
