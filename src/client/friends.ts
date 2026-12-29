@@ -1,5 +1,6 @@
 import type { Friends, Person } from '../engine/protocol';
 import type { Host } from './profile';
+import { socialTabs } from './clans';
 import { crest } from './crest';
 import { api } from './session';
 import { h, icon, modal, plural, toast } from './ui';
@@ -21,7 +22,7 @@ export async function acceptLink(host: Host, link: string) {
 export async function friendsPage(host: Host) {
   if (!host.me()) return host.home();
   const root = h('div', { class: 'stack wide' }, h('p', { class: 'note' }, 'Chargement…'));
-  host.shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: () => { host.go('/'); host.home(); } }, icon('back')), h('h1', { class: 'sub grow' }, 'Amis')), root);
+  host.shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: () => { host.go('/'); host.home(); } }, icon('back')), h('h1', { class: 'sub grow' }, 'Amis')), socialTabs(host, 'amis', () => {}), root);
   const act = (run: () => Promise<unknown>, done?: string) => async () => { try { await run(); if (done) toast(done); await load(); } catch (e) { fail(e); } };
   const row = (who: Person, sub: string, ...actions: any[]) => h('li', {}, crest(who, 36, true), h('span', { class: 'grow' }, h('strong', {}, who.name), sub && h('small', {}, sub)), actions);
   const input = h('input', { type: 'text', maxlength: 24, required: true, autocomplete: 'off', autocapitalize: 'none', 'aria-label': 'Identifiant de ton ami', placeholder: 'Identifiant' }) as HTMLInputElement;
@@ -37,17 +38,6 @@ export async function friendsPage(host: Host) {
         : h('p', { class: 'note' }, 'Personne pour l’instant. Ajoute un ami, et tu pourras l’inviter en créant une partie.')),
     ...(f.outgoing.length ? [h('section', { class: 'form' }, h('h2', {}, 'Demandes envoyées'), h('ul', { class: 'people' }, f.outgoing.map((x) => row(x, 'en attente', h('button', { class: 'btn small', onclick: act(() => api('/friends/' + x.id, 'DELETE')) }, 'Annuler')))))] : []),
     ...(f.known.length ? [h('section', { class: 'form' }, h('h2', {}, 'Vous avez joué ensemble'), h('ul', { class: 'people' }, f.known.map((x) => row(x, '', h('button', { class: 'btn small', onclick: act(() => api('/friends', 'POST', { id: x.id }), `Demande envoyée à ${x.name}`) }, 'Ajouter')))))] : []));
-  const load = async () => { const f = await getFriends(); host.setRequests(f.incoming.length); if (root.isConnected) draw(f); };
+  const load = async () => { const f = await getFriends(); host.setRequests(f.requests); if (root.isConnected) draw(f); };
   try { await load(); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message)); }
-}
-
-/** Liste d'amis à cocher. `taken` : ceux qui sont déjà dans la partie ou invités. */
-export function picker(chosen: Set<string>, max: number, changed: () => void, empty: any, taken: string[] = []) {
-  const box = h('div', { class: 'people pickers' }, h('p', { class: 'note' }, 'Chargement…'));
-  getFriends().then((f) => {
-    const list = f.friends.filter((x) => !taken.includes(x.name)); if (!list.length) return box.replaceChildren(empty);
-    const boxes = list.map((x) => { const i = h('input', { type: 'checkbox', onchange: () => { i.checked ? chosen.add(x.id) : chosen.delete(x.id); lock(); changed(); } }) as HTMLInputElement; return { i, row: h('label', { class: 'check' }, i, h('span', {}, x.name)) }; });
-    const lock = () => boxes.forEach(({ i }) => { i.disabled = !i.checked && chosen.size >= max; }); box.replaceChildren(...boxes.map((b) => b.row));
-  }, (e) => box.replaceChildren(h('p', { class: 'note' }, (e as Error).message)));
-  return box;
 }
