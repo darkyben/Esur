@@ -21,6 +21,7 @@ export function s(tag: string, attrs: Record<string, string | number> = {}, ...k
   return el;
 }
 const ICONS: Record<string, string> = {
+  info: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v5.500M12 7.500v.1',
   couronne: 'M4 18L3 7l5.500 5L12 4l3.500 8L21 7l-1 11zM5 21h14',
   ordre: 'M4 7c8 0 13 3 13 11M12.500 14l4.500 5 4-5.500', prev: 'M19 5l-9 7 9 7zM6 5v14', hourglass: 'M6 3h12M6 21h12M7.500 3v3.500L12 12l4.500-5.500V3M7.500 21v-3.500L12 12l4.500 5.500V21M10 18.500h4', arrow: 'M2 10h13V6l7 6-7 6v-4H2z', next: 'M5 5l8 7-8 7zM16 5h3v14h-3z', check: 'M4 12.5l5 5L20 6.5', close: 'M6 6l12 12M18 6L6 18', list: 'M4 6h16M4 12h16M4 18h10',
   zones: 'M4 6l6-2 5 2 5-2v14l-5 2-5-2-6 2zM10 4v14M15 6v14', cards: 'M8 4h11v15H8zM5 7v14h10', log: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
@@ -55,7 +56,7 @@ export function modal(title: string, body: Child, actions: { label: string; prim
   const box = h('div', { class: 'veil', onclick: (e: Event) => { if (e.target === box) close(); }, onkeydown: (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Escape') close(); } },
     h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h2', {}, title), h('div', { class: 'modal-body' }, body),
       h('div', { class: 'row end' }, actions.map((a) => h('button', { class: a.primary ? 'btn primary' : 'btn', onclick: () => { close(); a.run?.(); } }, a.label)))));
-  document.body.append(box); box.querySelector<HTMLElement>('.btn.primary, .btn')?.focus();
+  document.body.append(box); box.querySelector<HTMLElement>('.btn.primary, .btn')?.focus({ preventScroll: true }); // une longue fenêtre s'ouvre en haut
   return close;
 }
 export const store = {

@@ -327,9 +327,23 @@ export class GameScreen {
     })) : null;
     this.hud.replaceChildren(...[
       h('div', { class: 'hud-top' }, hills, mission, this.ib('menu', 'Menu de la partie', this.menu)),
-      this.wide && h('div', { class: 'seats' }, this.p.seats.map((s, i) => { const f = v.players[i].faction, secret = v.players[i].hush && this.p.settings.factions; return h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: secret ? 'Son peuple sera révélé à la fin du premier tour' : f !== 'aucun' ? FACTIONS[f].name + ' : ' + FACTIONS[f].desc : undefined },
-        crest(s, 24), !secret && f !== 'aucun' && folkArt(f, 26), h('span', { class: 'seat-nom' }, i === this.p.me ? 'Toi' : s.name, secret ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name)), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui', title: 'Ton attaque est plus forte contre lui' }, icon('hill', 14)), v.players[i].potato && h('span', { class: 'lead', role: 'img', 'aria-label': 'a la Patate chaude', title: 'A la Patate chaude' }, icon('patate', 15)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13)); }))].filter((x) => !!x));
+      this.wide && h('div', { class: 'seats' }, this.withInfo(this.p.seats.map((s, i) => { const f = v.players[i].faction, secret = v.players[i].hush && this.p.settings.factions; return h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: secret ? 'Son peuple sera révélé à la fin du premier tour' : f !== 'aucun' ? FACTIONS[f].name + ' : ' + FACTIONS[f].desc : undefined },
+        crest(s, 24), !secret && f !== 'aucun' && folkArt(f, 26), h('span', { class: 'seat-nom' }, i === this.p.me ? 'Toi' : s.name, secret ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name)), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui', title: 'Ton attaque est plus forte contre lui' }, icon('hill', 14)), v.players[i].potato && h('span', { class: 'lead', role: 'img', 'aria-label': 'a la Patate chaude', title: 'A la Patate chaude' }, icon('patate', 15)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13)); })))].filter((x) => !!x));
   }
+  /** Le (i) reste collé au dernier joueur, même quand la liste passe à la ligne. Sans peuples, il n'aurait rien à dire. */
+  private withInfo(seats: HTMLElement[]) { const b = this.infoBtn(); return b ? [...seats.slice(0, -1), h('div', { class: 'seat-end' }, seats.at(-1)!, b)] : seats; }
+  private infoBtn() { return this.p.settings.factions && h('button', { class: 'info', 'aria-label': 'Joueurs, peuples et pouvoirs', title: 'Joueurs, peuples et pouvoirs', onclick: this.forces }, icon('info', 18)); }
+  /** Tous les joueurs, leur peuple et son pouvoir. Ne montre que ce que le serveur dit de chacun : secret du premier tour et déguisements compris. */
+  private forces = () => {
+    const v = this.v;
+    modal('Forces en présence', h('div', { class: 'stack' }, h('p', { class: 'note' }, 'Chaque pouvoir s’adresse au joueur qui le possède : « tu », c’est lui.'),
+      h('ul', { class: 'forces' }, this.p.seats.map((s, i) => {
+        const pl = v.players[i], me = i === this.p.me, f = pl.faction, tags = [!pl.alive && 'Éliminé', !me && this.queenAt(i), pl.potato && 'A la Patate chaude', v.crown?.includes(i) && 'Ton attaque est plus forte contre lui'].filter((x) => !!x);
+        return h('li', { class: `p${i}${pl.alive ? '' : ' out'}` }, crest(s, 38), h('div', { class: 'grow' }, h('div', { class: 'force' }, h('strong', {}, me ? `${s.name} (toi)` : s.name), !pl.hush && f !== 'aucun' && h('span', {}, folkArt(f, 28), h('b', {}, FACTIONS[f].name))),
+          me && v.offer ? h('p', {}, 'Tu n’as pas encore choisi ton peuple.') : pl.hush ? h('p', {}, 'Peuple secret, révélé à la fin du premier tour.') : [h('p', {}, FACTIONS[f].desc), me && this.folkNow() && h('p', { class: 'now' }, this.folkNow())],
+          tags.length > 0 && h('p', { class: 'now' }, tags.join(' · '))));
+      }))));
+  };
   /** L'îlot : toujours en haut à gauche, il dit où on en est et porte les commandes du moment. */
   private drawIlot() {
     const v = this.v, over = this.p.status === 'over', replay = this.mode === 'replay', b = this.budget(), used = b - this.left(), kids: any[] = [];
@@ -511,7 +525,7 @@ export class GameScreen {
     };
     fill(this.flapO, 'ordres', small && plan && !this.picking && !over, 'Ordres donnés', glyph('epees', 'list', 21), this.draft.moves.length, () => [h('h2', {}, 'Ordres'), this.first(), this.panel('ordres')]);
     const wait = this.ses.local || over ? 0 : this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).length;
-    fill(this.flapJ, 'joueurs', small, wait ? 'Joueurs, en attente de' : 'Joueurs', glyph('ecu', 'user', 21), wait, () => [h('ul', { class: 'jl' }, this.p.seats.map((s, i) => {
+    fill(this.flapJ, 'joueurs', small, wait ? 'Joueurs, en attente de' : 'Joueurs', glyph('ecu', 'user', 21), wait, () => [this.p.settings.factions && h('div', { class: 'jl-top' }, h('h2', {}, 'Joueurs'), this.infoBtn()), h('ul', { class: 'jl' }, this.p.seats.map((s, i) => {
       const f = v.players[i].faction, st = !v.players[i].alive ? ['close', 'Éliminé'] : over ? (v.winner === i ? ['hill', 'Gagnant'] : ['', '']) : this.ses.local ? ['', s.bot ? 'IA' : ''] : s.committed ? ['check', 'Validé'] : ['hourglass', 'Réfléchit'];
       return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, crest(s, 28), f !== 'aucun' && !v.players[i].hush && folkArt(f, 28), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name), i === this.p.me ? this.folkNow() && h('small', {}, this.folkNow()) : this.queenAt(i) && h('small', {}, this.queenAt(i))), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui' }, icon('hill', 15)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
     }))]);
