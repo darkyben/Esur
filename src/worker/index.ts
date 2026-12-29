@@ -2,12 +2,12 @@ import { cleanLook, type Look } from '../engine/look';
 import type { NewGame, SoloReport } from '../engine/protocol';
 import type { Game } from './game';
 import type { Hub, User } from './hub';
+import type { Res } from './res';
 export { Game } from './game';
 export { Hub } from './hub';
+export type { Res } from './res';
 
 export interface Env { HUB: DurableObjectNamespace<Hub>; GAME: DurableObjectNamespace<Game> }
-/** Résultat d'un appel aux objets durables : les erreurs prévues voyagent comme des données. */
-export type Res<T> = { ok: T } | { error: string; status: number };
 
 const COOKIE = 'esur';
 const json = (v: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(v, { status, headers: { 'cache-control': 'no-store', ...headers } });
@@ -93,11 +93,20 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
   if (path === '/push/key' && M === 'GET') return json({ key: await hub.pushKey() });
   if (path === '/push' && M === 'POST') return reply(await hub.subscribe(user.id, String(body.endpoint ?? '')));
   if (path === '/push' && M === 'DELETE') { await hub.unsubscribe(user.id, String(body.endpoint ?? '')); return json({}); }
-  if (path === '/games' && M === 'GET') return json({ games: await hub.gamesOf(user.id), invites: await hub.invitesOf(user.id), requests: await hub.requestsOf(user.id) });
+  if (path === '/games' && M === 'GET') return json({ games: await hub.gamesOf(user.id), invites: await hub.invitesOf(user.id), clans: await hub.clanInvites(user.id), requests: await hub.requestsOf(user.id) });
   if (path === '/friends' && M === 'GET') return json(await hub.friendsOf(user.id));
   if (path === '/friends' && M === 'POST') return reply(await hub.addFriend(user, { name: body.name, id: body.id, link: body.link }, url.origin));
   const friend = path.match(/^\/friends\/([a-f0-9]{16})$/);
   if (friend && M === 'DELETE') { await hub.removeFriend(user.id, friend[1]); return json({}); }
+  if (path === '/clans' && M === 'GET') return json(await hub.clansOf(user.id));
+  if (path === '/clans' && M === 'POST') return reply(await hub.clanAct(user.id, 'create', null, body));
+  if (path === '/clans/join' && M === 'POST') return reply(await hub.clanAct(user.id, 'link', null, body));
+  const clan = path.match(/^\/clans\/([a-f0-9]{16})(?:\/(invite|join|leave|members)(?:\/([a-f0-9]{16}))?)?$/);
+  if (clan) {
+    const act = ({ 'PUT ': 'edit', 'POST invite': 'invite', 'DELETE invite': 'decline', 'POST join': 'join', 'POST leave': 'leave', 'PUT members': 'admin', 'DELETE members': 'remove' } as Record<string, string>)[`${M} ${clan[2] ?? ''}`];
+    if (M === 'GET' && !clan[2]) return reply(await hub.clan(clan[1], user.id));
+    if (act) return reply(await hub.clanAct(user.id, act, clan[1], body, clan[3]));
+  }
   if (path === '/games' && M === 'POST') {
     const code = newCode(), slot = await hub.reserve(user.id, code);
     return 'error' in slot ? reply(slot) : reply(await env.GAME.getByName(code).create(code, user, body as NewGame, url.origin, await hub.invitable(user.id, body.friends)));
