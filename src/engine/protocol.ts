@@ -47,6 +47,15 @@ export interface PastGame { id: number; ended: number; solo: boolean; code: stri
 export interface Archive { map: string; from: number; frames: string[]; tally: Tally[] | null }
 export interface Rival extends Look { name: string; games: number; wins: number; losses: number }
 export interface Profile { me: Me; since: number; recovery: boolean; stats: Record<StatScope, Stats>; rivals: Rival[] }
+/** Une partie finie vue depuis le profil d'un autre : sans code ni numéro, donc sans accès à la partie. `me` désigne le joueur du profil. */
+export type PublicGame = Omit<PastGame, 'id' | 'code' | 'solo'>;
+/** Ce que tout le monde peut lire d'un compte. Seules y figurent les parties en ligne terminées à plusieurs humains. `me` : c'est celui qui lit. */
+export interface PublicProfile extends Look {
+  name: string; since: number; me: boolean; rank: number | null; stats: Stats;
+  maps: { map: string; games: number; wins: number }[];
+  /** `id` absent : joueur invité, sans profil. */
+  rivals: (Rival & { id?: string; me?: boolean })[]; games: PublicGame[];
+}
 export type StatScope = 'tous' | 'amis' | 'ia';
 /** Une partie solo terminée, envoyée par l'appareil qui l'a jouée. */
 export interface SoloReport { id: string; ended: number; mode: Settings['mode']; theme: Theme; turns: number; by: PastGame['by']; seats: SeatResult[]; archive: Archive }

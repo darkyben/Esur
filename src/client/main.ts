@@ -19,6 +19,7 @@ import { acceptLink, friendsPage, picker } from './friends';
 import { GameScreen, rules, shareGame } from './game';
 import { auth, past, profile, type Host } from './profile';
 import { mapPicker } from './rematch';
+import { playerPage } from './player';
 import { rankingPage } from './ranking';
 import { LocalSession, OnlineSession, api, flushSolo, localGames, myGames, serverUp, type Session } from './session';
 import { glyph, h, icon, modal, plural, s, store, toast } from './ui';
@@ -37,7 +38,7 @@ const go = (path: string) => { if (up) history.pushState(null, '', path); };
 function topbar() {
   const item = (label: string, ic: string, gl: string, run: () => void, full = label, on = false, short = label) => h('button', { class: 'nav', 'aria-label': full, title: full, 'aria-current': on && 'page', onclick: run }, glyph(gl, ic, 22), h('span', { class: 'long' }, label), h('span', { class: 'court' }, short));
   return h('header', { class: 'topbar' }, h('button', { class: 'brand', 'aria-label': 'LASTOMBÉ, accueil', onclick: () => { go('/'); home(); } }, 'LASTOMBÉ'),
-    h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), item('Classement', 'couronne', 'couronne', openRanking, 'Classement', location.pathname === '/classement'), item('Statistiques', 'list', 'epees', () => openProfile('stats'), 'Statistiques et historique', location.pathname.startsWith('/profil'), 'Stats'), item('Notifications', 'bell', 'cloche', notif, 'Notifications', false, 'Notifs')]),
+    h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), item('Classement', 'couronne', 'couronne', openRanking, 'Classement', /^\/(classement|joueur\/.*)$/.test(location.pathname)), item('Statistiques', 'list', 'epees', () => openProfile('stats'), 'Statistiques et historique', location.pathname.startsWith('/profil'), 'Stats'), item('Notifications', 'bell', 'cloche', notif, 'Notifications', false, 'Notifs')]),
     up && (me ? h('button', { class: 'btn small player', title: 'Mon profil', onclick: () => openProfile() }, crest(me, 26, true), h('span', {}, me.name))
       : h('div', { class: 'enter' }, h('button', { class: 'btn small', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn small primary', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))));
 }
@@ -211,6 +212,8 @@ function route() {
   if (location.pathname === '/coffres') return showChests();
   if (up && f) { home(); return identify(() => void acceptLink(host, f[1])); }
   if (up && me && location.pathname === '/amis') return void friendsPage(host);
+  const j = location.pathname.match(/^\/joueur\/([a-f0-9]{16})$/);
+  if (up && j) { if (!me) void home(); return identify(() => void playerPage(host, j[1])); }
   if (up && me && location.pathname === '/classement') return void rankingPage(host);
   if (up && me && g) return void (g[1] ? past(host, Number(g[1])) : profile(host));
   if (up && m) openGame(m[1].toUpperCase()); else home();
