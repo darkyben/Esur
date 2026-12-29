@@ -2,6 +2,7 @@ import { CLAN_NAME, MAX_SEATS, cleanClan, type Clan, type ClanInvite, type ClanM
 import { banner, bannerPicker } from './banner';
 import { crest } from './crest';
 import { friendsPage, getFriends } from './friends';
+import { playerPage } from './player';
 import { auth, type Host } from './profile';
 import { api } from './session';
 import { h, icon, modal, plural, toast } from './ui';
@@ -85,7 +86,7 @@ export async function clanPage(host: Host, id: string) {
     root.replaceChildren(
       h('section', { class: 'form idcard' }, banner(c, 84), h('div', { class: 'grow' }, h('strong', {}, c.name), h('small', {}, plural(c.members.length, 'membre')), h('small', {}, `Depuis le ${new Date(c.since).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`)),
         c.admin && h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', onclick: () => ask(c) }, icon('user'), 'Inviter'), h('button', { class: 'btn', onclick: () => form('Modifier le clan', 'Enregistrer', c, async (v) => { const n = await api<Clan>(url, 'PUT', v); toast('Clan modifié'); draw(n); }) }, 'Changer le nom ou le blason'))),
-      h('section', { class: 'form' }, h('h2', {}, 'Membres'), h('ul', { class: 'people' }, c.members.map((m) => h('li', {}, crest(m, 36, true), h('span', { class: 'grow' }, h('strong', {}, m.name), h('small', {}, [m.me && 'toi', m.admin && 'admin', !m.account && 'sans compte'].filter(Boolean).join(', '))), c.admin && !m.me && h('button', { class: 'btn small', 'aria-label': `Gérer ${m.name}`, onclick: () => manage(m) }, 'Gérer')))),
+      h('section', { class: 'form' }, h('h2', {}, 'Membres'), h('ul', { class: 'people' }, c.members.map((m) => h('li', {}, h('span', { class: 'grow' }, m.account ? h('button', { class: 'who-link', onclick: () => { host.go('/joueur/' + m.id); void playerPage(host, m.id, () => openClan(host, id)); } }, crest(m, 36, true), h('span', {}, m.name)) : h('span', { class: 'withcrest' }, crest(m, 36, true), h('strong', {}, m.name)), h('small', { class: 'under' }, [m.me && 'toi', m.admin && 'admin', !m.account && 'sans compte'].filter(Boolean).join(', '))), c.admin && !m.me && h('button', { class: 'btn small', 'aria-label': `Gérer ${m.name}`, onclick: () => manage(m) }, 'Gérer')))),
         c.member && !c.admin && h('p', { class: 'note' }, 'Seuls les admins invitent des joueurs et changent le nom ou le blason.')),
       ...(c.invited?.length ? [h('section', { class: 'form' }, h('h2', {}, 'Invitations sans réponse'), h('ul', { class: 'people' }, c.invited.map((x) => h('li', {}, crest(x, 36, true), h('span', { class: 'grow' }, h('strong', {}, x.name)), h('button', { class: 'btn small', onclick: () => act('/members/' + x.id, 'DELETE') }, 'Annuler')))))] : []),
       ...(c.member ? [h('button', { class: 'btn link', onclick: () => modal(alone ? 'Supprimer le clan ?' : 'Quitter le clan ?', alone ? 'Tu en es le seul membre : il disparaîtra.' : 'Il te faudra une nouvelle invitation pour revenir.', [{ label: alone ? 'Supprimer' : 'Quitter', run: async () => { try { await api(url + '/leave', 'POST', {}); openClans(host); } catch (e) { fail(e); } } }, { label: 'Rester', primary: true }]) }, alone ? 'Supprimer le clan' : 'Quitter le clan')] : []));

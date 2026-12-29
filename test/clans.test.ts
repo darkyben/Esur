@@ -30,7 +30,7 @@ it('on invite, on accepte, et seuls les admins gèrent', () => {
 it('un joueur a plusieurs clans, et le lien fait entrer', () => {
   const x = ok(clans.create('a', 'Un', null)), y = ok(clans.create('a', 'Deux', null)); expect(clans.of('a').clans.map((c) => c.name)).toEqual(['Un', 'Deux']);
   ok(clans.join('g', { link: y.link })); expect(clans.of('g').clans.map((c) => c.id)).toEqual([y.id]); expect(clans.join('g', { link: 'faux' })).toMatchObject({ status: 404 });
-  expect(clans.isMember(x.id, 'g')).toBe(false);
+  expect(clans.isMember(x.id, 'g')).toBe(false); expect(clans.cards('g')).toMatchObject([{ id: y.id, name: 'Deux', members: 2 }]);
 });
 it('le dernier admin parti est remplacé, un clan vide disparaît', () => {
   const c = ok(clans.create('a', 'Un', null)); ok(clans.join('b', { link: c.link })); clans.leave(c.id, 'a');

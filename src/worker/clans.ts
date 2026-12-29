@@ -1,5 +1,5 @@
 import { bannerOf, cleanLook } from '../engine/look';
-import { CLAN_MEMBERS, cleanClan, cleanName, type Clan, type ClanInvite, type Clans as MyClans } from '../engine/protocol';
+import { CLAN_MEMBERS, cleanClan, cleanName, type Clan, type ClanCard, type ClanInvite, type Clans as MyClans } from '../engine/protocol';
 import type { Res } from './res';
 
 type Val = string | number | null | ArrayBuffer;
@@ -54,6 +54,10 @@ export class Clans {
   invites(uid: string): ClanInvite[] {
     return this.sql.exec<{ id: string; name: string; banner: string | null; by: string; members: number }>(`SELECT c.id, c.name, c.banner, COALESCE(u.name, '?') AS by, (SELECT COUNT(*) FROM clan_members m WHERE m.clan = c.id) AS members
       FROM clan_invites i JOIN clans c ON c.id = i.clan LEFT JOIN users u ON u.id = i.by WHERE i.uid = ? ORDER BY i.created DESC`, uid).toArray().map((r) => ({ id: r.id, name: r.name, banner: bannerOf(r.name, r.banner ?? undefined), by: r.by, members: r.members }));
+  }
+  /** Les clans d'un joueur, pour son profil public. */
+  cards(uid: string): ClanCard[] {
+    return this.sql.exec<{ id: string; name: string; banner: string | null; members: number }>('SELECT c.id, c.name, c.banner, (SELECT COUNT(*) FROM clan_members n WHERE n.clan = c.id) AS members FROM clan_members m JOIN clans c ON c.id = m.clan WHERE m.uid = ? ORDER BY m.since', uid).toArray().map((r) => ({ id: r.id, name: r.name, banner: bannerOf(r.name, r.banner ?? undefined), members: r.members }));
   }
   of(uid: string): MyClans {
     this.bzh();
