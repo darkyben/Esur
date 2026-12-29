@@ -15,7 +15,7 @@ const fail = (e: unknown) => toast((e as Error).message);
 const MODES: Record<string, string> = MODE_NAMES;
 const num = (n: number) => n.toLocaleString('fr-FR');
 const nth = (n: number) => (n === 1 ? '1er' : n + 'e');
-const day = (t: number) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+export const day = (t: number) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 const field = (type: 'text' | 'password', label: string, autocomplete: string, value = '') => {
   const input = h('input', { type, autocomplete, value, required: true, ...(type === 'text' ? { maxlength: 24 } : {}) }) as HTMLInputElement;
   return { input, row: h('label', { class: 'field' }, h('span', { class: 'label' }, label), input) };
@@ -108,21 +108,21 @@ function logout(host: Host) {
     [{ label: me.account ? 'Se déconnecter' : 'Tout perdre et sortir', run: async () => { try { await disablePush().catch(() => {}); await api('/logout', 'POST', {}); host.setMe(null); host.go('/'); host.home(); } catch (e) { fail(e); } } }, { label: 'Rester', primary: true }]);
 }
 
-const top = (title: string, back: () => void) => h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: back }, icon('back')), h('h1', { class: 'sub grow' }, title));
+export const top = (title: string, back: () => void) => h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: back }, icon('back')), h('h1', { class: 'sub grow' }, title));
 const tile = (value: string, label: string) => h('div', { class: 'tile' }, h('strong', {}, value), h('span', {}, label));
 const pct = (w: number, g: number) => (g ? Math.round((100 * w) / g) + ' %' : '–');
 
-function statsBlock(st: Stats) {
-  if (!st.games) return h('p', { class: 'note' }, 'Aucune partie terminée ici pour l’instant. Tes chiffres apparaîtront à la fin de la première.');
+export function statsBlock(st: Stats, none = 'Aucune partie terminée ici pour l’instant. Tes chiffres apparaîtront à la fin de la première.', extra: [string, [string, { games: number; wins: number }][]][] = []) {
+  if (!st.games) return h('p', { class: 'note' }, none);
   const table = (head: string, rows: [string, { games: number; wins: number }][]) => rows.length > 0 && h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, [head, 'Parties', 'Victoires'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows.map(([k, v]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, num(v.games)), h('td', {}, `${num(v.wins)} (${pct(v.wins, v.games)})`)))));
   return h('div', { class: 'stack' },
     h('div', { class: 'tiles' }, tile(num(st.games), st.games > 1 ? 'parties' : 'partie'), tile(num(st.wins), st.wins > 1 ? 'victoires' : 'victoire'), tile(pct(st.wins, st.games), 'de victoires'),
       tile(num(st.streak), 'série en cours'), tile(num(st.best), 'meilleure série'), tile(st.avgRank === null ? '–' : st.avgRank.toLocaleString('fr-FR', { maximumFractionDigits: 1 }), 'place moyenne'),
       tile(num(st.conquests), 'territoires conquis'), tile(num(st.destroyed), 'armées détruites'), tile(num(st.lost), 'armées perdues'),
       tile(num(st.chests), 'coffres gagnés'), tile(st.fastest === null ? '–' : plural(st.fastest, 'tour'), 'victoire la plus rapide'), tile(num(st.quits), st.quits > 1 ? 'abandons' : 'abandon')),
-    table('Mode', Object.entries(st.modes).map(([k, v]) => [MODES[k] ?? k, v])), table('Joueurs', Object.entries(st.sizes).map(([k, v]) => [`À ${k}`, v])));
+    table('Mode', Object.entries(st.modes).map(([k, v]) => [MODES[k] ?? k, v])), table('Joueurs', Object.entries(st.sizes).map(([k, v]) => [`À ${k}`, v])), extra.map(([head, rows]) => table(head, rows)));
 }
-const outcome = (g: PastGame) => (g.quit ? 'Abandon' : g.won ? 'Victoire' : `${nth(g.rank)} sur ${g.seats.length}`);
+export const outcome = (g: Pick<PastGame, 'quit' | 'won' | 'rank' | 'seats'>) => (g.quit ? 'Abandon' : g.won ? 'Victoire' : `${nth(g.rank)} sur ${g.seats.length}`);
 
 export async function profile(host: Host, scope: StatScope = store.get<StatScope>('scope', 'tous'), at?: 'stats') {
   const me = host.me(); if (!me) return host.home();
