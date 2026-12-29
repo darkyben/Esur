@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { isMode } from '../engine/engine';
 import { cleanLook, type Look } from '../engine/look';
-import { cleanName, type Archive, type Clan, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
+import { cleanName, type Archive, type Clan, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type PublicProfile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
 import { isTestName, rankPlayers, statsOf, type Ranked, type ResultRow, type Tally } from '../engine/results';
 import type { ClanStats } from '../engine/clanstats';
 import type { GameDuels } from '../engine/duels';
@@ -199,11 +199,12 @@ export class Hub extends DurableObject<Env> {
   private befriend(a: string, b: string) {
     const now = Date.now(); for (const [x, y] of [[a, b], [b, a]]) { this.sql.exec('INSERT OR IGNORE INTO friends VALUES (?, ?, ?)', x, y, now); this.sql.exec('DELETE FROM requests WHERE src = ? AND dst = ?', x, y); }
   }
+  /** `pid` désigne un joueur aux autres ; `link` est secret et vaut accord de son propriétaire. */
+  private nameAll() { this.sql.exec('UPDATE users SET pid = lower(hex(randomblob(8))), link = lower(hex(randomblob(10))) WHERE pid IS NULL'); }
   /** Ce qui attend une réponse : demandes d'ami et invitations dans un clan. */
   requestsOf(uid: string) { return this.one<{ n: number }>('SELECT COUNT(*) AS n FROM requests WHERE dst = ?', uid)!.n + this.clans.pending(uid); }
   friendsOf(uid: string): Friends {
-    // `pid` désigne un joueur aux autres ; `link` est secret et vaut accord de son propriétaire.
-    this.sql.exec('UPDATE users SET pid = lower(hex(randomblob(8))), link = lower(hex(randomblob(10))) WHERE pid IS NULL');
+    this.nameAll();
     const list = (q: string, ...a: string[]) => this.sql.exec<Dressed & { id: string; name: string }>(q, ...a).toArray().map(dress);
     return {
       requests: this.requestsOf(uid),
@@ -299,18 +300,34 @@ export class Hub extends DurableObject<Env> {
   }
   profile(uid: string): Profile {
     const u = this.one<Dressed & { name: string; login: string | null; recovery: string | null; created: number }>('SELECT name, login, recovery, created, crest, color FROM users WHERE id = ?', uid)!;
-    const rows = this.sql.exec('SELECT ended, humans, players, mode, turns, rank, won, quit, conquests, destroyed, lost, chests FROM results WHERE uid = ? ORDER BY ended, id', uid).toArray().map((r) => ({ ...r, won: !!r.won, quit: !!r.quit }) as unknown as ResultRow);
-    // Bilan face à chaque ami : qui a fini devant l'autre dans les parties communes.
-    const rivals = this.sql.exec<Dressed & { name: string; games: number; wins: number; losses: number }>(`SELECT u.name, u.crest, u.color, COUNT(*) AS games, SUM(a.quit < b.quit OR (a.quit = b.quit AND a.rank < b.rank)) AS wins, SUM(a.quit > b.quit OR (a.quit = b.quit AND a.rank > b.rank)) AS losses
-      FROM results a JOIN results b ON b.code = a.code AND b.uid <> a.uid JOIN users u ON u.id = b.uid WHERE a.uid = ? GROUP BY b.uid ORDER BY games DESC, wins DESC LIMIT 30`, uid).toArray().map(dress);
+    const rows = this.rowsOf(uid), rivals = this.rivalsOf(uid).map(({ uid: _, pid, account, ...r }) => r);
     return { me: { name: u.name, account: !!u.login, ...cleanLook(u) }, since: u.created, recovery: !!u.recovery, rivals,
       stats: { tous: statsOf(rows), amis: statsOf(rows.filter((r) => r.humans > 1)), ia: statsOf(rows.filter((r) => r.humans === 1)) } };
   }
+  private rowsOf(uid: string) { return this.sql.exec('SELECT ended, humans, players, mode, turns, rank, won, quit, conquests, destroyed, lost, chests FROM results WHERE uid = ? ORDER BY ended, id', uid).toArray().map((r) => ({ ...r, won: !!r.won, quit: !!r.quit }) as unknown as ResultRow); }
+  /** Bilan face à chaque joueur : qui a fini devant l'autre dans les parties communes. */
+  private rivalsOf(uid: string) {
+    return this.sql.exec<Dressed & { uid: string; pid: string | null; account: number; name: string; games: number; wins: number; losses: number }>(`SELECT u.id AS uid, u.pid, u.login IS NOT NULL AS account, u.name, u.crest, u.color, COUNT(*) AS games, SUM(a.quit < b.quit OR (a.quit = b.quit AND a.rank < b.rank)) AS wins, SUM(a.quit > b.quit OR (a.quit = b.quit AND a.rank > b.rank)) AS losses
+      FROM results a JOIN results b ON b.code = a.code AND b.uid <> a.uid JOIN users u ON u.id = b.uid WHERE a.uid = ? GROUP BY b.uid ORDER BY games DESC, wins DESC LIMIT 30`, uid).toArray().map(dress);
+  }
+  /** Profil d'un compte, lisible par tous. Ni code de secours, ni partie en cours, ni solo (déclaré par l'appareil, donc falsifiable). */
+  publicProfile(viewer: string, pid: string): PublicProfile | null {
+    const u = this.one<Dressed & { id: string; name: string; created: number }>('SELECT id, name, created, crest, color FROM users WHERE pid = ? AND login IS NOT NULL', pid); if (!u) return null;
+    this.nameAll();
+    return {
+      name: u.name, ...cleanLook(u), since: u.created, me: u.id === viewer, rank: this.ranking(viewer).find((r) => r.id === pid)?.rank ?? null,
+      stats: statsOf(this.rowsOf(u.id).filter((r) => r.humans > 1)),
+      maps: this.sql.exec<{ map: string; games: number; wins: number }>('SELECT map, COUNT(*) AS games, SUM(won) AS wins FROM results WHERE uid = ? AND humans > 1 GROUP BY map ORDER BY games DESC, wins DESC, map LIMIT 8', u.id).toArray(),
+      rivals: this.rivalsOf(u.id).map(({ uid, pid: id, account, ...r }) => ({ ...r, ...(account && id ? { id } : {}), ...(uid === viewer ? { me: true } : {}) })),
+      games: this.history(u.id, 'amis', '').games.slice(0, 10).map(({ id, code, solo, ...g }) => g),
+    };
+  }
   /** Tous les comptes. Seules comptent les parties en ligne à plusieurs humains : le solo est déclaré par l'appareil, donc falsifiable. */
   ranking(uid: string): Ranked[] {
-    const rows = this.sql.exec<Dressed & { id: string; name: string; games: number; wins: number }>(`SELECT u.id, u.name, u.crest, u.color, COUNT(r.id) AS games, COALESCE(SUM(r.won), 0) AS wins
+    this.nameAll();
+    const rows = this.sql.exec<Dressed & { id: string; pid: string; name: string; games: number; wins: number }>(`SELECT u.id, u.pid, u.name, u.crest, u.color, COUNT(r.id) AS games, COALESCE(SUM(r.won), 0) AS wins
       FROM users u LEFT JOIN results r ON r.uid = u.id AND r.solo = 0 AND r.humans > 1 WHERE u.login IS NOT NULL GROUP BY u.id`).toArray();
-    return rankPlayers(rows.filter((r) => !isTestName(r.name)).map((r) => ({ name: r.name, games: r.games, wins: r.wins, ...cleanLook(r), me: r.id === uid })));
+    return rankPlayers(rows.filter((r) => !isTestName(r.name)).map((r) => ({ id: r.pid, name: r.name, games: r.games, wins: r.wins, ...cleanLook(r), me: r.id === uid })));
   }
   private past(r: PastRow): PastGame {
     const seats: SeatResult[] = JSON.parse(r.seats); seats[r.seat].me = true;

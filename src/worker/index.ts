@@ -82,6 +82,8 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
     return json(await hub.profile(user.id));
   }
   if (path === '/ranking' && M === 'GET') return json({ players: await hub.ranking(user.id) });
+  const player = path.match(/^\/players\/([a-f0-9]{16})$/);
+  if (player && M === 'GET') { const p = await hub.publicProfile(user.id, player[1]); return p ? json(p) : json({ error: 'Ce joueur n’existe pas.' }, 404); }
   if (path === '/history' && M === 'GET') return json(await hub.history(user.id, url.searchParams.get('scope') ?? 'tous', url.searchParams.get('before') ?? ''));
   if (path === '/history' && M === 'POST') return reply(await hub.recordSolo(user.id, body as SoloReport));
   const past = path.match(/^\/history\/(\d{1,12})$/);
