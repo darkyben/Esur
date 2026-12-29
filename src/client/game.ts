@@ -45,8 +45,9 @@ export class GameScreen {
   private hud = h('header', { class: 'hud' }); private ilot = h('nav', { class: 'ilot', 'aria-label': 'Commandes du tour' }); private dock = h('section', { class: 'dock', 'aria-label': 'Ordres' }); private side = h('aside', { class: 'side' });
   /** Petit écran : languettes repliées au bord droit, les ordres en haut et les joueurs en bas. Celle du bas est dans `dock`. */
   private flapO = h('section', { class: 'flap flap-ordres', 'aria-label': 'Ordres donnés' }); private flapJ = h('section', { class: 'flap flap-joueurs', 'aria-label': 'Joueurs' }); private low: Tab = 'zones'; private sorting = false;
-  /** Petit écran : la sacoche, à droite de l'îlot. Sur grand écran, les cartes sont toujours affichées dans la colonne. */
-  private bag = h('button', { class: 'bag', onclick: () => this.toggleTab('cartes') });
+  /** La sacoche, à droite de l'îlot : elle ouvre l'onglet Cartes, ou sur grand écran remonte la colonne jusqu'aux cartes et les fait ressortir. */
+  private bag = h('button', { class: 'bag', onclick: () => (this.wide ? this.showCards() : this.toggleTab('cartes')) }); private lit = 0;
+  private showCards() { this.side.scrollTop = 0; this.side.classList.add('lit'); clearTimeout(this.lit); this.lit = window.setTimeout(() => this.side.classList.remove('lit'), 1400); }
   private cap = h('div', { class: 'caption', role: 'status' });
   private clock = 0; private turnKey = ''; private rp = { playing: true, speed: store.get('speed', 1), skip: false, step: false, back: false, all: false, abort: 0 };
 
@@ -370,8 +371,8 @@ export class GameScreen {
   private hand() { return this.v.cards.length - this.draft.cards.length; }
   private drawBag() {
     const n = this.hand(), label = `Tes cartes (${n})`;
-    this.bag.hidden = this.wide || this.mode !== 'plan' || !!this.picking || this.p.status === 'over'; if (this.bag.hidden) return;
-    this.bag.setAttribute('aria-label', label); this.bag.setAttribute('aria-expanded', String(this.tab === 'cartes')); this.bag.title = label;
+    this.bag.hidden = this.mode !== 'plan' || !!this.picking || this.p.status === 'over'; if (this.bag.hidden) return;
+    this.bag.setAttribute('aria-label', label); if (this.wide) this.bag.removeAttribute('aria-expanded'); else this.bag.setAttribute('aria-expanded', String(this.tab === 'cartes')); this.bag.title = label;
     if (!this.bag.firstChild) this.bag.append(art('besace', 'bag', 34));
     this.bag.querySelector('em')?.remove(); if (n > 0) this.bag.append(h('em', {}, n));
   }
