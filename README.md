@@ -34,6 +34,8 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 - Le choix de cible se juge sur la carte du début du tour. Attendu contre un joueur : sa part des régions adverses autour de la région qui attaque. Acharnement : choix observés / attendus.
 - Un joueur déguisé n'est pas une cible choisie. Ce que l'IA joue après un abandon, ou pour un absent (clé `auto` de l'objet `Game`, depuis le 2026-12-29), n'est attribué à personne.
 - `src/engine/clanstats.ts` : les additions, faites dans le navigateur pour que les filtres soient immédiats. Pas de surnom sous 12 choix et 4 parties (`ENOUGH`), ni quand la fourchette à 90 % contient ×1.
+- `src/engine/feats.ts` : le meilleur fait de chaque sorte par partie (plus grande bataille, plus longue paix...), relevé dans la même lecture. Un fait contre un joueur hors du clan ne sort pas du serveur. `src/engine/records.ts` en tire les records, et des anecdotes à partir des totaux, chacune avec son minimum de parties ou d'attaques.
+- `src/client/carton.ts` : les images à partager (carnet du clan, record, anecdote, dossier), dessinées dans le navigateur.
 - Les parties d'avant le replay (28 décembre 2026) comptent dans les scores, les peuples et les cartes, pas dans les rivalités.
 
 ## Revanche
