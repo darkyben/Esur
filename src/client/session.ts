@@ -1,6 +1,6 @@
 import { chooseFaction, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
-import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type Invite, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
+import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type ClanInvite, type Invite, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
 import { filmOf, packTurn, startOf, type Film, type Packed, type Start } from '../engine/film';
 import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
@@ -140,7 +140,7 @@ export async function deriveKey(name: string, password: string): Promise<string>
   const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: e.encode('esur:' + cleanName(name).toLowerCase()), iterations: 600000 }, k, 256);
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
-export const myGames = () => api<{ games: GameSummary[]; invites: Invite[]; requests: number }>('/games');
+export const myGames = () => api<{ games: GameSummary[]; invites: Invite[]; clans: ClanInvite[]; requests: number }>('/games');
 
 export class OnlineSession implements Session {
   local = false; onChange = () => {}; /** la partie est annulée, ou l'hôte nous a retiré du salon */ onGone = () => {}; private ws: WebSocket | null = null; private dead = false; private wait = 1000; private timer = 0;
