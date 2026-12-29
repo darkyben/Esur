@@ -26,6 +26,16 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 - Les résultats sont dans l'annuaire (`Hub`), le film d'une partie en ligne dans son objet `Game`. Les parties solo sont envoyées par l'appareil une fois finies.
 - Schéma : `Hub` ajoute ses tables et colonnes au démarrage (`addColumn`), sans rien effacer. Les parties finies avant l'historique y entrent à la première visite du profil.
 
+## Statistiques de clan
+
+`/clan/<id>/stats`, réservée aux membres : scores, rivalités, peuples et cartes, sur les parties en ligne terminées où au moins deux membres jouaient.
+
+- `src/engine/duels.ts` : une partie finie devient un résumé d'environ 1,5 Ko (qui a attaqué qui, et qui il aurait pu attaquer), calculé une seule fois à partir du replay et rangé dans la table `duels` de l'annuaire. Changer un calcul : augmenter `DUELS_VERSION`, les parties sont relues à la visite suivante, vingt par demande.
+- Le choix de cible se juge sur la carte du début du tour. Attendu contre un joueur : sa part des régions adverses autour de la région qui attaque. Acharnement : choix observés / attendus.
+- Un joueur déguisé n'est pas une cible choisie. Ce que l'IA joue après un abandon, ou pour un absent (clé `auto` de l'objet `Game`, depuis le 2026-12-29), n'est attribué à personne.
+- `src/engine/clanstats.ts` : les additions, faites dans le navigateur pour que les filtres soient immédiats. Pas de surnom sous 12 choix et 4 parties (`ENOUGH`), ni quand la fourchette à 90 % contient ×1.
+- Les parties d'avant le replay (28 décembre 2026) comptent dans les scores, les peuples et les cartes, pas dans les rivalités.
+
 ## Revanche
 
 À la fin d'une partie, le perdant choisit la carte et la revanche démarre aussitôt : mêmes réglages, mêmes joueurs, mêmes IA. Le perdant est le premier joueur éliminé ou parti (`losersFirst` dans `src/engine/results.ts`), sinon le plus petit score. Un joueur qui a abandonné retrouve l'accès à la partie une fois qu'elle est finie. Sans choix au bout de 12 h (`REMATCH_HOURS`), tout le monde peut choisir ; « Je ne rejoue pas » passe la main au perdant suivant et retire la place. Tout est dans `meta.rematch` de l'objet `Game` ; la nouvelle partie est ouverte par `relaunch`.

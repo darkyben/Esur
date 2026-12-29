@@ -15,7 +15,7 @@ import { cleanLook } from '../engine/look';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
 import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
-import { clanInvite, clanPage, clanRow, clansPage, getClans, joinClan, openClans, picker } from './clans';
+import { clanInvite, clanPage, clanRow, clansPage, getClans, joinClan, openClans, openClanStats, picker } from './clans';
 import { acceptLink, friendsPage } from './friends';
 import { GameScreen, rules, shareGame } from './game';
 import { auth, past, profile, type Host } from './profile';
@@ -219,6 +219,8 @@ function route() {
   if (up && me && k) return void clanPage(host, k[1]);
   if (up && me && location.pathname === '/clans') return void clansPage(host);
   if (up && me && location.pathname === '/amis') return void friendsPage(host);
+  const ks = location.pathname.match(/^\/clan\/([a-f0-9]{16})\/stats$/);
+  if (up && me && ks) return openClanStats(host, ks[1], false);
   const j = location.pathname.match(/^\/joueur\/([a-f0-9]{16})$/);
   if (up && j) { if (!me) void home(); return identify(() => void playerPage(host, j[1])); }
   if (up && me && location.pathname === '/classement') return void rankingPage(host);

@@ -3,7 +3,10 @@ import { isMode } from '../engine/engine';
 import { cleanLook, type Look } from '../engine/look';
 import { cleanName, type Archive, type Clan, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type PublicProfile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
 import { isTestName, rankPlayers, statsOf, type Ranked, type ResultRow, type Tally } from '../engine/results';
+import type { ClanStats } from '../engine/clanstats';
+import type { GameDuels } from '../engine/duels';
 import { Clans } from './clans';
+import { ClanStatsStore } from './clanstats';
 import { hex, sha, type Env, type Res } from './index';
 
 export interface User { id: string; name: string; account: boolean; /** blason et couleur choisis */ look: Look }
@@ -29,7 +32,7 @@ const b64u = (b: ArrayBuffer | Uint8Array | string) => btoa(typeof b === 'string
 export class Hub extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
   private hits = new Map<string, number[]>();
-  private clans!: Clans;
+  private clans!: Clans; private fights!: ClanStatsStore;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, login TEXT UNIQUE, salt TEXT, hash TEXT, created INTEGER NOT NULL);
@@ -55,7 +58,7 @@ export class Hub extends DurableObject<Env> {
     this.addColumn('users', 'crest', 'TEXT'); this.addColumn('users', 'color', 'TEXT');
     this.addColumn('users', 'pid', 'TEXT'); this.addColumn('users', 'link', 'TEXT');
     this.addColumn('users', 'recovery', 'TEXT'); if (this.addColumn('games', 'ended', 'INTEGER')) this.sql.exec("UPDATE games SET ended = created WHERE json_extract(summary, '$.status') = 'over'");
-    this.clans = new Clans(this.sql, (uids, title, body, url) => this.tell(uids, title, body, url, 'clans')); this.clans.bzh();
+    this.clans = new Clans(this.sql, (uids, title, body, url) => this.tell(uids, title, body, url, 'clans')); this.clans.bzh(); this.fights = new ClanStatsStore(this.sql);
   }
   /** L'adresse du jeu, pour signer les notifications envoyées hors d'une requête de partie. */
   private site = 'https://esur.darky-ben.workers.dev';
@@ -241,6 +244,17 @@ export class Hub extends DurableObject<Env> {
   clansOf(uid: string) { return { ...this.clans.of(uid), requests: this.requestsOf(uid) }; }
   clanInvites(uid: string) { return this.clans.invites(uid); }
   clan(id: string, uid: string): Res<Clan> { const c = this.clans.view(id, uid); return c ? { ok: c } : err('Ce clan n’existe pas ou plus.', 404); }
+  /** Parties du clan à relire avant d'en donner les statistiques. Réservé à ses membres. */
+  clanMissing(id: string, uid: string): Res<string[]> {
+    if (!this.clans.isMember(id, uid)) return err('Les statistiques d’un clan sont réservées à ses membres.', 403);
+    return { ok: this.fights.missing(this.clans.members(id).map((m) => m.uid)) };
+  }
+  saveDuels(list: { code: string; duels: GameDuels }[]) { for (const x of list) this.fights.save(x.code, x.duels); }
+  clanStats(id: string, uid: string, more: boolean): Res<ClanStats> {
+    const clan = this.clans.view(id, uid); if (!clan?.member) return err('Les statistiques d’un clan sont réservées à ses membres.', 403);
+    const ids = this.clans.members(id).map((m) => m.uid), people = ids.map((x) => { const u = this.one<Dressed & { pid: string; name: string }>('SELECT pid, name, crest, color FROM users WHERE id = ?', x)!; return { id: u.pid, name: u.name, ...cleanLook(u), ...(x === uid ? { me: true as const } : {}) }; });
+    return { ok: { clan: { id, name: clan.name, banner: clan.banner }, members: people, games: this.fights.games(ids, uid), more } };
+  }
   /** Une action sur un clan. `id` est nul pour en créer un ou entrer par un lien. */
   clanAct(uid: string, act: string, id: string | null, b: { name?: unknown; banner?: unknown; ids?: unknown; link?: unknown; admin?: unknown }, pid = ''): Res<Clan | true> {
     if (this.limited('k' + uid, 120)) return err('Trop d’actions. Réessaie dans une heure.', 429);
