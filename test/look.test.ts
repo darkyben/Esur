@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { BANNERS, BANNER_THEMES } from '../src/engine/bannieres';
 import { CRESTS, CREST_THEMES } from '../src/engine/blasons';
-import { COLORS, assignColors, cleanLook, contrast, crestOf, recolor, type ColorId } from '../src/engine/look';
+import { COLORS, assignColors, bannerOf, cleanLook, contrast, crestOf, recolor, type ColorId } from '../src/engine/look';
 import { BOT_NAMES } from '../src/engine/protocol';
 
 const ids = Object.keys(COLORS) as ColorId[];
@@ -36,4 +37,9 @@ it('un choix inconnu est ignoré, et chaque blason a son image', () => {
 });
 it('chaque blason est rangé dans un seul thème', () => {
   expect(CREST_THEMES.flatMap(([, ids]) => ids).sort()).toEqual(Object.keys(CRESTS).sort());
+});
+it('chaque bannière a son image et un seul thème, et un clan en a toujours une', () => {
+  const all = Object.keys(BANNERS); expect(BANNER_THEMES.flatMap(([, ids]) => ids).sort()).toEqual([...all].sort());
+  for (const b of all) expect(existsSync(`public/bannieres/${b}.webp`), b).toBe(true);
+  expect(bannerOf('BZH', 'b-hermines')).toBe('b-hermines'); expect(bannerOf('BZH')).toBe(bannerOf('BZH', 'constructor')); expect(BANNERS[bannerOf('')]).toBeTruthy();
 });

@@ -1,3 +1,4 @@
+import { BANNERS } from './bannieres';
 import { CRESTS } from './blasons';
 
 /** Les couleurs qu'un joueur peut préférer. Toutes se distinguent entre elles, des neutres, du brouillard et de la mer (voir test/look.test.ts). */
@@ -26,12 +27,15 @@ export const cleanLook = (l: { crest?: unknown; color?: unknown } | null | undef
 
 const BOT_CRESTS: Record<string, string> = { Morgane: 'c-lune', 'Gwenc’hlan': 'c-serpent', Nominoë: 'c-couronne', Dahut: 'c-vagues', Merlin: 'c-etoile' };
 const CLASSIC = Object.keys(CRESTS).filter((c) => c.startsWith('c-'));
+function fromName(name: string, ids: string[]): string { let k = 7; for (const c of name) k = (k * 31 + c.codePointAt(0)!) >>> 0; return ids[k % ids.length]; }
 /** Le blason à montrer : celui du joueur ou, s'il n'a rien choisi, un blason tiré de son nom, toujours le même. */
 export function crestOf(name: string, crest?: string): string {
   const mine = currentCrest(crest); if (mine) return mine;
-  const n = name.replace(/ \(IA\)$/, ''); let k = 7; for (const c of n) k = (k * 31 + c.codePointAt(0)!) >>> 0;
-  return BOT_CRESTS[n] ?? CLASSIC[k % CLASSIC.length];
+  const n = name.replace(/ \(IA\)$/, ''); return BOT_CRESTS[n] ?? fromName(n, CLASSIC);
 }
+const BANNER_IDS = Object.keys(BANNERS);
+/** La bannière d'un clan : la sienne, sinon une bannière tirée de son nom, toujours la même. */
+export const bannerOf = (clan: string, banner?: string): string => (banner && Object.hasOwn(BANNERS, banner) ? banner : fromName(clan, BANNER_IDS));
 
 type Lab = [number, number, number];
 /** Écart perçu entre deux couleurs (OKLab). */
