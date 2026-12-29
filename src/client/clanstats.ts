@@ -68,7 +68,7 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
     const th = (full: string, short = full, cls = '') => h('th', { scope: 'col', class: cls }, h('span', { class: 'long' }, full), h('span', { class: 'court', 'aria-label': full }, short));
     return [
       h('section', { class: 'form' }, h('h2', {}, 'Le classement du clan'), h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, th('Joueur'), th('Parties', 'Jouées'), th('Victoires', 'Vict.'), th('Réussite', '%'), th('Place moyenne', 'Place'), th('Devant les autres', 'Devant'))),
-        h('tbody', {}, r.scores.map((x, i) => h('tr', { class: who(x.m).me ? 'moi' : '' }, h('th', { scope: 'row' }, person(x.m), x.wins > 0 && i === 0 && h('span', { class: 'clst-roi', title: 'En tête du clan' }, icon('couronne', 17))), h('td', {}, num(x.games)), h('td', {}, num(x.wins)), h('td', {}, pct(x.wins, x.games)), h('td', {}, x.avgRank === null ? '–' : dec(x.avgRank)), h('td', {}, pct(x.ahead, x.ahead + x.behind))))))),
+        h('tbody', {}, r.scores.map((x, i) => h('tr', { class: who(x.m).me ? 'moi' : '' }, h('th', { scope: 'row' }, h('span', { class: 'row' }, person(x.m), x.wins > 0 && i === 0 && h('span', { class: 'clst-roi', title: 'En tête du clan' }, icon('couronne', 17)))), h('td', {}, num(x.games)), h('td', {}, num(x.wins)), h('td', {}, pct(x.wins, x.games)), h('td', {}, x.avgRank === null ? '–' : dec(x.avgRank)), h('td', {}, pct(x.ahead, x.ahead + x.behind))))))),
         h('p', { class: 'note' }, '« Devant » : part des duels au classement final gagnés contre les autres membres. Un abandon passe derrière ceux qui sont restés.')),
       h('section', { class: 'form' }, h('h2', {}, 'Qui finit devant qui'), h('p', { class: 'note' }, 'Combien de fois le joueur de la ligne a fini devant celui de la colonne, sur leurs parties communes.'),
         grid((a, b) => { const x = r.relations.find((q) => (q.a === a && q.b === b) || (q.a === b && q.b === a)); if (!x) return null; const n = x.a === a ? x.aheadA : x.aheadB, share = n / x.games; return { text: `${n} / ${x.games}`, heat: share > 0.5 ? (share - 0.5) * 1.6 : 0, tone: 'or', label: `${name(a)} devant ${name(b)} : ${n} fois sur ${x.games}`, open: () => dossier(x) }; })),
@@ -86,8 +86,8 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
   // ---------- Rivalités ----------
   const BONDS: Record<Bond, [string, (r: Relation) => string]> = {
     jures: ['Ennemis jurés', () => 'Chacun choisit l’autre plus souvent que la carte ne l’explique. C’est réciproque.'],
-    obsession: ['Obsession', (r) => { const by = r.by!, x = by === r.a ? r.ab : r.ba; return `${name(by)} ${who(by).me ? 'attaques' : 'attaque'} ${name(x.b)} ${times(x.index!)} ce que leurs frontières laissent prévoir.`; }],
-    pacte: ['Pacte de non-agression ?', () => 'Ils ont souvent l’occasion de s’attaquer, et choisissent presque toujours quelqu’un d’autre.'],
+    obsession: ['Obsession', (r) => { const by = r.by!, x = by === r.a ? r.ab : r.ba; return `${name(by)} ${who(by).me ? 'attaques' : 'attaque'} ${name(x.b)} ${dec(x.index!)} fois ce que leurs frontières laissent prévoir.`; }],
+    pacte: ['Pacte de non-agression\u00a0?', () => 'Ils ont souvent l’occasion de s’attaquer, et choisissent presque toujours quelqu’un d’autre.'],
     froide: ['Guerre froide', (r) => `${plural(r.turns, 'tour')} de frontière commune, ${r.war ? plural(r.war, 'seul', 'seulement') + ' à se battre' : 'pas une attaque'}.`],
     maudits: ['Voisins maudits', () => 'Une fois sur deux ou plus, ils se battent dès les trois premiers tours.'],
     ordinaire: ['Rivalité ordinaire', () => 'Ils se battent, sans préférence marquée.'],
@@ -98,7 +98,7 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
   function rivalries(r: Report, old: number) {
     if (!r.filmed) return [h('section', { class: 'form' }, h('h2', {}, 'Pas encore de combats à analyser'), h('p', {}, 'Les combats sont enregistrés depuis le 28 décembre 2026. La prochaine partie terminée entre vous remplira cette page.'))];
     const top = r.relations.find((x) => x.heat !== null && x.turns >= 3 && x.ab.hits + x.ba.hits > 0);
-    const matrix = h('div'), help = h('p', { class: 'note' }), seg = h('div');
+    const matrix = h('div'), help = h('p', { class: 'note' }), seg = h('div', { class: 'clst-metric' });
     const fill = () => {
       seg.replaceChildren(chips('Mesure', (Object.keys(METRICS) as Metric[]).map((k) => [k, METRICS[k][0]]), metric, (k) => { metric = k as Metric; fill(); })); help.textContent = METRICS[metric][1] + (metric === 'index' || metric === 'rate' ? ' En pâle : trop peu de choix observés pour conclure.' : '');
       const aims = r.relations.flatMap((x) => [x.ab, x.ba].map((d) => ({ x, d }))), max = Math.max(1, ...aims.map(({ d }) => (metric === 'kill' ? d.kill : d.hits)));
@@ -129,7 +129,7 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
   }
   /** Les membres en cercle, toujours à la même place. Un trait par duo qui s'est croisé ; un appui ouvre son dossier. */
   function graph(r: Report) {
-    const n = data.members.length, W = 440, H = 360, spot = (m: number): [number, number] => { const a = (2 * Math.PI * m) / n - Math.PI / 2 + (n === 4 ? Math.PI / 4 : n === 2 ? Math.PI / 2 : 0); return [W / 2 + Math.cos(a) * 160, H / 2 - 8 + Math.sin(a) * 122]; };
+    const n = data.members.length, W = 440, H = 360, spot = (m: number): [number, number] => { const a = (2 * Math.PI * m) / n - Math.PI / 2 + (n === 4 ? Math.PI / 4 : n === 2 ? Math.PI / 2 : 0); const k = n === 4 ? 1.25 : 1; return [W / 2 + Math.cos(a) * 165 * k, H / 2 - 10 + Math.sin(a) * 122 * k]; };
     const max = Math.max(1, ...r.relations.map((x) => x.ab.hits + x.ba.hits)), links = r.relations.filter((x) => x.filmed).sort((x, y) => x.ab.hits + x.ba.hits - y.ab.hits - y.ba.hits);
     const lines = links.map((x) => {
       const [x1, y1] = spot(x.a), [x2, y2] = spot(x.b), hits = x.ab.hits + x.ba.hits, label = `${name(x.a)} et ${name(x.b)} : ${plural(hits, 'attaque')}, ${BONDS[x.bond][0].toLowerCase()}`, k = n > 3 ? 0.34 : 0.5, open = () => dossier(x);

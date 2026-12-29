@@ -12,6 +12,7 @@ import './explorer.css';
 import { modeArt } from './art';
 import { crest, paint } from './crest';
 import { cleanLook } from '../engine/look';
+import { clanStatsPage } from './clanstats';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
 import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
@@ -211,6 +212,8 @@ function route() {
   if (location.pathname === '/coffres') return showChests();
   if (up && f) { home(); return identify(() => void acceptLink(host, f[1])); }
   if (up && me && location.pathname === '/amis') return void friendsPage(host);
+  const k = location.pathname.match(/^\/clan\/([a-f0-9]{16})\/stats$/);
+  if (up && me && k) return void clanStatsPage(host, k[1], () => { go('/clan/' + k[1]); route(); });
   if (up && me && location.pathname === '/classement') return void rankingPage(host);
   if (up && me && g) return void (g[1] ? past(host, Number(g[1])) : profile(host));
   if (up && m) openGame(m[1].toUpperCase()); else home();
