@@ -1,8 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { isMode } from '../engine/engine';
 import { cleanLook, type Look } from '../engine/look';
-import { cleanName, type Archive, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type PublicProfile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
+import { cleanName, type Archive, type Clan, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type PublicProfile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
 import { isTestName, rankPlayers, statsOf, type Ranked, type ResultRow, type Tally } from '../engine/results';
+import { Clans } from './clans';
 import { hex, sha, type Env, type Res } from './index';
 
 export interface User { id: string; name: string; account: boolean; /** blason et couleur choisis */ look: Look }
@@ -28,6 +29,7 @@ const b64u = (b: ArrayBuffer | Uint8Array | string) => btoa(typeof b === 'string
 export class Hub extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
   private hits = new Map<string, number[]>();
+  private clans!: Clans;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, login TEXT UNIQUE, salt TEXT, hash TEXT, created INTEGER NOT NULL);
@@ -53,7 +55,11 @@ export class Hub extends DurableObject<Env> {
     this.addColumn('users', 'crest', 'TEXT'); this.addColumn('users', 'color', 'TEXT');
     this.addColumn('users', 'pid', 'TEXT'); this.addColumn('users', 'link', 'TEXT');
     this.addColumn('users', 'recovery', 'TEXT'); if (this.addColumn('games', 'ended', 'INTEGER')) this.sql.exec("UPDATE games SET ended = created WHERE json_extract(summary, '$.status') = 'over'");
+    this.clans = new Clans(this.sql, (uids, title, body, url) => this.tell(uids, title, body, url, 'clans')); this.clans.bzh();
   }
+  /** L'adresse du jeu, pour signer les notifications envoyées hors d'une requête de partie. */
+  private site = 'https://esur.darky-ben.workers.dev';
+  private tell(uids: string[], title: string, body: string, url: string, tag: string) { if (uids.length) this.ctx.waitUntil(this.notify(uids, { title, body, url, tag }, this.site).catch((e) => console.error(JSON.stringify({ notif: String(e) })))); }
   private addColumn(table: string, col: string, type: string) { if (this.sql.exec<{ name: string }>(`SELECT name FROM pragma_table_info('${table}')`).toArray().some((c) => c.name === col)) return false; this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`); return true; }
   private one<T extends Record<string, SqlStorageValue>>(q: string, ...a: SqlStorageValue[]): T | null { return this.sql.exec<T>(q, ...a).toArray()[0] ?? null; }
   /** Limite simple en mémoire : au plus `max` essais par heure. */
@@ -139,6 +145,7 @@ export class Hub extends DurableObject<Env> {
       this.sql.exec(`UPDATE OR IGNORE ${t} SET ${a} = ? WHERE ${a} = ?`, to, from); this.sql.exec(`UPDATE OR IGNORE ${t} SET ${b} = ? WHERE ${b} = ?`, to, from);
       this.sql.exec(`DELETE FROM ${t} WHERE ${a} = ? OR ${b} = ? OR ${a} = ${b}`, from, from);
     }
+    this.clans.absorb(from, to);
     // Deux amis de part et d'autre : la demande en attente n'a plus d'objet.
     this.sql.exec('DELETE FROM requests WHERE EXISTS (SELECT 1 FROM friends f WHERE f.uid = requests.src AND f.other = requests.dst)');
     this.sql.exec('DELETE FROM sessions WHERE uid = ?', from);
@@ -191,11 +198,13 @@ export class Hub extends DurableObject<Env> {
   }
   /** `pid` désigne un joueur aux autres ; `link` est secret et vaut accord de son propriétaire. */
   private nameAll() { this.sql.exec('UPDATE users SET pid = lower(hex(randomblob(8))), link = lower(hex(randomblob(10))) WHERE pid IS NULL'); }
-  requestsOf(uid: string) { return this.one<{ n: number }>('SELECT COUNT(*) AS n FROM requests WHERE dst = ?', uid)!.n; }
+  /** Ce qui attend une réponse : demandes d'ami et invitations dans un clan. */
+  requestsOf(uid: string) { return this.one<{ n: number }>('SELECT COUNT(*) AS n FROM requests WHERE dst = ?', uid)!.n + this.clans.pending(uid); }
   friendsOf(uid: string): Friends {
     this.nameAll();
     const list = (q: string, ...a: string[]) => this.sql.exec<Dressed & { id: string; name: string }>(q, ...a).toArray().map(dress);
     return {
+      requests: this.requestsOf(uid),
       link: this.one<{ link: string }>('SELECT link FROM users WHERE id = ?', uid)!.link,
       friends: this.sql.exec<Dressed & { id: string; name: string; games: number }>(`SELECT u.pid AS id, u.name, u.crest, u.color, (SELECT COUNT(*) FROM results a JOIN results b ON b.code = a.code WHERE a.uid = f.uid AND b.uid = f.other) AS games
         FROM friends f JOIN users u ON u.id = f.other WHERE f.uid = ? ORDER BY games DESC, u.name COLLATE NOCASE`, uid).toArray().map(dress),
@@ -223,9 +232,31 @@ export class Hub extends DurableObject<Env> {
     const o = this.one<{ id: string }>('SELECT id FROM users WHERE pid = ?', pid)?.id; if (!o) return;
     this.sql.exec('DELETE FROM friends WHERE (uid = ? AND other = ?) OR (uid = ? AND other = ?)', uid, o, o, uid); this.sql.exec('DELETE FROM requests WHERE (src = ? AND dst = ?) OR (src = ? AND dst = ?)', uid, o, o, uid);
   }
-  /** On n'invite que ses amis. */
+  /** On n'invite que ses amis et les membres de ses clans. */
   invitable(uid: string, pids: unknown): { uid: string; name: string }[] {
-    return (Array.isArray(pids) ? pids.slice(0, 10) : []).flatMap((p) => { const u = typeof p === 'string' ? this.one<{ id: string; name: string }>('SELECT u.id, u.name FROM users u JOIN friends f ON f.other = u.id WHERE f.uid = ? AND u.pid = ?', uid, p) : null; return u ? [{ uid: u.id, name: u.name }] : []; });
+    return (Array.isArray(pids) ? pids.slice(0, 40) : []).flatMap((p) => { const u = typeof p === 'string' ? this.one<{ id: string; name: string }>('SELECT u.id, u.name FROM users u WHERE u.pid = ? AND u.id <> ? AND (EXISTS (SELECT 1 FROM friends f WHERE f.uid = ? AND f.other = u.id) OR EXISTS (SELECT 1 FROM clan_members a JOIN clan_members b ON b.clan = a.clan WHERE a.uid = ? AND b.uid = u.id))', p, uid, uid, uid) : null; return u ? [{ uid: u.id, name: u.name }] : []; });
+  }
+
+  // ---------- Clans (voir clans.ts) ----------
+  clansOf(uid: string) { return { ...this.clans.of(uid), requests: this.requestsOf(uid) }; }
+  clanInvites(uid: string) { return this.clans.invites(uid); }
+  clan(id: string, uid: string): Res<Clan> { const c = this.clans.view(id, uid); return c ? { ok: c } : err('Ce clan n’existe pas ou plus.', 404); }
+  /** Une action sur un clan. `id` est nul pour en créer un ou entrer par un lien. */
+  clanAct(uid: string, act: string, id: string | null, b: { name?: unknown; banner?: unknown; ids?: unknown; link?: unknown; admin?: unknown }, pid = ''): Res<Clan | true> {
+    if (this.limited('k' + uid, 120)) return err('Trop d’actions. Réessaie dans une heure.', 429);
+    const c = this.clans;
+    switch (act) {
+      case 'create': return this.cred(uid)?.login ? c.create(uid, b.name, b.banner) : err('Crée d’abord un compte : un clan se garde longtemps.', 403);
+      case 'link': return c.join(uid, { link: b.link });
+      case 'edit': return c.edit(id!, uid, b.name, b.banner);
+      case 'invite': return c.invite(id!, uid, b);
+      case 'join': return c.join(uid, { id: id! });
+      case 'decline': c.decline(id!, uid); return { ok: true };
+      case 'leave': c.leave(id!, uid); return { ok: true };
+      case 'admin': return c.promote(id!, uid, pid, b.admin === true);
+      case 'remove': return c.remove(id!, uid, pid);
+    }
+    return err('Introuvable', 404);
   }
 
   // ---------- Historique et statistiques ----------

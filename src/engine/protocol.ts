@@ -37,7 +37,7 @@ export interface GameSummary { code: string; status: Packet['status']; theme: Th
 export interface Invite { code: string; by: string; map: string; mode: Settings['mode']; names: string[] }
 /** `id` : identifiant public d'un joueur, sans valeur secrète. */
 export interface Person extends Look { id: string; name: string }
-export interface Friends { link: string; friends: (Person & { games: number })[]; incoming: Person[]; outgoing: Person[]; /** déjà croisés en partie */ known: Person[] }
+export interface Friends { link: string; /** demandes d'ami et invitations dans un clan, sans réponse */ requests: number; friends: (Person & { games: number })[]; incoming: Person[]; outgoing: Person[]; /** déjà croisés en partie */ known: Person[] }
 export interface Me extends Look { name: string; account: boolean }
 /** Un joueur dans une partie finie. `me` désigne celui qui lit. */
 export interface SeatResult extends Look { name: string; bot: boolean; rank: number; quit?: boolean; me?: boolean }
@@ -60,8 +60,16 @@ export type StatScope = 'tous' | 'amis' | 'ia';
 /** Une partie solo terminée, envoyée par l'appareil qui l'a jouée. */
 export interface SoloReport { id: string; ended: number; mode: Settings['mode']; theme: Theme; turns: number; by: PastGame['by']; seats: SeatResult[]; archive: Archive }
 /** Un pseudo tel qu'il est enregistré. La clé du mot de passe en dépend : client et serveur doivent le nettoyer pareil. */
-export const cleanName = (n: string) => n.normalize('NFC').replace(/[\p{C}<>]/gu, '').trim().replace(/\s+/g, ' ').slice(0, 20).trim();
-export interface NewGame { mapId?: string; mode: Settings['mode']; fog: Settings['fog']; theme: Theme; /** solo seulement : en ligne, la partie s'adapte aux présents */ players?: number; bots?: number; /** amis à inviter */ friends?: string[]; turnHours: number | null; factions: boolean; creep?: boolean }
+export const cleanName = (n: string, max = 20) => n.normalize('NFC').replace(/[\p{C}<>]/gu, '').trim().replace(/\s+/g, ' ').slice(0, max).trim();
+export const CLAN_NAME = 30, CLAN_MEMBERS = 30;
+export const cleanClan = (n: string) => cleanName(n, CLAN_NAME);
+/** `account` : a un compte (sinon, invité). */
+export interface ClanMember extends Person { admin: boolean; account: boolean; me?: boolean }
+/** Un clan vu par un joueur : `member` et `admin` parlent de lui. */
+export interface Clan { id: string; name: string; banner: string; since: number; member: boolean; admin: boolean; members: ClanMember[]; /** admins seulement : invités sans réponse, et lien secret qui fait entrer dans le clan */ invited?: Person[]; link?: string }
+export interface ClanInvite { id: string; name: string; banner: string; by: string; members: number }
+export interface Clans { clans: Clan[]; invites: ClanInvite[] }
+export interface NewGame { mapId?: string; mode: Settings['mode']; fog: Settings['fog']; theme: Theme; /** solo seulement : en ligne, la partie s'adapte aux présents */ players?: number; bots?: number; /** amis et membres de mes clans à inviter */ friends?: string[]; turnHours: number | null; factions: boolean; creep?: boolean }
 export const BOT_NAMES = ['Morgane', 'Gwenc’hlan', 'Nominoë', 'Dahut', 'Merlin'];
 /** Temps laissé au perdant pour choisir la carte de la revanche. */
 export const REMATCH_HOURS = 12;
