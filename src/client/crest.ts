@@ -30,22 +30,34 @@ export async function crestImage(who: Bearer, color: string, size = 160): Promis
 /** L'apparence gardée sur l'appareil : elle sert aux parties solo, avec ou sans compte. */
 export const myLook = (): Look => store.get<Look>('look', {});
 
-/** Choix du blason et de la couleur. `name` sert au blason par défaut. Rend le choix en cours dans `look`. */
-export function lookPicker(start: Look, name: () => string) {
-  let look: Look = { ...start }, tab = Math.max(0, CREST_THEMES.findIndex(([, ids]) => ids.includes(crestOf('', start.crest)) && !!start.crest));
-  const preview = h('div', { class: 'look-now' }), dots = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Couleur préférée' }), grid = h('div', { class: 'crests', role: 'group', 'aria-label': 'Blason' }), tabs = h('div', { class: 'themes', role: 'group', 'aria-label': 'Thème' });
-  const show = () => {
-    const id = crestOf(name(), look.crest); preview.replaceChildren(crest({ ...look, name: name() }, 76, true), h('p', {}, h('strong', {}, CRESTS[id]), h('small', {}, look.color ? COLORS[look.color].name : 'Aucune couleur préférée')));
-    for (const b of [...dots.children, ...grid.children] as HTMLElement[]) { const on = b.dataset.id === (b.parentElement === dots ? look.color ?? '' : id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
-  };
-  // Seul le thème ouvert est dans la page : les autres images ne sont jamais chargées pour rien.
+/**
+ * Des images rangées par thème, un thème à la fois : les autres ne sont jamais chargées pour rien.
+ * S'ouvre sur le thème de `start`. `mark` entoure l'image choisie.
+ */
+export function themed(themes: [string, string[]][], names: Record<string, string>, start: string | undefined, draw: (id: string) => HTMLElement, pick: (id: string) => void) {
+  let tab = Math.max(0, themes.findIndex(([, ids]) => !!start && ids.includes(start))), on = start;
+  const tabs = h('div', { class: 'themes', role: 'group', 'aria-label': 'Thème' }), grid = h('div', { class: 'crests', role: 'group' });
+  const mark = (id?: string) => { on = id; for (const b of grid.children as Iterable<HTMLElement>) { b.classList.toggle('on', b.dataset.id === id); b.setAttribute('aria-pressed', String(b.dataset.id === id)); } };
   const fill = () => {
     [...tabs.children].forEach((b, i) => { b.classList.toggle('on', i === tab); b.setAttribute('aria-pressed', String(i === tab)); });
-    grid.replaceChildren(...CREST_THEMES[tab][1].map((id) => h('button', { type: 'button', 'data-id': id, 'aria-label': CRESTS[id], title: CRESTS[id], onclick: () => { look = { ...look, crest: id }; show(); } }, crest({ name: '', crest: id }, 58))));
-    grid.scrollTop = 0; show();
+    grid.replaceChildren(...themes[tab][1].map((id) => h('button', { type: 'button', 'data-id': id, 'aria-label': names[id], title: names[id], onclick: () => pick(id) }, draw(id))));
+    grid.scrollTop = 0; mark(on);
   };
-  tabs.append(...CREST_THEMES.map(([l], i) => h('button', { type: 'button', onclick: () => { tab = i; fill(); } }, l)));
+  tabs.append(...themes.map(([l], i) => h('button', { type: 'button', onclick: () => { tab = i; fill(); } }, l))); fill();
+  return { tabs, grid, mark };
+}
+
+/** Choix du blason et de la couleur. `name` sert au blason par défaut. Rend le choix en cours dans `look`. */
+export function lookPicker(start: Look, name: () => string) {
+  let look: Look = { ...start };
+  const preview = h('div', { class: 'look-now' }), dots = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Couleur préférée' });
+  const crests = themed(CREST_THEMES, CRESTS, start.crest && crestOf('', start.crest), (id) => crest({ name: '', crest: id }, 58), (id) => { look = { ...look, crest: id }; show(); });
+  const show = () => {
+    const id = crestOf(name(), look.crest); preview.replaceChildren(crest({ ...look, name: name() }, 76, true), h('p', {}, h('strong', {}, CRESTS[id]), h('small', {}, look.color ? COLORS[look.color].name : 'Aucune couleur préférée')));
+    for (const b of dots.children as Iterable<HTMLElement>) { const on = b.dataset.id === (look.color ?? ''); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    crests.mark(id);
+  };
   dots.append(...(Object.keys(COLORS) as ColorId[]).map((c) => h('button', { type: 'button', 'data-id': c, 'aria-label': COLORS[c].name, title: COLORS[c].name, style: { '--c': COLORS[c].hex }, onclick: () => { look = { ...look }; if (look.color === c) delete look.color; else look.color = c; show(); } })));
-  fill();
-  return { el: h('div', { class: 'look' }, preview, h('div', { class: 'field' }, h('span', { class: 'label' }, 'Couleur préférée'), dots), h('div', { class: 'field' }, h('span', { class: 'label' }, 'Blason'), tabs, grid)), look: () => look, show };
+  show();
+  return { el: h('div', { class: 'look' }, preview, h('div', { class: 'field' }, h('span', { class: 'label' }, 'Couleur préférée'), dots), h('div', { class: 'field' }, h('span', { class: 'label' }, 'Blason'), crests.tabs, crests.grid)), look: () => look, show };
 }
