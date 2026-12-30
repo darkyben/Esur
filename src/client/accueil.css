@@ -1,0 +1,37 @@
+/* Accueil. Sous 1000 px : une seule colonne, les parties en lignes. Au-delà : les parties en grand à droite, le reste à gauche. */
+.home-side, .home-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-content: start; }
+.gsec, .gcards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.gmap, .sur-pc { display: none !important; }
+@media (min-width: 1000px) {
+  .sur-tel { display: none !important; } .sur-pc { display: revert !important; }
+  .column:has(.home-main) { width: min(1280px, 100%); grid-template: auto 1fr / 330px minmax(0, 1fr); gap: 22px 40px; }
+  .home-main { grid-column: 2; grid-row: 1 / span 2; gap: 0; }
+  .home-side .logo { --l: 330px; padding: 0; } .home-side .logo p { display: none; }
+  .home-side + .home-main + .games { align-content: start; }
+  .home-main .invite { display: flex; align-items: center; padding: 10px 14px; } .home-main .invite .pic { flex: 1; min-width: 0; }
+  .home-main .games:not(:empty) { margin-bottom: 30px; } .home-main .games { gap: 12px; } .home-main .games:has(.gsec) { gap: 30px; }
+  .gsec { gap: 12px; } .gsec h2 { display: flex !important; align-items: center; gap: 10px; } .gsec h2 b { min-width: 26px; padding: 0 8px; border-radius: 13px; background: #ffffff1c; font: 700 15px/26px var(--body); text-align: center; }
+  .gcards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; }
+  .home-main .gamerow { gap: 16px; padding: 12px 18px 12px 12px; } .home-main .th { display: none; }
+  .home-main .gmap { display: grid !important; place-items: center; flex: none; width: 92px; height: 74px; padding: 5px; border-radius: 5px; background: #0f1417; box-shadow: inset 0 2px 6px #000b; color: var(--dim); }
+  .gmap svg:not(.ic) { width: 100%; height: 100%; } .gmap path { stroke: #0f1417; stroke-width: .6; vector-effect: non-scaling-stroke; } .gmap .ic path { stroke: currentColor; }
+  .gmap .z0 { fill: #b98b45; } .gmap .z1 { fill: #7f8f5c; } .gmap .z2 { fill: #a65f42; } .gmap .z3 { fill: #5f8391; } .gmap .z4 { fill: #8b7193; }
+  .home-main .gamerow strong { font-size: 1.12em; line-height: 1.2; }
+  .home-main .gwhere, .home-main .gstate { display: flex !important; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 4px; }
+  .home-main .gwhere { flex-wrap: nowrap; }
+  .gleft { display: inline-flex; align-items: center; gap: 4px; }
+
+  /* Ce qui attend le joueur : le plus grand et le seul en or. */
+  .tour h2 { font-size: 30px !important; color: var(--accent); } .tour h2 b { background: var(--accent); color: var(--accent-ink); }
+  .tour .gcards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; }
+  .home-main .tour .gamerow { padding: 16px 20px 16px 16px; box-shadow: 0 0 0 2px var(--accent), 0 0 26px #e3a94340; }
+  .home-main .tour .gmap { width: 156px; height: 132px; padding: 8px; }
+  .home-main .tour .gamerow strong { font: 700 21px/1.2 var(--display); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tour .gcards:has(> :nth-child(2)) .gamerow { display: grid; grid-template: 1fr auto / auto minmax(0, 1fr); gap: 10px 16px; } .tour .gcards:has(> :nth-child(2)) .gmap { grid-row: 1 / span 2; } .tour .gcards:has(> :nth-child(2)) em { justify-self: end; }
+  .home-main .tour .gamerow:last-child:nth-child(odd) { grid-column: 1 / -1; display: flex; } .tour .gamerow > .ic { display: none; }
+  .tour .gamerow small { font-size: 1em; } .tour .gstate { color: var(--ink) !important; }
+  .tour .gamerow em { padding: 9px 22px; border-radius: 6px; background: linear-gradient(#e6bd68, #b98630); color: var(--accent-ink); font-size: 1.1em; box-shadow: inset 0 1px #ffe7a8, inset 0 -1px #7a5315, 0 1px 3px #000; }
+  .finies { opacity: .8; } .finies .gmap { width: 62px !important; height: 50px !important; } .nogame { display: grid !important; gap: 8px; } .home-main > .note { padding-top: 0; }
+}
+/* Fenêtre étroite sur PC : le menu se resserre pour ne pas passer sous le nom du joueur. */
+@media (min-width: 641px) and (max-width: 1120px) { .nav { padding: 0 8px; gap: 6px; } .brand { padding-right: 8px; } }

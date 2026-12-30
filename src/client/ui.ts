@@ -67,3 +67,8 @@ export const store = {
 export const motion = { calm: store.get('calme', false), set(calm: boolean) { this.calm = calm; store.set('calme', calm || null); document.documentElement.toggleAttribute('data-calme', calm); } };
 document.documentElement.toggleAttribute('data-calme', motion.calm);
 export const plural = (n: number, one: string, many = one + 's') => `${n} ${n > 1 ? many : one}`;
+/** Temps avant une échéance : « 2 j 4 h », « 5 h 12 min », « 8 min ». */
+export function timeLeft(until: number): string {
+  const m = Math.max(0, Math.round((until - Date.now()) / 60000)); if (!m) return 'Échéance atteinte';
+  return m >= 2880 ? `${Math.floor(m / 1440)} j ${Math.floor((m % 1440) / 60)} h` : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+}

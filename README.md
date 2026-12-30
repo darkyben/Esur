@@ -14,6 +14,7 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 
 ## Comptes et historique
 
+- Accueil d'un joueur connu (`drawHome` dans `src/client/main.ts`, `src/client/accueil.ts` et `accueil.css`) : à partir de 1000 px, les parties occupent la grande colonne, celles où il doit jouer en premier et en or ; logo, boutons et clans passent à gauche. En dessous de 1000 px, une seule colonne, inchangée. Un visiteur sans partie garde l'accueil centré.
 - L'accueil propose « Se connecter » et « Créer un compte » (identifiant et mot de passe). On peut aussi jouer avec un simple pseudo. Le compte (pseudo et mot de passe) est facultatif et garde tout ce qui a été joué en invité. Pas d'e-mail : un code de secours, montré une fois, permet de changer un mot de passe oublié.
 - `/classement` : tous les comptes, par victoires puis défaites. Seules comptent les parties en ligne terminées à plusieurs humains ; les comptes nommés « test… » ou « essai… » sont masqués (`isTestName`).
 - `/joueur/<pid>` : profil public d'un compte, ouvert depuis le classement (`GET /api/players/<pid>`, `publicProfile` dans `src/worker/hub.ts`) : rang, statistiques, cartes, face à face et dix dernières parties. Seulement les parties en ligne terminées à plusieurs humains ; jamais de partie en cours, de code de partie ni de code de secours.
