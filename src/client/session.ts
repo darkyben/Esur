@@ -6,6 +6,7 @@ import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
 import { assignColors, recolor, type Look } from '../engine/look';
 import { myLook } from './crest';
+import { early, forget } from './tot';
 import { store } from './ui';
 
 /** Une partie, locale ou en ligne : l'interface ne fait pas la différence. */
@@ -109,8 +110,8 @@ export class LocalSession implements Session {
 // ---------- En ligne ----------
 export class ApiError extends Error { constructor(m: string, public status = 0) { super(m); } }
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  let r: Response;
-  try { r = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); }
+  let r: Response; if (method !== 'GET') forget();
+  try { r = await (method === 'GET' && early(path)) || await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); }
   catch { throw new ApiError('Pas de connexion. Réessaie dans un instant.'); }
   const j = (await r.json().catch(() => null)) as any;
   if (!r.ok) throw new ApiError(j?.error ?? 'Le serveur ne répond pas correctement.', r.status);
@@ -131,7 +132,7 @@ export async function flushSolo() {
 /** Y a-t-il un serveur ? Faux dans la version de démonstration autonome. */
 export async function serverUp(): Promise<{ up: boolean; me: Me | null }> {
   if (import.meta.env.VITE_DEMO) return { up: false, me: null };
-  try { const r = await fetch('/api/me'); if (!r.ok || !r.headers.get('content-type')?.includes('json')) return { up: false, me: null }; return { up: true, me: ((await r.json()) as { me: Me | null }).me }; }
+  try { const r = await (early('/me') ?? fetch('/api/me')); if (!r.ok || !r.headers.get('content-type')?.includes('json')) return { up: false, me: null }; return { up: true, me: ((await r.json()) as { me: Me | null }).me }; }
   catch { return { up: false, me: null }; }
 }
 /** Le mot de passe ne quitte jamais l'appareil : seule une clé dérivée est envoyée. */

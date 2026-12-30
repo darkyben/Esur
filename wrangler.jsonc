@@ -4,7 +4,8 @@
   "name": "esur",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  // Le Worker ne voit que /api et les adresses sans fichier : page du jeu, ou 404 pour un fichier absent (voir src/worker/lost.ts).
+  "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "none", "run_worker_first": ["/api/*"] },
   "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }, { "name": "GAME", "class_name": "Game" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub", "Game"] }],
   "observability": { "enabled": true }

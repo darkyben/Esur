@@ -8,10 +8,12 @@ import { mapPicker } from './rematch';
 import { h, icon, plural, store } from './ui';
 
 /** Les boutons de l'accueil : parcourir les cartes, les peuples et les coffres sans lancer de partie. */
+/** Aussi préchargées par vite.config.ts. */
+export const EXPLORER_ART = ['carte-campagne', 'casque-etendards', 'coffre'] as const;
 export const explorerButtons = (maps: () => void, folks: () => void, chests: () => void) => h('div', { class: 'explore-links' },
-  h('button', { class: 'btn', onclick: maps }, art('carte-campagne', 'zones', 40), 'Voir les cartes'),
-  h('button', { class: 'btn', onclick: folks }, art('casque-etendards', 'user', 40), 'Voir les peuples'),
-  h('button', { class: 'btn', onclick: chests }, art('coffre', 'chest', 40), 'Voir les coffres'));
+  h('button', { class: 'btn', onclick: maps }, art('carte-campagne', 'zones', 40, '', true), 'Voir les cartes'),
+  h('button', { class: 'btn', onclick: folks }, art('casque-etendards', 'user', 40, '', true), 'Voir les peuples'),
+  h('button', { class: 'btn', onclick: chests }, art('coffre', 'chest', 40, '', true), 'Voir les coffres'));
 
 const back = (host: Host) => h('button', { class: 'ib', 'aria-label': 'Retour', onclick: () => { host.go('/'); host.home(); } }, icon('back'));
 export const osmCredit = () => h('p', { class: 'note' }, 'Données : © les contributeurs d’', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL)');

@@ -3,13 +3,14 @@ import { COLORS, crestOf, type ColorId, type Look } from '../engine/look';
 import { h, store } from './ui';
 
 type Bearer = Look & { name: string };
+export const crestSrc = (who: Bearer) => src(crestOf(who.name, who.crest));
 const src = (id: string) => `/blasons/${id}.webp`;
 /**
  * Le blason d'un joueur, avec une pastille à sa couleur pour le repérer sur la carte.
- * La couleur est celle de l'élément parent (`.p0` à `.p4`), ou la préférée du joueur avec `own`.
+ * `now` : dessiné avec la page, sans apparaître après elle. La couleur est celle de l'élément parent (`.p0` à `.p4`), ou la préférée du joueur avec `own`.
  */
-export function crest(who: Bearer, size = 24, own = false): HTMLElement {
-  const id = crestOf(who.name, who.crest), img = h('img', { loading: 'lazy', decoding: 'async', alt: '', onerror: () => img.remove() }); img.src = src(id);
+export function crest(who: Bearer, size = 24, own = false, now = false): HTMLElement {
+  const id = crestOf(who.name, who.crest), img = h('img', { loading: now ? 'eager' : 'lazy', decoding: now ? 'sync' : 'async', alt: '', onerror: () => img.remove() }); img.src = src(id);
   return h('span', { class: `crest${own && !who.color ? ' sans' : ''}`, 'aria-hidden': 'true', style: { '--h': size + 'px', ...(own ? { '--c': who.color ? COLORS[who.color].hex : '#6f7780' } : {}) } }, img);
 }
 

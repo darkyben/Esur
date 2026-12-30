@@ -12,7 +12,7 @@ async function newer(): Promise<number> {
   try {
     const r = await fetch('/', { cache: 'no-store', signal: SLOW() }); if (!r.ok) return 0;
     const html = await r.text(), v = versionOf(html); if (v <= mine()) return 0;
-    // Un fichier absent est remplacé par la page d'accueil, avec un statut 200.
+    // Un fichier absent répond 404 (la page d'accueil avec un statut 200 avant le 2026-12-30).
     const ok = await Promise.all(filesOf(html).map(async (f) => { const x = await fetch(f, { signal: SLOW() }); return x.ok && !x.headers.get('content-type')?.includes('html'); }));
     return ok.every(Boolean) ? v : 0;
   } catch { return 0; }
