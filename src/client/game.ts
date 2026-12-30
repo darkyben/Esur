@@ -27,7 +27,8 @@ export const CARDS: Record<CardType, { name: string; desc: string; pick: string[
   appel: { name: 'Appel aux armes', desc: `Tes territoires vides reçoivent 1 armée chacun, utilisable tout de suite. ${CALL_MAX} au plus, le front d’abord.`, pick: [] },
 };
 type Mode = 'explorer' | 'renforts' | 'ordres';
-const MODES: [Mode, string, string, string][] = [['explorer', 'Explorer', 'eclaireur', 'oeil'], ['renforts', 'Renforts', 'renfort', 'tour'], ['ordres', 'Ordres', 'ordre', 'fleche']];
+/** Mode, nom, pièce sculptée, icône, touche du clavier (A, Z, E : côte à côte en azerty). */
+const MODES: [Mode, string, string, string, string][] = [['explorer', 'Explorer', 'eclaireur', 'oeil', 'a'], ['renforts', 'Renforts', 'renfort', 'tour', 'z'], ['ordres', 'Ordres', 'ordre', 'fleche', 'e']];
 type Tab = 'ordres' | 'zones' | 'cartes' | 'journal' | 'joueurs';
 interface Draft extends Orders { hold: number[] }
 /** À partir de ce stock de renforts, toucher une région ouvre aussi la bulle avec le curseur. */
@@ -279,8 +280,8 @@ export class GameScreen {
     const k = e.key.toLowerCase();
     if (this.edit || this.dep !== null) { if (k === 'escape') return this.cancelBubble(); if (k === 'enter' && !(e.target as HTMLElement).closest('button')) return this.okBubble(); }
     if (k === 'escape') { this.picking = null; this.sel = this.edit = this.region = null; this.tab = null; this.draw(); }
-    else if (this.locked) return;
-    else if (k === '1' || k === '2' || k === '3') this.setMode(MODES[+k - 1][0]);
+    else if (this.locked || e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+A, Ctrl+Z, Ctrl+R restent au navigateur
+    else if (MODES.some((m) => m[4] === k)) this.setMode(MODES.find((m) => m[4] === k)![0]);
     else if (k === 'n' || (k === ' ' && !(e.target as HTMLElement).closest('button'))) { e.preventDefault(); this.next(); }
     else if (k === 'r' && this.phase === 'ordres' && this.sel !== null) this.holdHere();
     else if ((k === 'delete' || k === '0') && this.edit) { this.edit.n = 0; this.trimChains(); this.changed(); }
@@ -361,7 +362,7 @@ export class GameScreen {
     else if (v.offer) kids.push(big('Ton peuple', 'hill', this.askFaction));
     else if (this.locked) kids.push(v.players[this.p.me].alive ? [h('p', { class: 'state' }, h('span', { class: 'wait' }, icon('hourglass', 18)), 'Validé'), big('Modifier', 'back', async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } }, 'undo', this.busy)] : h('p', { class: 'state' }, 'Éliminé'));
     else kids.push(
-      h('div', { class: 'trio modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic, gl], i) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), 'aria-label': label, title: `${label} (touche ${i + 1})`, onclick: () => this.setMode(m) }, glyph(gl, ic, 23)))),
+      h('div', { class: 'trio modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic, gl, cle]) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), 'aria-label': label, title: `${label} (touche ${cle.toUpperCase()})`, onclick: () => this.setMode(m) }, glyph(gl, ic, 23)))),
       h('div', { class: 'pair' }, h('button', { class: 'placed' + (used < b ? ' todo' : ''), title: 'Armées de renfort placées ce tour', onclick: () => this.setMode('renforts') }, h('b', {}, `${used} / ${b}`), h('span', { class: 'mot' }, b > 1 ? 'placées' : 'placée')),
         big('Valider', 'check', this.confirm, 'go', this.busy || !!this.picking)));
     const time = replay || over ? '' : this.timeLeft();
