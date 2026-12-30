@@ -33,6 +33,8 @@ export interface Rematch {
 export const MODE_NAMES: Record<GameMode, string> = { conquete: 'Conquête', collines: 'Trois collines', mission: 'Mission secrète' };
 export const MAX_SEATS = 5;
 export interface GameSummary { code: string; status: Packet['status']; theme: Theme; turn: number; names: string[]; myTurn: boolean; deadline: number | null; /** absents des anciennes parties */ map?: string; mode?: Settings['mode'] }
+/** Une partie qui attend ce joueur. */
+export interface Waiting { code: string; deadline: number | null }
 /** Une invitation reçue, tant que la partie n'a pas commencé. */
 export interface Invite { code: string; by: string; map: string; mode: Settings['mode']; names: string[] }
 /** `id` : identifiant public d'un joueur, sans valeur secrète. */

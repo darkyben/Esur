@@ -10,8 +10,10 @@ import './carte.css';
 import './fantasy.css';
 import './explorer.css';
 import './accueil.css';
+import './attendu.css';
 import { gamesPanel, noGames } from './accueil';
 import { modeArt } from './art';
+import { forgetWaiting, setWaiting, startWaiting, waitingBtn } from './attendu';
 import { crest, paint } from './crest';
 import { cleanLook } from '../engine/look';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
@@ -34,7 +36,7 @@ let up = false, requests = 0, me: Me | null = null, screen: GameScreen | null = 
 const theme = (): Theme => 'fantastique';
 const setTheme = (t: Theme) => { document.documentElement.dataset.theme = t; };
 /** Le joueur de cet appareil. Son apparence est gardée ici pour les parties solo, même sans réseau. */
-const meet = (m: Me | null) => { me = m; store.set('look', m && cleanLook(m)); };
+const meet = (m: Me | null) => { if (m?.name !== me?.name) forgetWaiting(); me = m; store.set('look', m && cleanLook(m)); };
 const go = (path: string) => { if (up) history.pushState(null, '', path); };
 
 /** Barre de menu, en haut de toutes les pages hors partie. */
@@ -42,7 +44,7 @@ function topbar() {
   const item = (label: string, ic: string, gl: string, run: () => void, full = label, on = false, short = label) => h('button', { class: 'nav', 'aria-label': full, title: full, 'aria-current': on && 'page', onclick: run }, glyph(gl, ic, 22), h('span', { class: 'long' }, label), h('span', { class: 'court' }, short));
   return h('header', { class: 'topbar' }, h('button', { class: 'brand', 'aria-label': 'LASTOMBÉ, accueil', onclick: () => { go('/'); home(); } }, 'LASTOMBÉ'),
     h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), h('div', { class: 'navbox pc' }, item('Clans', 'zones', 'ecu', () => openClans(host), 'Clans', location.pathname.startsWith('/clan'))), item('Classement', 'couronne', 'couronne', openRanking, 'Classement', /^\/(classement|joueur\/.*)$/.test(location.pathname)), item('Statistiques', 'list', 'epees', () => openProfile('stats'), 'Statistiques et historique', location.pathname.startsWith('/profil'), 'Stats'), item('Notifications', 'bell', 'cloche', notif, 'Notifications', false, 'Notifs')]),
-    up && (me ? h('button', { class: 'btn small player', title: 'Mon profil', onclick: () => openProfile() }, crest(me, 26, true), h('span', {}, me.name))
+    waitingBtn(), up && (me ? h('button', { class: 'btn small player', title: 'Mon profil', onclick: () => openProfile() }, crest(me, 26, true), h('span', {}, me.name))
       : h('div', { class: 'enter' }, h('button', { class: 'btn small', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn small primary', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))));
 }
 function shell(...kids: any[]) {
@@ -95,7 +97,7 @@ async function drawHome(quiet: boolean) {
   shell(...(dash ? [h('div', { class: 'home-side' }, side), h('div', { class: 'home-main' }, asked, games && wait, list), mine] : side));
   if (!games) fill([]);
   if (games) try {
-    const r = await games; host.setRequests(r.requests);
+    const r = await games; setWaiting(r.games.filter((g) => g.myTurn)); host.setRequests(r.requests);
     if (r.invites.length) asked.replaceChildren(h('h2', {}, plural(r.invites.length, 'invitation')), ...r.invites.map((x) => {
       const el = h('div', { class: 'form invite' }, h('div', { class: 'pic' }, modeArt(x.mode), h('p', {}, h('strong', {}, `${x.by} t’invite`), h('small', {}, [MAPS[x.map]?.name, MODES[x.mode], x.names.length > 1 && 'avec ' + x.names.filter((y) => y !== x.by).join(', ')].filter(Boolean).join(' · ')))),
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => { try { await api('/games/' + x.code + '/invite', 'DELETE'); el.remove(); if (asked.childElementCount === 1) asked.replaceChildren(); } catch (e) { fail(e); } } }, 'Refuser'), h('button', { class: 'btn primary', onclick: () => openGame(x.code) }, 'Rejoindre')));
@@ -109,7 +111,7 @@ async function drawHome(quiet: boolean) {
 }
 
 /** Demande un pseudo si besoin. Aucun mot de passe n'est exigé pour jouer. */
-function identify(then: () => void) {
+function identify(then: () => void | Promise<void>): void | Promise<void> {
   if (me) return then();
   const inp = h('input', { type: 'text', maxlength: 20, autocomplete: 'nickname', 'aria-label': 'Ton pseudo', placeholder: 'Ton pseudo' }) as HTMLInputElement;
   const run = async () => { try { meet((await api<{ me: Me }>('/guest', 'POST', { name: inp.value })).me); void flushSolo(); close(); then(); } catch (e) { fail(e); } };
@@ -167,7 +169,7 @@ function join() {
   inp.focus();
 }
 function openGame(code: string) {
-  identify(async () => {
+  return identify(async () => {
     try { await api('/games/' + code + '/join', 'POST', {}); const ses = await OnlineSession.open(code); go('/g/' + code); if (ses.packet.status === 'lobby') showLobby(ses); else play(ses); }
     catch (e) { fail(e); go('/'); home(); }
   });
@@ -196,6 +198,13 @@ function showLobby(ses: OnlineSession) {
   };
   ses.onGone = () => { toast('Tu n’es plus dans cette partie'); quit(); };
   ses.onChange = draw; draw();
+}
+
+/** Ouvre la prochaine partie qui m'attend, d'où que l'on soit : page, salon ou autre partie. */
+function jump(code: string) {
+  if (lobby) { lobby.onChange = lobby.onGone = () => {}; lobby.close(); lobby = null; }
+  if (screen) { screen.destroy(); screen = null; }
+  return openGame(code);
 }
 
 async function notif() {
@@ -239,7 +248,7 @@ function route() {
 (async () => {
   setTheme(theme()); const s = await serverUp(); up = s.up; if (up) meet(s.me);
   try { resume = JSON.parse(sessionStorage.getItem(RESUME) ?? 'null'); sessionStorage.removeItem(RESUME); } catch { /* idem */ }
-  stayFresh(safe, keep);
+  stayFresh(safe, keep); startWaiting({ on: () => up && !!me, open: jump });
   if (up && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (up) addEventListener('popstate', route);
   // De retour sur l'accueil : invitations et tours ont pu arriver entre-temps.

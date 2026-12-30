@@ -96,6 +96,7 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
   if (path === '/push/key' && M === 'GET') return json({ key: await hub.pushKey() });
   if (path === '/push' && M === 'POST') return reply(await hub.subscribe(user.id, String(body.endpoint ?? '')));
   if (path === '/push' && M === 'DELETE') { await hub.unsubscribe(user.id, String(body.endpoint ?? '')); return json({}); }
+  if (path === '/waiting' && M === 'GET') return json({ waiting: await hub.waitingOf(user.id) });
   if (path === '/games' && M === 'GET') return json({ games: await hub.gamesOf(user.id), invites: await hub.invitesOf(user.id), clans: await hub.clanInvites(user.id), requests: await hub.requestsOf(user.id) });
   if (path === '/friends' && M === 'GET') return json(await hub.friendsOf(user.id));
   if (path === '/friends' && M === 'POST') return reply(await hub.addFriend(user, { name: body.name, id: body.id, link: body.link }, url.origin));
