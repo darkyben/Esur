@@ -1,4 +1,4 @@
-import { chooseFaction, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
+import { DEFAULTS, chooseFaction, createGame, isMap, nextRandom, resolveTurn, sanitize, viewFor, type FactionId, type GameState, type Orders } from '../engine/engine';
 import { addTally, frameOf, newTally, ranks, type Tally } from '../engine/results';
 import { BOT_NAMES, cleanName, type SoloReport, type GameSummary, type ClanInvite, type Invite, type Me, type NewGame, type Packet, type Replay, type Theme } from '../engine/protocol';
 import { filmOf, packTurn, startOf, type Film, type Packed, type Start } from '../engine/film';
@@ -6,6 +6,7 @@ import { chooseMissing } from '../ai/bot';
 import { Minds } from '../ai/minds';
 import { assignColors, recolor, type Look } from '../engine/look';
 import { myLook } from './crest';
+import { needMap } from './cartes';
 import { early, forget } from './tot';
 import { store } from './ui';
 
@@ -40,7 +41,7 @@ export class LocalSession implements Session {
     // Un replay qui ne s'arrête pas juste avant le tour en cours a perdu des tours (mémoire pleine) : on repart d'ici.
     const r = reel(g.id), next = g.state.turn + (g.state.winner !== null ? 1 : 0); this.reel = r && r.from + r.turns.length === next ? r : { ...startOf(g.state), turns: [] }; if (save) this.refresh();
   }
-  static create(n: NewGame, name: string) { return new LocalSession(LocalSession.draw(n, name)); }
+  static async create(n: NewGame, name: string) { await needMap(isMap(n.mapId) ? n.mapId : DEFAULTS.mapId); return new LocalSession(LocalSession.draw(n, name)); }
   private static draw(n: NewGame, name: string): Saved {
     const seed = crypto.getRandomValues(new Int32Array(1))[0], count = Math.min(5, Math.max(2, n.players ?? 4));
     const state = createGame(count, seed, { ...(isMap(n.mapId) ? { mapId: n.mapId } : {}), mode: n.mode, fog: n.fog, factions: n.factions, creep: n.creep !== false });
@@ -49,6 +50,7 @@ export class LocalSession implements Session {
   }
   /** Une partie entière jouée par les IA, y compris à ma place, pour en voir le replay. Elle n'entre ni dans l'historique ni dans les statistiques. */
   static async simulate(n: NewGame, name: string, tell: (turn: number) => void, stop: () => boolean): Promise<LocalSession | null> {
+    await needMap(isMap(n.mapId) ? n.mapId : DEFAULTS.mapId);
     for (;;) { // une partie qui s'enlise n'a pas de fin à montrer : on en lance une autre
       const g = LocalSession.draw(n, name); g.sim = true; g.done = true; const ses = new LocalSession(g, false);
       while (g.state.winner === null && g.state.turn <= 60) { tell(g.state.turn); await new Promise((ok) => setTimeout(ok)); if (stop()) return null; ses.step(null, true); }
@@ -56,7 +58,8 @@ export class LocalSession implements Session {
       g.replay = null; store.set('film:' + g.id, ses.reel); ses.refresh(); return ses;
     }
   }
-  static open(id: string) { const g = localGames().find((x) => x.id === id); if (!g) return null;
+  static async open(id: string) { const map = localGames().find((x) => x.id === id)?.state.settings.mapId; if (!map) return null;
+    await needMap(map); const g = localGames().find((x) => x.id === id); if (!g) return null; // relue après l'attente
     // Le blason ou la couleur ont pu changer depuis : l'IA qui avait cette couleur prend l'ancienne.
     const mine = myLook(), now = g.looks ?? assignColors(g.names.map(() => undefined)).map((color): Look => ({ color }));
     if (g.state.winner === null) g.looks = recolor(now.map((l) => l.color!), 0, mine.color, () => true).map((color, i) => (i ? { ...now[i], color } : { color, crest: mine.crest }));
@@ -146,7 +149,7 @@ export const myGames = () => api<{ games: GameSummary[]; invites: Invite[]; clan
 export class OnlineSession implements Session {
   local = false; onChange = () => {}; /** la partie est annulée, ou l'hôte nous a retiré du salon */ onGone = () => {}; private ws: WebSocket | null = null; private dead = false; private wait = 1000; private timer = 0;
   private constructor(public packet: Packet) { this.connect(); document.addEventListener('visibilitychange', this.wake); }
-  static async open(code: string) { return new OnlineSession(await api<Packet>('/games/' + code)); }
+  static async open(code: string) { const p = await api<Packet>('/games/' + code); await needMap(p.settings.mapId); return new OnlineSession(p); }
   private wake = () => { if (!document.hidden && !this.dead) { this.pull(); if (!this.ws || this.ws.readyState > 1) this.connect(); } };
   private async pull() { try { this.set(await api<Packet>('/games/' + this.packet.code)); } catch (e) { const s = (e as ApiError).status; if (!this.dead && (s === 403 || s === 404)) this.onGone(); /* sinon on réessaiera à la reconnexion */ } }
   private set(p: Packet) { this.packet = p; this.onChange(); }

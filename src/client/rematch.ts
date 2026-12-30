@@ -1,15 +1,16 @@
-import { MAPS, OFFERED } from '../engine/engine';
+import { OFFERED } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
+import { drawShape, mapName, shapeOf } from './cartes';
 import type { Session } from './session';
-import { h, icon, s, toast } from './ui';
+import { h, icon, toast } from './ui';
 
 /** Grille des cartes proposées. */
 export function mapPicker(val: string, set: (id: string) => void) {
   const box = h('div', { class: 'maps', role: 'group', 'aria-label': 'Carte' });
   const draw = () => box.replaceChildren(...OFFERED.map((id) => {
-    const m = MAPS[id], [x0, y0, x1, y1] = m.bbox;
+    const m = shapeOf(id)!;
     return h('button', { type: 'button', class: 'pick' + (val === id ? ' on' : ''), 'aria-pressed': String(val === id), onclick: () => { val = id; set(id); draw(); } },
-      s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, 'aria-hidden': 'true' }, s('path', { d: m.regions.map((r) => r.d).join('') })), h('strong', {}, m.name), h('small', {}, `${m.territories.length} régions, ${m.regions.length} zones`));
+      drawShape(m, undefined, { 'aria-hidden': 'true' }), h('strong', {}, m.name), h('small', {}, `${m.lands} régions, ${m.zones.length} zones`));
   }));
   draw(); return box;
 }
@@ -21,7 +22,7 @@ export function rematchLine(p: Packet, local: boolean): { text: string; button: 
   if (local) return { text: 'Choisis une carte pour la revanche.', button: 'Revanche' };
   if (!r) return { text: '', button: '' };
   const out = r.out.includes(p.me);
-  if (r.code) return out ? { text: 'La revanche se joue sans toi.', button: '' } : { text: `La revanche est lancée : ${MAPS[r.map!].name}.`, button: 'Jouer' };
+  if (r.code) return out ? { text: 'La revanche se joue sans toi.', button: '' } : { text: `La revanche est lancée : ${mapName(r.map!)}.`, button: 'Jouer' };
   if (out) return { text: 'Tu ne rejoues pas.', button: 'Revanche' };
   return { text: r.can ? 'À toi de choisir la carte de la revanche.' : `${r.name} choisit la carte de la revanche.`, button: 'Revanche' };
 }
@@ -44,7 +45,7 @@ export class RematchBox {
     if (this.ses.local) return this.el.replaceChildren(...choose('Revanche : choisis la carte.'));
     if (!r) return this.el.replaceChildren();
     if (r.out.includes(p.me)) return this.el.replaceChildren(h('p', {}, r.code ? 'La revanche se joue sans toi.' : 'Tu ne joues pas la revanche.'), ...(r.code ? [] : [sit(false, 'Finalement, je rejoue')]));
-    if (r.code) return this.el.replaceChildren(h('p', {}, `La revanche est lancée sur la carte ${MAPS[r.map!].name}.`), h('button', { class: 'btn primary big', onclick: () => this.enter(r.code!) }, icon('play', 18), 'Jouer la revanche'));
+    if (r.code) return this.el.replaceChildren(h('p', {}, `La revanche est lancée sur la carte ${mapName(r.map!)}.`), h('button', { class: 'btn primary big', onclick: () => this.enter(r.code!) }, icon('play', 18), 'Jouer la revanche'));
     const alone = p.seats.length - r.out.length < 2 || r.until === null, mine = r.picker === p.me, late = r.until !== null && Date.now() >= r.until;
     this.el.replaceChildren(...(r.can
       ? choose(alone ? 'Revanche : choisis la carte.' : late ? 'La revanche attend une carte. Le premier qui choisit lance la partie pour tout le monde.' : `Revanche : c’est à toi de choisir la carte. La partie repart aussitôt avec les mêmes joueurs.`)

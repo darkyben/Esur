@@ -1,14 +1,9 @@
-import { bretagne } from './maps/bretagne';
-import { bretagne2 } from './maps/bretagne2';
-import { japon } from './maps/japon';
-import { taiwan } from './maps/taiwan';
-import { tremac } from './maps/tremac';
-import { gues } from './maps/gues';
-import { cloitre } from './maps/cloitre';
+import { ALL } from './maps/all';
 import type { CardType, Credit, Decoy, FactionDef, FactionId, GameEvent, GameMode, GameState, Lure, MapDef, Orders, Patch, PlayerState, SeenEvent, Settings, Stuck, View } from './types';
 export * from './types';
 
-export const MAPS: Record<string, MapDef> = { bretagne, bretagne2, japon, taiwan, tremac, gues, cloitre };
+/** Dans la page du jeu, une carte n'y est qu'après `needMap` (src/client/cartes.ts). */
+export const MAPS: Record<string, MapDef> = ALL;
 /** Cartes proposées à la création. La première Bretagne reste dans MAPS pour relire les anciennes parties. */
 export const OFFERED = ['bretagne2', 'japon', 'taiwan', 'tremac', 'gues', 'cloitre'];
 export const isMap = (id: unknown): id is string => typeof id === 'string' && OFFERED.includes(id);

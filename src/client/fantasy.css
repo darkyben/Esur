@@ -64,7 +64,7 @@
   .player .gl { width: 22px; height: 22px; margin-left: -2px; }
   .brand { background: linear-gradient(#fbe3a4 12%, #d9a349 48%, #8f6027 88%); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .logo p { padding-top: 22px; background: url(./fantasy/filet.webp) center top / 200px no-repeat; }
-  .backdrop { background: radial-gradient(120% 90% at 50% 0, #1d262d, #101417 75%); } .bd-land { fill: #2b363c; } .bd-line { stroke: #12171b; }
+  .backdrop { background: radial-gradient(120% 90% at 50% 0, #1d262d, #101417 75%); } .backdrop path { fill: #2b363c; stroke: #12171b; }
   #compte { scroll-margin-top: 84px; }
   .sub { font: 700 27px/1.1 var(--display); }
   .gamerow { padding: 10px 18px; } .gamerow.act { border-image-source: url(./fantasy/badge.webp); border-image-slice: 36 fill; border-image-width: 12px; }

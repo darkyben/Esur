@@ -3,6 +3,7 @@ import type { Film } from '../engine/film';
 import type { Packet } from '../engine/protocol';
 import { setHere, waitingBtn } from './attendu';
 import { art, cardArt, modeArt, folkArt, powerArt } from './art';
+import { needMap } from './cartes';
 import { crest, paint } from './crest';
 import { MapView, type Arrow } from './mapview';
 import { RematchBox, rematchLine } from './rematch';
@@ -859,7 +860,7 @@ export function tell(e: SeenEvent, at: { me: number; who: (p: number) => string;
 /** Ouvre le replay d'une partie finie, au début du tour `turn` s'il est donné. Son code n'est chargé qu'à ce moment. */
 export async function openFilm(load: () => Promise<Film>, turn?: number) {
   if (document.querySelector('.cine')) return; toast('Chargement du replay…');
-  try { const [film, { ReplayScreen }] = await Promise.all([load(), import('./replay')]); document.querySelector('.toast')?.classList.remove('on'); if (!document.querySelector('.cine')) new ReplayScreen(film, turn); }
+  try { const [film, { ReplayScreen }] = await Promise.all([load().then(async (f) => { await needMap(f.settings.mapId); return f; }), import('./replay')]); document.querySelector('.toast')?.classList.remove('on'); if (!document.querySelector('.cine')) new ReplayScreen(film, turn); }
   catch (e) { toast(e instanceof TypeError ? 'Le replay ne s’est pas chargé. Recharge la page et réessaie.' : (e as Error).message); }
 }
 

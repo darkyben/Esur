@@ -2,6 +2,7 @@ import { MAPS } from '../engine/engine';
 import { MODE_NAMES, cleanName, type Archive, type Me, type PastGame, type Profile, type StatScope } from '../engine/protocol';
 import { COLORS } from '../engine/look';
 import { countIn, type Stats } from '../engine/results';
+import { tryMaps } from './cartes';
 import { openFilm } from './game';
 import { disablePush } from './push';
 import type { Film } from '../engine/film';
@@ -150,7 +151,7 @@ export async function profile(host: Host, scope: StatScope = store.get<StatScope
   };
   root.replaceChildren(
     h('section', { class: 'form idcard' }, crest(p.me, 84, true), h('div', { class: 'grow' }, h('strong', {}, p.me.name), h('small', {}, p.me.color ? 'Couleur préférée : ' + COLORS[p.me.color].name.toLowerCase() : 'Aucune couleur préférée'), h('small', {}, `${p.me.account ? 'Compte' : 'Invité'} depuis le ${day(p.since)}`)),
-      h('div', { class: 'row wrap' }, h('button', { class: 'btn primary', onclick: () => dressUp(host, again) }, 'Changer mon blason et ma couleur'), h('button', { class: 'btn', onclick: () => document.getElementById('compte')?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, 'Mon compte'))),
+      h('div', { class: 'row wrap' }, h('button', { class: 'btn' + (p.me.account ? ' primary' : ''), onclick: () => dressUp(host, again) }, 'Changer mon blason et ma couleur'), h('button', { class: 'btn', onclick: () => document.getElementById('compte')?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, 'Mon compte'))),
     ...(p.me.account ? [] : [h('div', { class: 'form' }, h('p', {}, 'Tu joues sans compte : tes parties et tes statistiques ne sont accessibles que depuis ce navigateur.'), h('button', { class: 'btn primary', onclick: () => auth(host, again, 'register') }, 'Créer un compte'), h('button', { class: 'btn', onclick: () => auth(host, again) }, 'J’ai déjà un compte'))]),
     tabs, h('section', { class: 'form', id: 'stats' }, h('h2', {}, 'Statistiques'), stats),
     ...(p.rivals.length ? [h('section', { class: 'form' }, h('h2', {}, 'Face à face'), h('p', { class: 'note' }, 'Qui a fini devant l’autre dans vos parties communes.'), h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Joueur', 'Parties', 'Devant', 'Derrière'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, p.rivals.map((r) => h('tr', {}, h('th', { scope: 'row' }, h('span', { class: 'withcrest' }, crest(r, 26, true), r.name)), h('td', {}, num(r.games)), h('td', {}, num(r.wins)), h('td', {}, num(r.losses)))))))] : []),
@@ -170,6 +171,7 @@ export async function past(host: Host, id: number) {
   host.shell(top('Partie terminée', back), root);
   let game: PastGame, archive: Archive | null, replay: boolean;
   try { ({ game, archive, replay } = await api<{ game: PastGame; archive: Archive | null; replay: boolean }>('/history/' + id)); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message)); return; }
+  if (archive) await tryMaps([archive.map]);
   paint(game.seats); const order = game.seats.map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank), winner = order[0], tally = archive?.tally;
   const why = game.by === 'collines' ? 'en tenant les trois collines' : game.by === 'mission' ? 'en remplissant sa mission secrète' : game.by === 'elimination' ? 'en éliminant tout le monde' : game.by === 'abandon' ? 'par abandon de son dernier adversaire' : '';
   root.replaceChildren(

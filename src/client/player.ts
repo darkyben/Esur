@@ -1,4 +1,4 @@
-import { MAPS } from '../engine/engine';
+import { mapName as nameOf } from './cartes';
 import { COLORS } from '../engine/look';
 import { MODE_NAMES, type PublicProfile } from '../engine/protocol';
 import { banner } from './banner';
@@ -9,7 +9,7 @@ import { rankingPage } from './ranking';
 import { api } from './session';
 import { h, icon, plural } from './ui';
 
-const mapName = (id: string) => MAPS[id]?.name ?? 'Ancienne carte';
+const mapName = (id: string) => nameOf(id, 'Ancienne carte');
 
 /** Profil public d'un compte, ouvert depuis le classement ou par son adresse. */
 export async function playerPage(host: Host, id: string, back = () => { host.go('/classement'); void rankingPage(host); }) {

@@ -1,8 +1,8 @@
-import { MAPS } from '../engine/engine';
 import { MODE_NAMES, type GameSummary } from '../engine/protocol';
 import { modeArt } from './art';
+import { drawShape, mapName, shapeOf } from './cartes';
 import type { localGames } from './session';
-import { h, icon, s, timeLeft } from './ui';
+import { h, icon, timeLeft } from './ui';
 
 type Solo = ReturnType<typeof localGames>[number];
 /** Sur téléphone, une partie est une ligne ; sur PC, une fiche avec sa carte. Les deux textes sont dans la page, accueil.css choisit. */
@@ -10,15 +10,14 @@ const tel = (...x: any[]) => h('span', { class: 'sur-tel' }, x), pc = (...x: any
 
 /** Silhouette de la carte, une teinte par zone. */
 function thumb(id: string | undefined) {
-  const m = id ? MAPS[id] : undefined; if (!m) return h('span', { class: 'gmap' }, icon('zones', 34));
-  const [x0, y0, x1, y1] = m.bbox;
-  return h('span', { class: 'gmap', 'aria-hidden': 'true' }, s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}` }, ...m.regions.map((r, i) => s('path', { d: r.d, class: 'z' + (i % 5) }))));
+  const m = shapeOf(id); if (!m) return h('span', { class: 'gmap' }, icon('zones', 34));
+  return h('span', { class: 'gmap', 'aria-hidden': 'true' }, drawShape(m, (i) => 'z' + (i % 5)));
 }
 
 interface Card { line: string; title: string; map?: string; mode?: GameSummary['mode']; /** sous le nom, sur téléphone */ small: string; /** état, sur PC */ state: string; /** temps restant, sur PC */ left?: string; act?: string; theme: string; run: () => void }
 const card = (c: Card) => h('button', { class: 'gamerow' + (c.act ? ' act' : ''), onclick: c.run }, h('i', { class: 'th ' + c.theme }), thumb(c.map),
   h('span', { class: 'grow' }, h('strong', {}, tel(c.line), pc(c.title)), h('small', { class: 'sur-tel' }, c.small),
-    h('small', { class: 'sur-pc gwhere' }, c.mode && modeArt(c.mode, 24), [c.map && MAPS[c.map]?.name, c.mode && MODE_NAMES[c.mode]].filter(Boolean).join(' · ')),
+    h('small', { class: 'sur-pc gwhere' }, c.mode && modeArt(c.mode, 24), [c.map && mapName(c.map), c.mode && MODE_NAMES[c.mode]].filter(Boolean).join(' · ')),
     h('small', { class: 'sur-pc gstate' }, h('span', {}, c.state), c.left && h('span', { class: 'gleft', title: 'Temps restant pour ce tour' }, icon('hourglass', 15), c.left))),
   c.act && h('em', {}, tel('À toi'), pc(c.act)), icon('next', 16));
 
