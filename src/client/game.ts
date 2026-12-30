@@ -6,7 +6,7 @@ import { crest, paint } from './crest';
 import { MapView, type Arrow } from './mapview';
 import { RematchBox, rematchLine } from './rematch';
 import type { Session } from './session';
-import { glyph, h, icon, modal, motion, plural, store, toast } from './ui';
+import { glyph, h, icon, modal, motion, plural, store, toast, timeLeft } from './ui';
 
 export const CARDS: Record<CardType, { name: string; desc: string; pick: string[] }> = {
   renfort: { name: 'Renfort', desc: '+5 armées à placer ce tour-ci.', pick: [] },
@@ -318,8 +318,7 @@ export class GameScreen {
   // ---------- Rendu ----------
   private timeLeft() {
     const d = this.p.deadline; if (d === null) return this.ses.local ? 'Solo' : 'Sans limite';
-    const m = Math.max(0, Math.round((d - Date.now()) / 60000)); if (!m) return 'Échéance atteinte';
-    return m >= 2880 ? `${Math.floor(m / 1440)} j ${Math.floor((m % 1440) / 60)} h` : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+    return timeLeft(d);
   }
   /** Petit écran : le mode d'emploi passe une seule fois par mode, puis laisse la place à la carte. */
   private hint() {

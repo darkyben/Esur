@@ -9,11 +9,13 @@ import './style.css';
 import './carte.css';
 import './fantasy.css';
 import './explorer.css';
+import './accueil.css';
+import { gamesPanel, noGames } from './accueil';
 import { modeArt } from './art';
 import { crest, paint } from './crest';
 import { cleanLook } from '../engine/look';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
-import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
+import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type GameSummary, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
 import { clanInvite, clanPage, clanRow, clansPage, getClans, joinClan, openClans, openClanStats, picker } from './clans';
 import { acceptLink, friendsPage } from './friends';
@@ -72,31 +74,38 @@ function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => {
   if (at?.code === ses.packet.code) requestAnimationFrame(() => requestAnimationFrame(() => { if (screen === now) now.view.place(at.spot); })); // après le cadrage d'ouverture
 }
 
-async function home() {
+const atHome = () => location.pathname === '/' && !screen && !!document.querySelector('.logo') && !document.querySelector('.veil');
+/** Une fonction sans argument : elle sert telle quelle de réponse aux clics. */
+function home() { return drawHome(false); }
+/** `quiet` : l'accueil est déjà affiché, on attend les nouvelles avant de le redessiner, pour qu'il ne clignote pas. */
+async function drawHome(quiet: boolean) {
   if (renew()) return;
+  const games = up && me ? myGames() : null, clans = up && me ? getClans() : null; clans?.catch(() => {});
+  if (quiet) { try { await games; await clans?.catch(() => {}); } catch { return; } if (!atHome()) return; }
   lobby?.close(); lobby = null;
   const solo = localGames(), list = h('div', { class: 'games' }), asked = h('div', { class: 'games' }), mine = h('div', { class: 'games' });
-  const row = (title: string, sub: string, act: boolean, run: () => void, t: Theme) => h('button', { class: 'gamerow' + (act ? ' act' : ''), onclick: run }, h('i', { class: 'th ' + t }), h('span', { class: 'grow' }, h('strong', {}, title), h('small', {}, sub)), act && h('em', {}, 'À toi'), icon('next', 16));
-  shell(h('div', { class: 'logo' }, h('h1', {}, h('img', { src: logo720, srcset: `${logo720} 720w, ${logo1200} 1200w`, sizes: '(max-width: 640px) 100vw, 600px', width: 1200, height: 702, fetchpriority: 'high', alt: 'LASTOMBÉ, le jeu de baston médiéval' })), h('p', {}, 'Ordres secrets, résolution simultanée. Conquiers la carte avant tes amis.')),
+  const wait = h('p', { class: 'note sur-pc' }, 'Chargement de tes parties…'), dash = !!games || solo.length > 0;
+  const fill = (online: GameSummary[]) => { const all = gamesPanel(me?.name, online, solo, openGame, (id) => { const l = LocalSession.open(id); if (l) play(l); }); list.replaceChildren(...(all.length || !dash ? all : [noGames()])); };
+  const side = [h('div', { class: 'logo' }, h('h1', {}, h('img', { src: logo720, srcset: `${logo720} 720w, ${logo1200} 1200w`, sizes: '(max-width: 640px) 100vw, 600px', width: 1200, height: 702, fetchpriority: 'high', alt: 'LASTOMBÉ, le jeu de baston médiéval' })), h('p', {}, 'Ordres secrets, résolution simultanée. Conquiers la carte avant tes amis.')),
     up && me && !me.account && h('div', { class: 'form signin' }, h('p', {}, `Tu joues en invité sous le nom de ${me.name}. Un compte garde tes parties et tes statistiques.`),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn strong', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))),
     h('div', { class: 'stack' }, h('button', { class: 'btn primary big', onclick: () => create(!up) }, up ? 'Nouvelle partie' : 'Jouer contre l’IA'),
       up && h('button', { class: 'btn big', onclick: () => create(true) }, icon('bot'), 'Jouer en solo contre l’IA'), up && h('button', { class: 'btn big', onclick: join }, 'Rejoindre avec un code')),
-    explorerButtons(() => { go('/cartes'); showMaps(); }, () => { go('/peuples'); showFolks(); }, () => { go('/coffres'); showChests(); }),
-    asked, list, mine);
-  for (const g of solo) list.append(row((g.sim ? 'Simulation contre ' : 'Solo contre ') + g.names.slice(1).join(', '), g.state.winner !== null ? 'Terminée' : `Tour ${g.state.turn}`, false, () => { const l = LocalSession.open(g.id); if (l) play(l); }, g.theme));
-  if (up && me) try {
-    const r = await myGames(); host.setRequests(r.requests);
+    explorerButtons(() => { go('/cartes'); showMaps(); }, () => { go('/peuples'); showFolks(); }, () => { go('/coffres'); showChests(); })];
+  shell(...(dash ? [h('div', { class: 'home-side' }, side), h('div', { class: 'home-main' }, asked, games && wait, list), mine] : side));
+  if (!games) fill([]);
+  if (games) try {
+    const r = await games; host.setRequests(r.requests);
     if (r.invites.length) asked.replaceChildren(h('h2', {}, plural(r.invites.length, 'invitation')), ...r.invites.map((x) => {
       const el = h('div', { class: 'form invite' }, h('div', { class: 'pic' }, modeArt(x.mode), h('p', {}, h('strong', {}, `${x.by} t’invite`), h('small', {}, [MAPS[x.map]?.name, MODES[x.mode], x.names.length > 1 && 'avec ' + x.names.filter((y) => y !== x.by).join(', ')].filter(Boolean).join(' · ')))),
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => { try { await api('/games/' + x.code + '/invite', 'DELETE'); el.remove(); if (asked.childElementCount === 1) asked.replaceChildren(); } catch (e) { fail(e); } } }, 'Refuser'), h('button', { class: 'btn primary', onclick: () => openGame(x.code) }, 'Rejoindre')));
       return el;
     }));
     asked.prepend(...r.clans.map((x) => clanInvite(host, x, () => home())));
-    void getClans().then(({ clans }) => { if (clans.length) mine.replaceChildren(h('h2', {}, clans.length > 1 ? 'Tes clans' : 'Ton clan'), ...clans.map((c) => clanRow(host, c))); }, () => {});
-    for (const g of r.games.reverse()) list.prepend(row(g.names.join(', '), `${g.code} · ${g.status === 'lobby' ? 'en attente de joueurs' : g.status === 'over' ? g.myTurn ? 'choisis la carte de la revanche' : 'terminée' : 'tour ' + g.turn}`, g.myTurn, () => openGame(g.code), g.theme));
-  } catch (e) { fail(e); }
-  if (list.childElementCount) list.prepend(h('h2', {}, 'Tes parties'));
+    void clans!.then(({ clans }) => { if (clans.length) mine.replaceChildren(h('h2', {}, clans.length > 1 ? 'Tes clans' : 'Ton clan'), ...clans.map((c) => clanRow(host, c))); }, () => {});
+    fill(r.games);
+  } catch (e) { fail(e); if (!list.childElementCount && solo.length) fill([]); }
+  wait.remove();
 }
 
 /** Demande un pseudo si besoin. Aucun mot de passe n'est exigé pour jouer. */
@@ -234,7 +243,7 @@ function route() {
   if (up && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (up) addEventListener('popstate', route);
   // De retour sur l'accueil : invitations et tours ont pu arriver entre-temps.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && up && me && location.pathname === '/' && !screen && document.querySelector('.logo') && !document.querySelector('.veil')) home(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && up && me && atHome()) void drawHome(true); });
   if (up && me) void flushSolo();
   const solo = resume?.local && location.pathname === '/' ? LocalSession.open(resume.code) : null; if (solo) play(solo); else route();
 })();
