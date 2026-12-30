@@ -14,6 +14,7 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 
 ## Comptes et historique
 
+- Repère « suis-je attendu » (`src/client/attendu.ts`, ordre des parties dans `suivante.ts`) : le sablier à gauche du nom du joueur, et à côté du menu en partie. En or avec le nombre de parties en ligne qui attendent ses ordres (ou son choix de carte de revanche), gris sinon ; le solo ne compte pas. Un clic ouvre la suivante, échéance la plus proche d'abord, et fait le tour. Le compte vient de `/api/waiting`, relu à chaque page, au retour dans l'app et chaque minute.
 - Accueil d'un joueur connu (`drawHome` dans `src/client/main.ts`, `src/client/accueil.ts` et `accueil.css`) : à partir de 1000 px, les parties occupent la grande colonne, celles où il doit jouer en premier et en or ; logo, boutons et clans passent à gauche. En dessous de 1000 px, une seule colonne, inchangée. Un visiteur sans partie garde l'accueil centré.
 - L'accueil propose « Se connecter » et « Créer un compte » (identifiant et mot de passe). On peut aussi jouer avec un simple pseudo. Le compte (pseudo et mot de passe) est facultatif et garde tout ce qui a été joué en invité. Pas d'e-mail : un code de secours, montré une fois, permet de changer un mot de passe oublié.
 - `/classement` : tous les comptes, par victoires puis défaites. Seules comptent les parties en ligne terminées à plusieurs humains ; les comptes nommés « test… » ou « essai… » sont masqués (`isTestName`).

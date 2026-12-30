@@ -1,0 +1,17 @@
+/* Le repère « suis-je attendu » : gris au repos, plaque d'or et pastille quand une partie attend le joueur. */
+.attendu { position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 44px; border-radius: 8px; border: 1px solid #0c0c0d; background: linear-gradient(#34373c, #24272b); box-shadow: inset 0 1px #ffffff1f; color: #8d8a84; }
+.attendu:hover { filter: brightness(1.15); } .attendu:active { transform: translateY(1px); }
+.attendu.on { border-color: #5d3f10; background: linear-gradient(#f0cb7c, #c28f36 60%, #a87526); box-shadow: inset 0 1px #ffeab5, inset 0 -1px #7a5315, 0 0 14px #e3a94366; color: var(--accent-ink, #2a1a06); }
+.attendu b { position: absolute; top: -6px; right: -7px; min-width: 21px; padding: 0 5px; border-radius: 11px; background: #b3261a; color: #fff; font: 700 13px/21px var(--body); text-align: center; box-shadow: 0 0 0 2px #15181b; pointer-events: none; }
+/* En partie : à côté du menu ; sur téléphone, juste dessous, pour laisser la ligne aux objectifs. */
+.hud-top .attendu { width: 44px; height: 44px; }
+@media (max-width: 999px) { .hud-top { position: relative; } .hud-top .attendu { width: 34px; height: 34px; } .hud-top .attendu .ic { width: 18px; } .hud-top .attendu b { top: -5px; right: auto; left: -8px; min-width: 18px; font-size: 12px; line-height: 18px; } }
+@media (max-width: 480px) { .hud-top .attendu { position: absolute; right: 0; top: 42px; } }
+/* La barre ne se chevauche jamais : le menu garde sa place, c'est le nom du joueur qui se raccourcit. */
+.topbar nav { flex: 1 0 auto; }
+@media (max-width: 480px) { .player { padding: 0 9px !important; } .player span:last-child:not(:first-child) { display: none; } }
+@media (min-width: 641px) and (max-width: 1120px) { .topbar .nav { flex-direction: column; justify-content: center; gap: 2px; padding: 0 9px; font-size: 13px; line-height: 1.15; } }
+@media (max-width: 800px) { .brand { display: none; } }
+@media (min-width: 641px) { .topbar .attendu { margin-right: 6px; } }
+@media (min-width: 481px) and (max-width: 999px) { .hud-top .attendu { margin-left: 10px; } }
+@media (max-width: 350px) { .topbar .nav { padding: 0 4px; } }

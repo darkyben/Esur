@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { isMode } from '../engine/engine';
 import { cleanLook, type Look } from '../engine/look';
-import { cleanName, type Archive, type Clan, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type PublicProfile, type SeatResult, type SoloReport, type StatScope } from '../engine/protocol';
+import { cleanName, type Archive, type Clan, type Friends, type GameSummary, type Invite, type Me, type PastGame, type Profile, type PublicProfile, type SeatResult, type SoloReport, type StatScope, type Waiting } from '../engine/protocol';
 import { isTestName, rankPlayers, statsOf, type Ranked, type ResultRow, type Tally } from '../engine/results';
 import type { ClanStats } from '../engine/clanstats';
 import type { GameDuels } from '../engine/duels';
@@ -206,6 +206,10 @@ export class Hub extends DurableObject<Env> {
   gamesOf(uid: string): GameSummary[] {
     return this.sql.exec<{ summary: string; waiting: number }>('SELECT g.summary, m.waiting FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND g.summary IS NOT NULL AND (g.ended IS NULL OR g.ended > ?) ORDER BY m.waiting DESC, g.created DESC LIMIT 30', uid, Date.now() - 7 * 864e5)
       .toArray().map((r) => ({ ...JSON.parse(r.summary), myTurn: !!r.waiting }));
+  }
+  /** Les parties qui attendent ce joueur, sur la même période que `gamesOf`. Relu souvent : une seule requête. */
+  waitingOf(uid: string): Waiting[] {
+    return this.sql.exec<{ code: string; deadline: number | null }>("SELECT m.code, json_extract(g.summary, '$.deadline') AS deadline FROM members m JOIN games g ON g.code = m.code WHERE m.uid = ? AND m.waiting = 1 AND g.summary IS NOT NULL AND (g.ended IS NULL OR g.ended > ?)", uid, Date.now() - 7 * 864e5).toArray();
   }
 
   // ---------- Amis ----------

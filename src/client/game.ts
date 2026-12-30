@@ -1,6 +1,7 @@
 import { CALL_MAX, CARD_TYPES, COVER_BACK, COVER_COST, CREEP_ARMIES, DEFAULTS, FACTIONS, FUSE_TURNS, HUNT_CHESTS, MAPS, LURE_ARMIES, LURE_TURNS, MISSION_SIZE, NEUTRAL, PACT_ARMIES, PACT_DEBT, PACT_DUE, PLAYABLE, POTATO_COST, SAVE_BACK, SAVE_COST, SAVE_TURNS, UNKNOWN, attackRate, clash, called, cardArmies, fight, guardOf, shardsOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Film } from '../engine/film';
 import type { Packet } from '../engine/protocol';
+import { setHere, waitingBtn } from './attendu';
 import { art, cardArt, modeArt, folkArt, powerArt } from './art';
 import { crest, paint } from './crest';
 import { MapView, type Arrow } from './mapview';
@@ -83,13 +84,13 @@ export class GameScreen {
   get calm() { return !this.busy && !this.sorting && !this.picking && (this.mode === 'plan' || this.waiting); }
   /** De quoi rouvrir la partie au même endroit de la carte. */
   get mark() { return { code: this.p.code, local: this.ses.local, spot: this.view.spot }; }
-  destroy() { this.fold(); this.closeEnd(); this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
+  destroy() { setHere(null); this.ses.onChange = () => {}; this.fold(); this.closeEnd(); this.rp.abort++; this.view.destroy(); clearInterval(this.clock); this.screen.removeEventListener('change', this.reflow); document.removeEventListener('keydown', this.key); this.ses.close(); }
   private follow = (to: string | Session) => { this.closeEnd(); this.destroy(); this.enter(to); };
   private leave = () => { this.destroy(); this.exit(); };
 
   // ---------- Synchronisation avec la partie ----------
   private sync(first = false) {
-    paint(this.p.seats); this.view.recolor();
+    paint(this.p.seats); this.view.recolor(); this.tellHere();
     this.end?.box.draw();
     if (this.p.status === 'lobby' || !this.p.view) return;
     const key = this.p.code + ':' + this.v.turn + ':' + this.p.status;
@@ -117,6 +118,8 @@ export class GameScreen {
     if (!this.v.offer) this.fold();
   }
   private waiting = false;
+  /** Dit au repère « suis-je attendu » si cette partie attend mes ordres. */
+  private tellHere() { const p = this.p; if (!this.ses.local && p.view) setHere({ code: p.code, deadline: p.deadline, mine: p.status === 'playing' ? !!p.view.players[p.me]?.alive && !p.seats[p.me].committed : undefined }); }
   private save() { store.set('draft:' + this.p.code, { key: this.turnKey, d: this.draft }); }
   private mine() { return this.v.owner.flatMap((o, t) => (o === this.p.me ? [t] : [])); }
   /** Cadre mes territoires et leurs voisins. */
@@ -340,7 +343,7 @@ export class GameScreen {
       const o = owner[t], me = o === this.p.me; return h('button', { class: 'hillchip ' + (o < 0 ? 'neutral' : 'p' + o), title: `${mine} : ${this.tn(t)}`, 'aria-label': `${mine}, ${this.tn(t)} : ${o === UNKNOWN ? 'dans le brouillard' : this.who(o)}`, onclick: () => { this.view.center(t); if (this.mode === 'plan' && !this.picking) { this.sel = t; this.edit = null; this.dep = null; this.region = null; this.draw(); } } }, icon(me ? 'check' : 'cible', 17));
     })) : null;
     this.hud.replaceChildren(...[
-      h('div', { class: 'hud-top' }, hills, mission, this.ib('menu', 'Menu de la partie', this.menu)),
+      h('div', { class: 'hud-top' }, hills, mission, waitingBtn(), this.ib('menu', 'Menu de la partie', this.menu)),
       this.wide && h('div', { class: 'seats' }, this.withInfo(this.p.seats.map((s, i) => { const f = v.players[i].faction, secret = v.players[i].hush && this.p.settings.factions; return h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: s.quit ? 'A abandonné' : secret ? 'Son peuple sera révélé à la fin du premier tour' : f !== 'aucun' ? FACTIONS[f].name + ' : ' + FACTIONS[f].desc : undefined },
         crest(s, 24), !secret && f !== 'aucun' && folkArt(f, 26), h('span', { class: 'seat-nom' }, i === this.p.me ? 'Toi' : s.name, secret ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name)), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui', title: 'Ton attaque est plus forte contre lui' }, icon('hill', 14)), v.players[i].potato && h('span', { class: 'lead', role: 'img', 'aria-label': 'a la Patate chaude', title: 'A la Patate chaude' }, icon('patate', 15)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13)); })))].filter((x) => !!x));
   }
