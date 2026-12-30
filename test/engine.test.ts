@@ -350,6 +350,11 @@ describe('ordres illégaux', () => {
     const go = (f: string) => run(board({ rennes: [0, 20], brest: [1, 5] }, { factions: true }, [f, 'aucun']), { moves: [mv('rennes', 'vitre', 19), mv('vitre', 'fougeres', 15), mv('fougeres', 'saintmalo', 9)] }).state;
     expect(go('horde').owner[at('fougeres')]).toBe(0); expect(go('horde').owner[at('saintmalo')]).toBe(NEUTRAL); expect(go('aucun').owner[at('fougeres')]).toBe(NEUTRAL);
   });
+  it('un second ordre de la Horde trop grand part avec les survivants, ou pas du tout si la prise échoue', () => {
+    const go = (def: number) => run(board({ rennes: [0, 20], vitre: [1, def], brest: [1, 5] }, { factions: true, guard: false }, ['horde', 'aucun']), { moves: [mv('rennes', 'vitre', 20), mv('vitre', 'fougeres', 20)] });
+    const won = go(5), sent = won.all.flatMap((e) => (e.k === 'move' ? [e] : [])); expect(won.state.owner[at('fougeres')]).toBe(0); expect(sent[1].n).toBe(20 - sent[0].lostA!); expect(sent[1].n).toBeLessThan(20);
+    const lost = go(60); expect(lost.state.owner[at('vitre')]).toBe(1); expect(lost.state.owner[at('fougeres')]).toBe(NEUTRAL); expect(lost.all.filter((e) => e.k === 'move')).toHaveLength(1); expect(lost.all.some((e) => e.k === 'annule')).toBe(true);
+  });
 });
 describe('les cartes du jeu', () => {
   const links = (m: (typeof MAPS)[string]) => m.territories.reduce((a, t) => a + t.adj.length, 0) / 2;
