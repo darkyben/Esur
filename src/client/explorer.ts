@@ -4,6 +4,7 @@ import { FOLK_SHORT } from './courts';
 import { CARDS } from './game';
 import { MapView } from './mapview';
 import type { Host } from './profile';
+import { needMap } from './cartes';
 import { mapPicker } from './rematch';
 import { h, icon, plural, store } from './ui';
 
@@ -38,7 +39,10 @@ export function mapsPage(host: Host, want: string | undefined, play: (id: string
     view.fit(true, MAPS[id].regions[zone].members); list.scrollTop = 0;
     const row = list.querySelector<HTMLElement>(`[data-zone="${zone}"]`); if (row) list.scrollTop = row.offsetTop - list.offsetTop - 6;
   };
-  const open = () => {
+  const open = async () => {
+    const want = id; if (!MAPS[id]) { list.replaceChildren(); info.replaceChildren(h('p', { class: 'note' }, 'Chargement de la carte…')); }
+    try { await needMap(want); } catch (e) { if (id === want) info.replaceChildren(h('p', {}, (e as Error).message)); return; }
+    if (id !== want || !stage.isConnected) return;
     const m = MAPS[id]; view?.destroy(); stage.replaceChildren(); zone = region = null;
     const v = view = new MapView(stage, m, 'fantastique'); v.pad = { top: 14, bottom: 14, left: 10, right: 10 };
     v.onRegion = pickZone; v.onTap = (t) => { region = t === region ? null : t; zone = null; paint(); };
@@ -49,8 +53,8 @@ export function mapsPage(host: Host, want: string | undefined, play: (id: string
     list.scrollTop = 0; paint(); v.fit(false);
   };
   host.page('explore', h('div', { class: 'explore-head' }, h('div', { class: 'row' }, back(host), h('h1', { class: 'sub grow' }, 'Cartes'), h('button', { class: 'btn primary small', onclick: () => play(id) }, 'Jouer ici')),
-    mapPicker(id, (to) => { if (to === id) return; id = to; if (location.pathname.startsWith('/cartes')) history.replaceState(null, '', '/cartes/' + id); open(); })), stage, h('aside', { class: 'explore-side' }, info, list));
-  open();
+    mapPicker(id, (to) => { if (to === id) return; id = to; if (location.pathname.startsWith('/cartes')) history.replaceState(null, '', '/cartes/' + id); void open(); })), stage, h('aside', { class: 'explore-side' }, info, list));
+  void open();
 }
 
 interface Entry { pic: (size: number) => HTMLElement; name: string; desc: string; /** Quelques mots, pour la liste. */ short?: string; power?: HTMLElement; lore?: string }

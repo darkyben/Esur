@@ -1,11 +1,11 @@
 import type { Waiting } from '../engine/protocol';
 import { api } from './session';
-import { merge, nextOf, type Here } from './suivante';
+import { merge, nextOf, titleFor, type Here } from './suivante';
 import { h, icon, plural, toast } from './ui';
 
 /* Le repère « suis-je attendu » : un sablier en haut à droite de toutes les pages, partie comprise.
    En or avec le nombre de parties qui attendent le joueur, gris s'il n'y en a aucune. Un clic ouvre la suivante. */
-const EVERY = 60_000, FRESH = 5_000;
+const EVERY = 60_000, HIDDEN = 300_000, FRESH = 5_000;
 interface Setup { /** un joueur est connu et le serveur répond */ on: () => boolean; open: (code: string) => unknown }
 let list: Waiting[] = [], at = 0, asked = 0, here: Here | null = null, busy = false, setup: Setup = { on: () => false, open: () => {} };
 
@@ -14,7 +14,11 @@ function dress(b: HTMLElement) {
   b.classList.toggle('on', n > 0); b.title = label; b.setAttribute('aria-label', label);
   b.replaceChildren(icon('hourglass', 21), ...(n ? [h('b', { 'aria-hidden': 'true' }, n > 99 ? '99+' : n)] : []));
 }
-const redraw = () => document.querySelectorAll<HTMLElement>('.attendu').forEach(dress);
+/** Le bouton, et le titre de l'onglet : il se lit aussi depuis un autre onglet. */
+function redraw() {
+  document.querySelectorAll<HTMLElement>('.attendu').forEach(dress);
+  document.title = titleFor(merge(list, here).length);
+}
 /** Le bouton, ou rien sans joueur connu. */
 export function waitingBtn() {
   if (!setup.on()) return null;
@@ -37,9 +41,9 @@ async function next() {
     if (to) await setup.open(to); else toast(l.length ? 'C’est cette partie qui t’attend' : 'Aucune partie ne t’attend pour l’instant');
   } finally { busy = false; }
 }
-/** Relu au retour dans l'app, puis chaque minute tant qu'elle est à l'écran. */
+/** Relu au retour dans l'app, puis chaque minute à l'écran, et toutes les cinq minutes dans un onglet caché, pour son titre. */
 export function startWaiting(s: Setup) {
   setup = s;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
-  setInterval(() => { if (!document.hidden && Date.now() - asked >= EVERY) void refresh(); }, 5000);
+  setInterval(() => { if (Date.now() - asked >= (document.hidden ? HIDDEN : EVERY)) void refresh(); }, 5000);
 }

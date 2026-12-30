@@ -1,5 +1,5 @@
 import './clanstats.css';
-import { FACTIONS, MAPS } from '../engine/engine';
+import { FACTIONS } from '../engine/engine';
 import { ENOUGH, NO_FILTER, keep, reportOf, type Aim, type Bond, type ClanGame, type ClanStats, type Filter, type Relation, type Report } from '../engine/clanstats';
 import { anecdotesOf, recordsOf, type Anecdote, type ClanRecord } from '../engine/records';
 import type { Film } from '../engine/film';
@@ -9,6 +9,7 @@ import { folkArt } from './art';
 import { banner } from './banner';
 import { cardImage, shareImage, sheetImage, type Hero } from './carton';
 import { crest } from './crest';
+import { mapName, tryMaps } from './cartes';
 import { openFilm } from './game';
 import type { Host } from './profile';
 import { api } from './session';
@@ -26,7 +27,6 @@ const METRICS: Record<Metric, [string, string]> = {
 const num = (n: number) => n.toLocaleString('fr-FR'), dec = (n: number, d = 1) => n.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }), pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + ' %' : '–');
 const times = (n: number) => '×' + n.toLocaleString('fr-FR', { maximumFractionDigits: n < 10 ? 1 : 0 });
 const date = (t: number, long = false) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: long ? 'long' : 'short', year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
-const mapName = (id: string) => MAPS[id]?.name ?? id;
 /** Hostile, pacifique ou neutre : ce que disent les choix de cible des deux joueurs réunis. */
 const lean = (r: Relation): 'chaud' | 'froid' | 'neutre' => { const p = r.ab.pick + r.ba.pick, e = r.ab.exp + r.ba.exp; return r.ab.opp + r.ba.opp < ENOUGH.picks || Math.max(r.ab.games, r.ba.games) < ENOUGH.games || !e ? 'neutre' : p / e >= 1.2 ? 'chaud' : p / e <= 0.8 ? 'froid' : 'neutre'; };
 
@@ -36,6 +36,7 @@ export async function clanStatsPage(host: Host, id: string, back: () => void) {
   host.page('home', h('div', { class: 'clst-page' }, h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour au clan', onclick: back }, icon('back')), title), root));
   let data: ClanStats; const load = () => api<ClanStats>(`/clans/${id}/stats`);
   try { data = await load(); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message), h('button', { class: 'btn', onclick: () => clanStatsPage(host, id, back) }, 'Réessayer')); return; }
+  await tryMaps(data.games.map((g) => g.map)); // les records nomment des régions
   if (!root.isConnected) return;
   title.textContent = `Statistiques · ${data.clan.name}`; title.before(banner(data.clan, 44));
   let tab = store.get<Tab>('clan:onglet', 'scores'), metric: Metric = 'hits', filter: Filter = { ...NO_FILTER };

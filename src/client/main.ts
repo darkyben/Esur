@@ -15,9 +15,10 @@ import './attendu.css';
 import { gamesPanel, noGames } from './accueil';
 import { modeArt } from './art';
 import { forgetWaiting, setWaiting, startWaiting, waitingBtn } from './attendu';
+import { drawShape, mapName, shapeOf, warmMaps } from './cartes';
 import { crest, crestSrc, paint } from './crest';
 import { cleanLook } from '../engine/look';
-import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
+import { CREEP_ARMIES, DEFAULTS, isMap } from '../engine/engine';
 import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type GameSummary, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
 import { EXPLORER_ART, chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
 import { clanInvite, clanPage, clanRow, clansPage, getClans, joinClan, openClans, openClanStats, picker } from './clans';
@@ -51,9 +52,8 @@ function topbar() {
 }
 function shell(...kids: any[]) {
   paint();
-  const m = MAPS.bretagne2, [x0, y0, x1, y1] = m.bbox;
   document.documentElement.dataset.theme = theme();
-  document.body.replaceChildren(topbar(), h('main', { class: 'home' }, h('div', { class: 'backdrop', 'aria-hidden': 'true' }, s('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, preserveAspectRatio: 'xMidYMid slice' }, s('path', { d: m.territories.map((t) => t.d).join(''), class: 'bd-land' }), s('path', { d: m.regions.map((r) => r.d).join(''), class: 'bd-line' }))), h('div', { class: 'column' }, kids)));
+  document.body.replaceChildren(topbar(), h('main', { class: 'home' }, h('div', { class: 'backdrop', 'aria-hidden': 'true' }, drawShape(shapeOf('bretagne2')!, undefined, { preserveAspectRatio: 'xMidYMid slice' })), h('div', { class: 'column' }, kids)));
 }
 /** Page qui occupe toute la largeur, sous la barre de menu. */
 function page(cls: string, ...kids: any[]) { paint(); document.documentElement.dataset.theme = theme(); document.body.replaceChildren(topbar(), h('main', { class: cls }, kids)); }
@@ -78,6 +78,12 @@ function play(ses: Session) { lobby = null; screen = new GameScreen(ses, () => {
   if (at?.code === ses.packet.code) requestAnimationFrame(() => requestAnimationFrame(() => { if (screen === now) now.view.place(at.spot); })); // après le cadrage d'ouverture
 }
 
+/** Ouvre une partie solo dès que sa carte est là, sauf si le joueur est parti ailleurs entre-temps. */
+async function begin(p: Promise<LocalSession | null>) {
+  const page = document.querySelector('main');
+  try { const ses = await p; if (ses && !screen && page?.isConnected) play(ses); } catch (e) { fail(e); }
+}
+
 const atHome = () => location.pathname === '/' && !screen && !!document.querySelector('.logo') && !document.querySelector('.veil');
 /** Une fonction sans argument : elle sert telle quelle de réponse aux clics. */
 function home() { return drawHome(false); }
@@ -91,7 +97,7 @@ async function drawHome(quiet: boolean) {
   lobby?.close(); lobby = null;
   const solo = localGames(), list = h('div', { class: 'games' }), asked = h('div', { class: 'games' }), mine = h('div', { class: 'games' });
   const wait = h('p', { class: 'note sur-pc' }, 'Chargement de tes parties…'), dash = !!games || solo.length > 0;
-  const fill = (online: GameSummary[]) => { const all = gamesPanel(me?.name, online, solo, openGame, (id) => { const l = LocalSession.open(id); if (l) play(l); }); list.replaceChildren(...(all.length || !dash ? all : [noGames()])); };
+  const fill = (online: GameSummary[]) => { const all = gamesPanel(me?.name, online, solo, openGame, (id) => void begin(LocalSession.open(id))); list.replaceChildren(...(all.length || !dash ? all : [noGames()])); };
   const side = [h('div', { class: 'logo' }, h('h1', {}, h('img', { src: logo720, srcset: `${logo720} 720w, ${logo1200} 1200w`, sizes: '(max-width: 640px) 100vw, 600px', width: 1200, height: 702, fetchpriority: 'high', decoding: 'sync', alt: 'LASTOMBÉ, le jeu de baston médiéval' })), h('p', {}, 'Ordres secrets, résolution simultanée. Conquiers la carte avant tes amis.')),
     up && me && !me.account && h('div', { class: 'form signin' }, h('p', {}, `Tu joues en invité sous le nom de ${me.name}. Un compte garde tes parties et tes statistiques.`),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn strong', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))),
@@ -100,16 +106,17 @@ async function drawHome(quiet: boolean) {
     explorerButtons(() => { go('/cartes'); showMaps(); }, () => { go('/peuples'); showFolks(); }, () => { go('/coffres'); showChests(); })];
   shell(...(dash ? [h('div', { class: 'home-side' }, side), h('div', { class: 'home-main' }, asked, games && wait, list), mine] : side));
   if (!games) fill([]);
+  warmMaps(solo.slice(0, 1).map((x) => x.state.settings.mapId));
   if (games) try {
     const r = await games; setWaiting(r.games.filter((g) => g.myTurn)); host.setRequests(r.requests);
     if (r.invites.length) asked.replaceChildren(h('h2', {}, plural(r.invites.length, 'invitation')), ...r.invites.map((x) => {
-      const el = h('div', { class: 'form invite' }, h('div', { class: 'pic' }, modeArt(x.mode), h('p', {}, h('strong', {}, `${x.by} t’invite`), h('small', {}, [MAPS[x.map]?.name, MODES[x.mode], x.names.length > 1 && 'avec ' + x.names.filter((y) => y !== x.by).join(', ')].filter(Boolean).join(' · ')))),
+      const el = h('div', { class: 'form invite' }, h('div', { class: 'pic' }, modeArt(x.mode), h('p', {}, h('strong', {}, `${x.by} t’invite`), h('small', {}, [mapName(x.map), MODES[x.mode], x.names.length > 1 && 'avec ' + x.names.filter((y) => y !== x.by).join(', ')].filter(Boolean).join(' · ')))),
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: async () => { try { await api('/games/' + x.code + '/invite', 'DELETE'); el.remove(); if (asked.childElementCount === 1) asked.replaceChildren(); } catch (e) { fail(e); } } }, 'Refuser'), h('button', { class: 'btn primary', onclick: () => openGame(x.code) }, 'Rejoindre')));
       return el;
     }));
     asked.prepend(...r.clans.map((x) => clanInvite(host, x, () => home())));
     void clans!.then(({ clans }) => { if (clans.length) mine.replaceChildren(h('h2', {}, clans.length > 1 ? 'Tes clans' : 'Ton clan'), ...clans.map((c) => clanRow(host, c))); }, () => {});
-    fill(r.games);
+    fill(r.games); warmMaps(r.games.filter((g) => g.map && g.status !== 'over').slice(0, 4).map((g) => g.map!));
   } catch (e) { fail(e); if (!list.childElementCount && solo.length) fill([]); }
   wait.remove();
 }
@@ -135,11 +142,12 @@ function create(solo: boolean, factions = false) {
   const n: NewGame = { mapId: store.get('map', DEFAULTS.mapId), mode: 'conquete', fog: 'normal', theme: theme(), turnHours: 72, factions, creep: true };
   if (!isMap(n.mapId)) n.mapId = DEFAULTS.mapId;
   const credit = h('div'), drawCredit = () => credit.replaceChildren(n.mapId === 'tremac' ? osmCredit() : '');
-  drawCredit(); const maps = h('div', { class: 'field' }, h('span', { class: 'label' }, 'Carte'), mapPicker(n.mapId!, (id) => { n.mapId = id; store.set('map', id); drawCredit(); }), credit);
+  drawCredit(); const maps = h('div', { class: 'field' }, h('span', { class: 'label' }, 'Carte'), mapPicker(n.mapId!, (id) => { n.mapId = id; store.set('map', id); drawCredit(); if (solo) warmMaps([id]); }), credit);
+  if (solo) warmMaps([n.mapId!]);
   const chosen = new Set<string>(), btn = h('button', { class: 'btn primary big' });
   const label = () => { btn.textContent = solo ? 'Commencer' : chosen.size ? `Créer et inviter ${plural(chosen.size, 'joueur')}` : 'Créer la partie'; }; label();
   btn.onclick = () => {
-    if (solo) return play(LocalSession.create(n, me?.name ?? 'Toi'));
+    if (solo) { btn.disabled = true; return void begin(LocalSession.create(n, me?.name ?? 'Toi')).finally(() => { btn.disabled = false; }); }
     identify(async () => { btn.disabled = true; try { const p = await api<Packet>('/games', 'POST', { ...n, friends: [...chosen] }); openGame(p.code); } catch (e) { fail(e); btn.disabled = false; } });
   };
   const help = h('small', { class: 'label' }, MODE_HELP[n.mode]), emblem = h('span', {}, modeArt(n.mode, 56));
@@ -163,7 +171,7 @@ async function simulate(n: NewGame) {
   let stop = false; const line = h('p', { role: 'status' }, 'Tour 1');
   shell(h('div', { class: 'form' }, h('h1', { class: 'sub' }, 'Les IA jouent la partie'), line, h('p', { class: 'note' }, 'L’une d’elles joue sous ton nom. Cette partie ne compte pas dans tes statistiques.'), h('button', { class: 'btn', onclick: () => { stop = true; void home(); } }, 'Annuler')));
   const page = document.querySelector('main');
-  const ses = await LocalSession.simulate(n, me?.name ?? 'Toi', (t) => { line.textContent = 'Tour ' + t; }, () => stop || !page!.isConnected);
+  let ses: LocalSession | null = null; try { ses = await LocalSession.simulate(n, me?.name ?? 'Toi', (t) => { line.textContent = 'Tour ' + t; }, () => stop || !page!.isConnected); } catch (e) { fail(e); return void home(); }
   if (ses) play(ses);
 }
 
@@ -191,7 +199,7 @@ function showLobby(ses: OnlineSession) {
     const p = ses.packet; if (p.status !== 'lobby') { ses.onGone = () => {}; return play(ses); }
     setTheme(p.theme); const n = p.seats.length, wait = p.invited ?? [], alone = p.seats.filter((x) => !x.bot).length === 1;
     shell(h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: quit }, icon('back')), h('h1', { class: 'sub' }, 'Partie ' + p.code)),
-      h('div', { class: 'form' }, h('div', { class: 'pic' }, modeArt(p.settings.mode), h('p', { class: 'note' }, [MAPS[p.settings.mapId].name, MODES[p.settings.mode], p.settings.creep && 'Creeps', p.settings.factions && 'Peuples', p.settings.fog !== 'normal' && 'Brouillard : ' + FOGS.find(([k]) => k === p.settings.fog)![1].toLowerCase(), p.turnHours ? `${p.turnHours / 24} j par tour` : 'Sans limite de temps'].filter(Boolean).join(' · '))),
+      h('div', { class: 'form' }, h('div', { class: 'pic' }, modeArt(p.settings.mode), h('p', { class: 'note' }, [mapName(p.settings.mapId), MODES[p.settings.mode], p.settings.creep && 'Creeps', p.settings.factions && 'Peuples', p.settings.fog !== 'normal' && 'Brouillard : ' + FOGS.find(([k]) => k === p.settings.fog)![1].toLowerCase(), p.turnHours ? `${p.turnHours / 24} j par tour` : 'Sans limite de temps'].filter(Boolean).join(' · '))),
         h('ol', { class: 'lobby' }, p.seats.map((x, i) => h('li', { class: 'p' + i }, crest(x, 36), h('span', { class: 'grow' }, x.name), x.bot && h('small', {}, 'IA'), i === p.me && h('small', {}, 'toi'), p.host && i !== p.me && h('button', { class: 'ib sm', 'aria-label': `Retirer ${x.name}`, onclick: () => act('/remove', 'POST', { seat: i, name: x.name }) }, icon('close', 16)))),
           wait.map((x) => h('li', { class: 'asked' }, h('i', {}), h('span', { class: 'grow' }, x), h('small', {}, 'invité, en attente')))),
         n < MAX_SEATS && h('div', { class: 'row wrap adds' }, h('button', { class: 'btn', onclick: invite }, icon('user'), 'Inviter un ami'), h('button', { class: 'btn', onclick: () => shareGame(p.code) }, icon('share'), 'Partager le lien'), p.host && h('button', { class: 'btn', onclick: () => act('/bot') }, icon('bot'), 'Ajouter une IA')),
@@ -260,5 +268,5 @@ function route() {
   // De retour sur l'accueil : invitations et tours ont pu arriver entre-temps.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && up && me && atHome()) void drawHome(true); });
   if (up && me) void flushSolo();
-  const solo = resume?.local && location.pathname === '/' ? LocalSession.open(resume.code) : null; if (solo) play(solo); else route();
+  const solo = resume?.local && location.pathname === '/' ? await LocalSession.open(resume.code).catch(() => null) : null; if (solo) play(solo); else route();
 })();

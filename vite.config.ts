@@ -27,6 +27,8 @@ const early: Plugin = { name: 'early', transformIndexHtml: { order: 'post', hand
 } } };
 /** Les icônes du menu sont dans la feuille de style : elles s'affichent avec elle, jamais après. */
 const inline = (file: string) => (/fantasy\/glyphe-[a-z]+\.webp$/.test(file) ? true : undefined);
-/** Les cartes pèsent les quatre cinquièmes du code et changent rarement : à part, elles restent en cache d'une mise en ligne à l'autre. */
-const maps = { codeSplitting: { groups: [{ name: 'cartes', test: /src\/engine\/maps\// }] } };
-export default defineConfig({ plugins: demo ? [demoHead, viteSingleFile()] : [version, early], publicDir: demo ? false : 'public', build: { outDir: demo ? 'dist-demo' : 'dist', target: 'es2022', chunkSizeWarningLimit: 1000, ...(demo ? {} : { assetsInlineLimit: inline, rolldownOptions: { output: maps } }) } });
+/** Le moteur du jeu démarre sans carte : chacune est un fichier, chargé à la demande par src/client/cartes.ts. Leur outil commun est à part,
+ *  pour que ces fichiers ne dépendent pas du code et restent en cache d'une mise en ligne à l'autre. */
+const noMaps: Plugin = { name: 'cartes', apply: 'build', enforce: 'pre', resolveId(id, from) { return id === './maps/all' && from?.endsWith('/engine/engine.ts') ? this.resolve('./maps/none', from) : null; } };
+const maps = { codeSplitting: { groups: [{ name: 'grande', test: /src\/engine\/maps\/grande\.ts/ }] } };
+export default defineConfig({ plugins: demo ? [demoHead, viteSingleFile()] : [version, early, noMaps], publicDir: demo ? false : 'public', build: { outDir: demo ? 'dist-demo' : 'dist', target: 'es2022', chunkSizeWarningLimit: demo ? 1000 : 500, ...(demo ? {} : { assetsInlineLimit: inline, rolldownOptions: { output: maps } }) } });

@@ -11,3 +11,5 @@ export function nextOf(l: Waiting[], from?: string): string | null {
   const o = byDeadline(l).map((x) => x.code), i = from ? o.indexOf(from) : -1, to = o[(i + 1) % o.length];
   return !to || to === from ? null : to;
 }
+/** Le titre de l'onglet. */
+export const titleFor = (n: number) => (n ? `(${n}) À toi de jouer · LASTOMBÉ` : 'LASTOMBÉ');
