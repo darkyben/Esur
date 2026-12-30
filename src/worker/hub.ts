@@ -7,6 +7,7 @@ import type { ClanStats } from '../engine/clanstats';
 import type { GameDuels } from '../engine/duels';
 import { Clans } from './clans';
 import { ClanStatsStore } from './clanstats';
+import { guestToLink } from './rattachement';
 import { hex, sha, type Env, type Res } from './index';
 
 export interface User { id: string; name: string; account: boolean; /** blason et couleur choisis */ look: Look }
@@ -59,6 +60,19 @@ export class Hub extends DurableObject<Env> {
     this.addColumn('users', 'pid', 'TEXT'); this.addColumn('users', 'link', 'TEXT');
     this.addColumn('users', 'recovery', 'TEXT'); if (this.addColumn('games', 'ended', 'INTEGER')) this.sql.exec("UPDATE games SET ended = created WHERE json_extract(summary, '$.status') = 'over'");
     this.clans = new Clans(this.sql, (uids, title, body, url) => this.tell(uids, title, body, url, 'clans')); this.clans.bzh(); this.fights = new ClanStatsStore(this.sql);
+    this.ctx.waitUntil(this.linkGuest());
+  }
+  /** Rattachement exceptionnel (rattachement.ts). Les parties restant à prévenir sont gardées : un échec est retenté au prochain démarrage. */
+  private async linkGuest() {
+    const key = 'rattachement', done = this.one('SELECT 1 AS x FROM kv WHERE k = ?', key), found = done ? null : guestToLink(this.sql), save = (v: unknown) => this.sql.exec('INSERT OR REPLACE INTO kv VALUES (?, ?)', key, JSON.stringify(v));
+    if (found) save({ ...found, codes: this.absorb(found.from, found.to) });
+    const kept = this.one<{ v: string }>('SELECT v FROM kv WHERE k = ?', key); if (!kept) return;
+    const job = JSON.parse(kept.v) as { from: string; to: string; codes: string[] };
+    for (const code of [...job.codes]) {
+      const u = this.cred(job.to); if (!u) return;
+      try { await this.env.GAME.getByName(code).reseat(job.from, job.to, u.name, cleanLook(u)); job.codes = job.codes.filter((c) => c !== code); save(job); }
+      catch (e) { console.error(JSON.stringify({ rattachement: code, erreur: String(e) })); }
+    }
   }
   /** L'adresse du jeu, pour signer les notifications envoyées hors d'une requête de partie. */
   private site = 'https://esur.darky-ben.workers.dev';
