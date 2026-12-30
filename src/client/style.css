@@ -1,8 +1,12 @@
+/* Remplaçantes des polices du jeu, à leurs dimensions : si une police tarde, les boutons ne changent pas de taille à son arrivée. */
+@font-face { font-family: 'Barlow Repli'; font-weight: 500; src: local('Arial'), local('Liberation Sans'), local('Roboto'); size-adjust: 87.7%; ascent-override: 114%; descent-override: 22.8%; line-gap-override: 0%; }
+@font-face { font-family: 'Barlow Repli'; font-weight: 700; src: local('Arial Bold'), local('Liberation Sans Bold'), local('Roboto Bold'); size-adjust: 84.1%; ascent-override: 118.9%; descent-override: 23.8%; line-gap-override: 0%; }
+@font-face { font-family: 'Aleo Repli'; font-weight: 700; src: local('Times New Roman Bold'), local('Liberation Serif Bold'), local('Noto Serif Bold'); size-adjust: 109.3%; ascent-override: 82.8%; descent-override: 27%; line-gap-override: 0%; }
 :root {
   --p0: #cf3f36; --p1: #e2a72e; --p2: #3d84d9; --p3: #9b5fd0; --p4: #1fa595;
   --sea: #0e2a33; --shelf: #1a4450; --shelf2: #143742; --land: #8b8a6c; --land-line: #5d5d48; --region: #1c211b; --fog-a: #37423f; --fog-b: #2e3836;
   --bg: #0e2a33; --panel: #17231f; --panel2: #223029; --line: #3c4d43; --ink: #f3ecda; --dim: #b3b9a6; --accent: #e8b94a; --accent-ink: #251a04; --ok: #9bd07a; --ko: #ff9a80; --mid: #ffd27a;
-  --display: 'Aleo', Georgia, serif; --body: 'Barlow Semi Condensed', system-ui, sans-serif; --logo: var(--display); --r: 9px; --num: 700;
+  --display: 'Aleo', 'Aleo Repli', Georgia, serif; --body: 'Barlow Semi Condensed', 'Barlow Repli', system-ui, sans-serif; --logo: var(--display); --r: 9px; --num: 700;
   color-scheme: dark;
 }
 [data-theme='spatial'] {

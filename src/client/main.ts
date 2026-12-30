@@ -1,5 +1,6 @@
 import logo720 from './fantasy/logo-720.webp';
 import logo1200 from './fantasy/logo-1200.webp';
+import cadre from './fantasy/cadre.webp';
 import '@fontsource/aleo/latin-700.css';
 import '@fontsource/barlow-semi-condensed/latin-500.css';
 import '@fontsource/barlow-semi-condensed/latin-700.css';
@@ -14,11 +15,11 @@ import './attendu.css';
 import { gamesPanel, noGames } from './accueil';
 import { modeArt } from './art';
 import { forgetWaiting, setWaiting, startWaiting, waitingBtn } from './attendu';
-import { crest, paint } from './crest';
+import { crest, crestSrc, paint } from './crest';
 import { cleanLook } from '../engine/look';
 import { CREEP_ARMIES, DEFAULTS, MAPS, isMap } from '../engine/engine';
 import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type GameSummary, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
-import { chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
+import { EXPLORER_ART, chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
 import { clanInvite, clanPage, clanRow, clansPage, getClans, joinClan, openClans, openClanStats, picker } from './clans';
 import { acceptLink, friendsPage } from './friends';
 import { GameScreen, rules, shareGame } from './game';
@@ -27,6 +28,7 @@ import { mapPicker } from './rematch';
 import { playerPage } from './player';
 import { rankingPage } from './ranking';
 import { LocalSession, OnlineSession, api, flushSolo, localGames, myGames, serverUp, type Session } from './session';
+import { atMost, ready } from './tot';
 import { glyph, h, icon, modal, plural, s, store, toast } from './ui';
 import { renew, stayFresh } from './update';
 import { disablePush, enablePush, pushState } from './push';
@@ -44,7 +46,7 @@ function topbar() {
   const item = (label: string, ic: string, gl: string, run: () => void, full = label, on = false, short = label) => h('button', { class: 'nav', 'aria-label': full, title: full, 'aria-current': on && 'page', onclick: run }, glyph(gl, ic, 22), h('span', { class: 'long' }, label), h('span', { class: 'court' }, short));
   return h('header', { class: 'topbar' }, h('button', { class: 'brand', 'aria-label': 'LASTOMBÉ, accueil', onclick: () => { go('/'); home(); } }, 'LASTOMBÉ'),
     h('nav', { 'aria-label': 'Menu' }, item('Règles', 'log', 'rouleau', () => rules()), up && me && [h('div', { class: 'navbox' }, item('Amis', 'user', 'drapeau', openFriends, requests ? `Amis, ${plural(requests, 'demande')} en attente` : 'Amis', location.pathname === '/amis'), requests > 0 && h('b', { class: 'dotnum', 'aria-hidden': 'true' }, requests)), h('div', { class: 'navbox pc' }, item('Clans', 'zones', 'ecu', () => openClans(host), 'Clans', location.pathname.startsWith('/clan'))), item('Classement', 'couronne', 'couronne', openRanking, 'Classement', /^\/(classement|joueur\/.*)$/.test(location.pathname)), item('Statistiques', 'list', 'epees', () => openProfile('stats'), 'Statistiques et historique', location.pathname.startsWith('/profil'), 'Stats'), item('Notifications', 'bell', 'cloche', notif, 'Notifications', false, 'Notifs')]),
-    waitingBtn(), up && (me ? h('button', { class: 'btn small player', title: 'Mon profil', onclick: () => openProfile() }, crest(me, 26, true), h('span', {}, me.name))
+    waitingBtn(), up && (me ? h('button', { class: 'btn small player', title: 'Mon profil', onclick: () => openProfile() }, crest(me, 26, true, true), h('span', {}, me.name))
       : h('div', { class: 'enter' }, h('button', { class: 'btn small', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn small primary', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))));
 }
 function shell(...kids: any[]) {
@@ -84,11 +86,13 @@ async function drawHome(quiet: boolean) {
   if (renew()) return;
   const games = up && me ? myGames() : null, clans = up && me ? getClans() : null; clans?.catch(() => {});
   if (quiet) { try { await games; await clans?.catch(() => {}); } catch { return; } if (!atHome()) return; }
+  // Au tout premier affichage, l'écran est encore vide : on laisse un instant aux parties pour arriver avec le reste.
+  if (games && !document.body.querySelector('main')) { void games.then((r) => setWaiting(r.games.filter((g) => g.myTurn)), () => {}); await atMost(500, Promise.all([games, clans])); if (screen || document.body.querySelector('main')) return; }
   lobby?.close(); lobby = null;
   const solo = localGames(), list = h('div', { class: 'games' }), asked = h('div', { class: 'games' }), mine = h('div', { class: 'games' });
   const wait = h('p', { class: 'note sur-pc' }, 'Chargement de tes parties…'), dash = !!games || solo.length > 0;
   const fill = (online: GameSummary[]) => { const all = gamesPanel(me?.name, online, solo, openGame, (id) => { const l = LocalSession.open(id); if (l) play(l); }); list.replaceChildren(...(all.length || !dash ? all : [noGames()])); };
-  const side = [h('div', { class: 'logo' }, h('h1', {}, h('img', { src: logo720, srcset: `${logo720} 720w, ${logo1200} 1200w`, sizes: '(max-width: 640px) 100vw, 600px', width: 1200, height: 702, fetchpriority: 'high', alt: 'LASTOMBÉ, le jeu de baston médiéval' })), h('p', {}, 'Ordres secrets, résolution simultanée. Conquiers la carte avant tes amis.')),
+  const side = [h('div', { class: 'logo' }, h('h1', {}, h('img', { src: logo720, srcset: `${logo720} 720w, ${logo1200} 1200w`, sizes: '(max-width: 640px) 100vw, 600px', width: 1200, height: 702, fetchpriority: 'high', decoding: 'sync', alt: 'LASTOMBÉ, le jeu de baston médiéval' })), h('p', {}, 'Ordres secrets, résolution simultanée. Conquiers la carte avant tes amis.')),
     up && me && !me.account && h('div', { class: 'form signin' }, h('p', {}, `Tu joues en invité sous le nom de ${me.name}. Un compte garde tes parties et tes statistiques.`),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => auth(host, home) }, 'Se connecter'), h('button', { class: 'btn strong', onclick: () => auth(host, home, 'register') }, 'Créer un compte'))),
     h('div', { class: 'stack' }, h('button', { class: 'btn primary big', onclick: () => create(!up) }, up ? 'Nouvelle partie' : 'Jouer contre l’IA'),
@@ -246,7 +250,9 @@ function route() {
   if (up && m) openGame(m[1].toUpperCase()); else home();
 }
 (async () => {
-  setTheme(theme()); const s = await serverUp(); up = s.up; if (up) meet(s.me);
+  setTheme(theme()); const pics = ready([cadre, ...(location.pathname === '/' ? EXPLORER_ART.map((x) => `/icones/${x}.webp`) : [])]);
+  const s = await serverUp(); up = s.up; if (up) meet(s.me);
+  await Promise.all([pics, me && atMost(300, Object.assign(new Image(), { src: crestSrc(me) }).decode())]);
   try { resume = JSON.parse(sessionStorage.getItem(RESUME) ?? 'null'); sessionStorage.removeItem(RESUME); } catch { /* idem */ }
   stayFresh(safe, keep); startWaiting({ on: () => up && !!me, open: jump });
   if (up && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

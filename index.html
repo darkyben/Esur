@@ -3,9 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0e2a33">
+<meta name="theme-color" content="#22262b">
 <title>LASTOMBÉ</title>
 <meta name="description" content="Jeu de conquête asynchrone à ordres simultanés, entre amis.">
+<meta property="og:type" content="website"><meta property="og:site_name" content="LASTOMBÉ"><meta property="og:locale" content="fr_FR">
+<meta property="og:title" content="LASTOMBÉ, le jeu de baston médiéval"><meta property="og:description" content="Ordres secrets, résolution simultanée. Conquiers la carte avant tes amis.">
+<meta property="og:image" content="https://esur.darky-ben.workers.dev/partage.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
+<style>html { background: #12171b; color-scheme: dark; }</style>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-192.png">
 <script>
@@ -33,7 +37,7 @@
   }
   addEventListener('error', function (e) { var el = e.target; if (el && (el.tagName === 'SCRIPT' || (el.tagName === 'LINK' && el.rel === 'stylesheet'))) missing(); }, true);
   addEventListener('load', function () {
-    /* Un style remplacé par une page HTML ne déclenche pas d'erreur : on regarde si une variable de style.css est là. */
+    /* Au cas où un style serait remplacé par une page HTML, ce qui ne déclenche pas d'erreur : on regarde si une variable de style.css est là. */
     if (!getComputedStyle(document.documentElement).getPropertyValue('--panel')) missing();
     if (!failed) try { sessionStorage.removeItem(KEY); } catch (_) {}
   });

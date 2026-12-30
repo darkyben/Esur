@@ -4,11 +4,12 @@ import type { GameDuels } from '../engine/duels';
 import type { Game } from './game';
 import type { Hub, User } from './hub';
 import type { Res } from './res';
+import { lost } from './lost';
 export { Game } from './game';
 export { Hub } from './hub';
 export type { Res } from './res';
 
-export interface Env { HUB: DurableObjectNamespace<Hub>; GAME: DurableObjectNamespace<Game> }
+export interface Env { HUB: DurableObjectNamespace<Hub>; GAME: DurableObjectNamespace<Game>; ASSETS: Fetcher }
 
 const COOKIE = 'esur';
 const json = (v: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(v, { status, headers: { 'cache-control': 'no-store', ...headers } });
@@ -21,6 +22,7 @@ export const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map(
 export default {
   async fetch(req, env): Promise<Response> {
     const url = new URL(req.url), path = url.pathname.replace(/^\/api/, '');
+    if (!/^\/api(\/|$)/.test(url.pathname)) return lost(req, env, url);
     try {
       return await handle(req, env, url, path);
     } catch (e) {

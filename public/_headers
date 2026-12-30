@@ -1,5 +1,17 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: frame-ancestors 'self'
+
+# Le nom de ces fichiers change avec leur contenu : inutile de les redemander.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
 /icones/*
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
 
 /blasons/*
-  Cache-Control: public, max-age=604800
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/bannieres/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000

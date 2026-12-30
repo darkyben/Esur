@@ -3,9 +3,9 @@ import type { Icone } from './icones';
 import { h, icon } from './ui';
 
 /** Icône de la banque (voir docs/icones.md). Le thème spatial, ou une image absente, montre l'icône au trait à la place.
- *  L'image n'est demandée au serveur que lorsqu'elle s'affiche. */
-export function art(name: Icone, line: string, size = 44, cls = ''): HTMLElement {
-  const img = h('img', { loading: 'lazy', decoding: 'async', alt: '', width: size, height: size, onerror: () => { img.remove(); el.classList.remove('art'); } });
+ *  L'image n'est demandée au serveur que lorsqu'elle s'affiche, sauf avec `now` : elle est alors dessinée avec la page. */
+export function art(name: Icone, line: string, size = 44, cls = '', now = false): HTMLElement {
+  const img = h('img', { loading: now ? 'eager' : 'lazy', decoding: now ? 'sync' : 'async', alt: '', width: size, height: size, onerror: () => { img.remove(); el.classList.remove('art'); } });
   img.src = `/icones/${name}.webp`; // après « loading », sinon le navigateur charge tout de suite
   const el = h('b', { class: 'cardic art ' + cls, 'aria-hidden': 'true', style: { '--art': size + 'px' } }, img, icon(line, Math.round(size * .55)));
   return el;

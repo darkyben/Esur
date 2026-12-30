@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /api/
+Disallow: /g/
+Disallow: /ami/
+Disallow: /clan/
+Disallow: /profil
+Disallow: /joueur/
