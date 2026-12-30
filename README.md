@@ -38,6 +38,17 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 - `src/client/carton.ts` : les images à partager (carnet du clan, record, anecdote, dossier), dessinées dans le navigateur.
 - Les parties d'avant le replay (28 décembre 2026) comptent dans les scores, les peuples et les cartes, pas dans les rivalités.
 
+## Abandon
+
+`surrender` (`src/engine/abandon.ts`), appelé par `resign` de l'objet `Game`, tout de suite et non à la fin du tour.
+
+- S'il ne reste qu'un autre joueur en jeu (partie à deux, ou les autres déjà sortis) : la partie s'arrête, il gagne (`winBy: 'abandon'`). Une IA compte comme un joueur.
+- Sinon : les régions redeviennent neutres avec leurs armées, 2 à la place de 0. Le joueur garde sa place en spectateur (`quit.watch`) et voit tout, comme un éliminé. Les ordres déjà validés par les autres restent valables.
+- S'il ne reste que des IA, elles finissent la partie aussitôt.
+- L'événement `abandon` ouvre la résolution suivante, dans le journal et dans le replay (clé `gone` en attendant).
+- Avant le 2026-12-30, une IA reprenait la place : ces abandons (`quit` sans `watch`) gardent leur ancien effet.
+- En solo, abandonner efface la partie, comme avant.
+
 ## Revanche
 
 À la fin d'une partie, le perdant choisit la carte et la revanche démarre aussitôt : mêmes réglages, mêmes joueurs, mêmes IA. Le perdant est le premier joueur éliminé ou parti (`losersFirst` dans `src/engine/results.ts`), sinon le plus petit score. Un joueur qui a abandonné retrouve l'accès à la partie une fois qu'elle est finie. Sans choix au bout de 12 h (`REMATCH_HOURS`), tout le monde peut choisir ; « Je ne rejoue pas » passe la main au perdant suivant et retire la place. Tout est dans `meta.rematch` de l'objet `Game` ; la nouvelle partie est ouverte par `relaunch`.

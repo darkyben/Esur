@@ -171,7 +171,7 @@ export async function past(host: Host, id: number) {
   let game: PastGame, archive: Archive | null, replay: boolean;
   try { ({ game, archive, replay } = await api<{ game: PastGame; archive: Archive | null; replay: boolean }>('/history/' + id)); } catch (e) { root.replaceChildren(h('p', {}, (e as Error).message)); return; }
   paint(game.seats); const order = game.seats.map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank), winner = order[0], tally = archive?.tally;
-  const why = game.by === 'collines' ? 'en tenant les trois collines' : game.by === 'mission' ? 'en remplissant sa mission secrète' : game.by === 'elimination' ? 'en éliminant tout le monde' : '';
+  const why = game.by === 'collines' ? 'en tenant les trois collines' : game.by === 'mission' ? 'en remplissant sa mission secrète' : game.by === 'elimination' ? 'en éliminant tout le monde' : game.by === 'abandon' ? 'par abandon de son dernier adversaire' : '';
   root.replaceChildren(
     h('section', { class: 'form' }, h('div', {}, h('strong', { class: 'big' }, outcome(game)), h('p', { class: 'note' }, `${winner.me && !game.quit ? 'Tu l’emportes' : winner.rank === 1 && game.by ? `${winner.name}${winner.quit ? ' (repris par l’IA)' : ''} l’emporte` : 'Partie arrêtée'}${game.by && why ? ' ' + why : ''}. ${MODES[game.mode] ?? game.mode}, ${plural(game.turns, 'tour')}, ${day(game.ended)}.`)),
       h('div', { class: 'scroll' }, h('table', { class: 'tbl board' }, h('thead', {}, h('tr', {}, ['Joueur', ...(tally ? ['Prises', 'Tuées', 'Pertes', 'Coffres'] : [])].map((x) => h('th', { scope: 'col' }, x)))),

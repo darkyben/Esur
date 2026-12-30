@@ -318,7 +318,7 @@ export class Hub extends DurableObject<Env> {
     return { me: { name: u.name, account: !!u.login, ...cleanLook(u) }, since: u.created, recovery: !!u.recovery, rivals,
       stats: { tous: statsOf(rows), amis: statsOf(rows.filter((r) => r.humans > 1)), ia: statsOf(rows.filter((r) => r.humans === 1)) } };
   }
-  private rowsOf(uid: string) { return this.sql.exec('SELECT ended, humans, players, mode, turns, rank, won, quit, conquests, destroyed, lost, chests FROM results WHERE uid = ? ORDER BY ended, id', uid).toArray().map((r) => ({ ...r, won: !!r.won, quit: !!r.quit }) as unknown as ResultRow); }
+  private rowsOf(uid: string) { return this.sql.exec('SELECT ended, humans, players, mode, turns, rank, won, quit, conquests, destroyed, lost, chests, by FROM results WHERE uid = ? ORDER BY ended, id', uid).toArray().map((r) => ({ ...r, won: !!r.won, quit: !!r.quit }) as unknown as ResultRow); }
   /** Bilan face à chaque joueur : qui a fini devant l'autre dans les parties communes. */
   private rivalsOf(uid: string) {
     return this.sql.exec<Dressed & { uid: string; pid: string | null; account: number; name: string; games: number; wins: number; losses: number }>(`SELECT u.id AS uid, u.pid, u.login IS NOT NULL AS account, u.name, u.crest, u.color, COUNT(*) AS games, SUM(a.quit < b.quit OR (a.quit = b.quit AND a.rank < b.rank)) AS wins, SUM(a.quit > b.quit OR (a.quit = b.quit AND a.rank > b.rank)) AS losses

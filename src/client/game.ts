@@ -106,9 +106,13 @@ export class GameScreen {
       }
       this.mode = 'plan'; this.draw();
       if (first) requestAnimationFrame(() => { this.home(false); if (this.p.status === 'over' && !this.p.rematch?.out.includes(this.p.me)) { this.view.fit(false); this.openEnd(); } });
+      // La partie s'est arrêtée sur un abandon : aucune résolution à regarder avant la fenêtre de fin.
+      if (!first && this.p.status === 'over') { this.view.fit(); this.openEnd(); }
       if (this.v.offer) this.askFaction(); else { this.fold(); this.brief(); }
       return;
     }
+    // Un abandon rend des régions neutres en plein tour : un peuple peut y perdre des renforts déjà placés.
+    if (!this.locked && this.left() < 0) { this.fitBudget(); this.trim(); this.save(); }
     if (this.mode === 'plan') this.draw(); else this.drawHud();
     if (!this.v.offer) this.fold();
   }
@@ -122,6 +126,8 @@ export class GameScreen {
     this.view.pad = this.wide ? { top: H.height + 10, bottom: d.height + 34, left: I.right + 10, right: 340 } : innerWidth > innerHeight ? { top: H.height + 4, bottom: d.height + 6, left: I.right + 4, right: 30 } : { top: Math.max(H.height, I.bottom) + 6, bottom: d.height + 6, left: 0, right: 0 };
     this.root.style.setProperty('--dock', d.height + 'px');
   }
+  /** J'ai abandonné : je regarde la suite sans brouillard. */
+  private get quit() { return !!this.p.seats[this.p.me]?.quit; }
   get locked() { return !!this.v.offer || this.p.seats[this.p.me]?.committed || this.p.status === 'over' || !this.v.players[this.p.me]?.alive; }
 
   // ---------- Calculs de planification ----------
@@ -255,10 +261,12 @@ export class GameScreen {
     if (!CARDS[c.type].pick.length) { this.draft.cards.push({ id: c.id }); toast('Carte jouée : ' + CARDS[c.type].name); if (gain > 0) { this.phase = 'renforts'; } this.tab = null; return this.changed(); }
     this.picking = { card: c, got: [] }; this.tab = null; this.sel = this.edit = this.dep = null; this.draw(); this.view.fit();
   }
-  private cancelCard(id: number) { this.draft.cards = this.draft.cards.filter((c) => c.id !== id); while (this.left() < 0) {
+  private cancelCard(id: number) { this.draft.cards = this.draft.cards.filter((c) => c.id !== id); this.fitBudget(); this.trim(); this.changed(); }
+  /** Retire des renforts, puis des cartes payantes, tant que le total dépasse ce que j'ai. */
+  private fitBudget() { while (this.left() < 0) {
     const d = this.draft.deploy.at(-1); if (d) { this.setDeploy(d.t, d.n + Math.max(this.left(), -d.n)); continue; }
     const paid = this.draft.cards.filter((c) => cardArmies(this.p.settings, this.typeOf(c.id)) < 0).pop(); if (!paid) break; this.draft.cards = this.draft.cards.filter((c) => c !== paid); // plus de quoi payer cette carte
-  } this.trim(); this.changed(); }
+  } }
   private pickable() { return this.pickableFor(this.picking!.card, this.picking!.got); }
   private pickableFor(card: Card, got: number[]): Set<number> {
     const own = new Set(this.mine()), aimed = new Set(this.planned(card.type).map((c) => c.target!)), T = this.map.territories;
@@ -329,7 +337,7 @@ export class GameScreen {
     })) : null;
     this.hud.replaceChildren(...[
       h('div', { class: 'hud-top' }, hills, mission, this.ib('menu', 'Menu de la partie', this.menu)),
-      this.wide && h('div', { class: 'seats' }, this.withInfo(this.p.seats.map((s, i) => { const f = v.players[i].faction, secret = v.players[i].hush && this.p.settings.factions; return h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: secret ? 'Son peuple sera révélé à la fin du premier tour' : f !== 'aucun' ? FACTIONS[f].name + ' : ' + FACTIONS[f].desc : undefined },
+      this.wide && h('div', { class: 'seats' }, this.withInfo(this.p.seats.map((s, i) => { const f = v.players[i].faction, secret = v.players[i].hush && this.p.settings.factions; return h('div', { class: `seat p${i}${v.players[i].alive ? '' : ' out'}${i === this.p.me ? ' me' : ''}`, title: s.quit ? 'A abandonné' : secret ? 'Son peuple sera révélé à la fin du premier tour' : f !== 'aucun' ? FACTIONS[f].name + ' : ' + FACTIONS[f].desc : undefined },
         crest(s, 24), !secret && f !== 'aucun' && folkArt(f, 26), h('span', { class: 'seat-nom' }, i === this.p.me ? 'Toi' : s.name, secret ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name)), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui', title: 'Ton attaque est plus forte contre lui' }, icon('hill', 14)), v.players[i].potato && h('span', { class: 'lead', role: 'img', 'aria-label': 'a la Patate chaude', title: 'A la Patate chaude' }, icon('patate', 15)), v.players[i].alive ? (over || this.ses.local ? null : s.committed ? h('span', { class: 'done', role: 'img', 'aria-label': 'a validé', title: 'A validé son tour' }, icon('check', 14)) : h('span', { class: 'wait', role: 'img', 'aria-label': 'n’a pas encore validé', title: 'On attend ses ordres' }, icon('hourglass', 15))) : icon('close', 13)); })))].filter((x) => !!x));
   }
   /** Le (i) reste collé au dernier joueur, même quand la liste passe à la ligne. Sans peuples, il n'aurait rien à dire. */
@@ -340,7 +348,7 @@ export class GameScreen {
     const v = this.v;
     modal('Forces en présence', h('div', { class: 'stack' }, h('p', { class: 'note' }, 'Chaque pouvoir s’adresse au joueur qui le possède : « tu », c’est lui.'),
       h('ul', { class: 'forces' }, this.p.seats.map((s, i) => {
-        const pl = v.players[i], me = i === this.p.me, f = pl.faction, tags = [!pl.alive && 'Éliminé', !me && this.queenAt(i), pl.potato && 'A la Patate chaude', v.crown?.includes(i) && 'Ton attaque est plus forte contre lui'].filter((x) => !!x);
+        const pl = v.players[i], me = i === this.p.me, f = pl.faction, tags = [s.quit ? 'A abandonné' : !pl.alive && 'Éliminé', !me && this.queenAt(i), pl.potato && 'A la Patate chaude', v.crown?.includes(i) && 'Ton attaque est plus forte contre lui'].filter((x) => !!x);
         return h('li', { class: `p${i}${pl.alive ? '' : ' out'}` }, crest(s, 38), h('div', { class: 'grow' }, h('div', { class: 'force' }, h('strong', {}, me ? `${s.name} (toi)` : s.name), !pl.hush && f !== 'aucun' && h('span', {}, folkArt(f, 28), h('b', {}, FACTIONS[f].name))),
           me && v.offer ? h('p', {}, 'Tu n’as pas encore choisi ton peuple.') : pl.hush ? h('p', {}, 'Peuple secret, révélé à la fin du premier tour.') : [h('p', {}, FACTIONS[f].desc), me && this.folkNow() && h('p', { class: 'now' }, this.folkNow())],
           tags.length > 0 && h('p', { class: 'now' }, tags.join(' · '))));
@@ -360,7 +368,7 @@ export class GameScreen {
         h('button', { class: 'skip', 'aria-label': 'Passer la résolution', onclick: () => this.skip() }, two('Passer', 'skip'))));
     else if (over) kids.push(...(this.p.film ? [big('Revoir', 'play', this.watchFilm)] : []), big('Accueil', 'back', this.leave, this.p.film ? 'undo' : 'go'));
     else if (v.offer) kids.push(big('Ton peuple', 'hill', this.askFaction));
-    else if (this.locked) kids.push(v.players[this.p.me].alive ? [h('p', { class: 'state' }, h('span', { class: 'wait' }, icon('hourglass', 18)), 'Validé'), big('Modifier', 'back', async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } }, 'undo', this.busy)] : h('p', { class: 'state' }, 'Éliminé'));
+    else if (this.locked) kids.push(v.players[this.p.me].alive ? [h('p', { class: 'state' }, h('span', { class: 'wait' }, icon('hourglass', 18)), 'Validé'), big('Modifier', 'back', async () => { try { await this.ses.uncommit(); } catch (e) { toast((e as Error).message); } }, 'undo', this.busy)] : h('p', { class: 'state' }, this.quit ? 'Spectateur' : 'Éliminé'));
     else kids.push(
       h('div', { class: 'trio modes', role: 'group', 'aria-label': 'Mode' }, MODES.map(([m, label, ic, gl, cle]) => h('button', { class: m + (this.phase === m ? ' on' : ''), 'aria-pressed': String(this.phase === m), 'aria-label': label, title: `${label} (touche ${cle.toUpperCase()})`, onclick: () => this.setMode(m) }, glyph(gl, ic, 23)))),
       h('div', { class: 'pair' }, h('button', { class: 'placed' + (used < b ? ' todo' : ''), title: 'Armées de renfort placées ce tour', onclick: () => this.setMode('renforts') }, h('b', {}, `${used} / ${b}`), h('span', { class: 'mot' }, b > 1 ? 'placées' : 'placée')),
@@ -402,6 +410,20 @@ export class GameScreen {
       h('div', { class: 'targets' }, m.map((t) => h('div', { class: 'end-pt' }, this.view.thumb(t), h('strong', {}, this.tn(t))))), again && h('p', { class: 'note' }, `${got} sur ${m.length} pour l’instant.`)),
     [{ label: 'Voir sur la carte', primary: true, run: () => { this.measure(); this.view.fit(true, [...m, ...this.mine()]); this.hint(); } }]);
   }
+  /** Ce que mon abandon va provoquer, avant de confirmer. */
+  private givingUp() {
+    const rest = this.v.players.flatMap((x, i) => (x.alive && i !== this.p.me ? [i] : []));
+    return rest.length === 1 ? `La partie s’arrête et ${this.who(rest[0])} l’emporte.` : 'Tes territoires redeviennent neutres, avec leurs armées. Tu restes spectateur, sans brouillard de guerre, mais tu ne pourras pas rejouer.';
+  }
+  private resign = async () => {
+    const k = 'seen:' + this.p.code, seen = store.get(k, 0);
+    try {
+      if (this.ses.local) { await this.ses.resign(); return this.leave(); }
+      store.set(k, 1e9); await this.ses.resign(); // partie finie : droit à la fenêtre de fin, sans résolution à regarder
+      if (this.p.status === 'over') { if (!this.end) this.openEnd(); return; }
+      store.set(k, seen); this.turnKey = ''; this.sync(); toast('Tu es spectateur : tu vois toute la carte');
+    } catch (e) { store.set(k, seen); toast((e as Error).message); }
+  };
   private menu = () => {
     const p = this.p, list = [
       !this.wide && h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); this.view.fit(); } }, icon('fit'), 'Voir toute la carte'),
@@ -410,7 +432,7 @@ export class GameScreen {
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); rules(p); } }, icon('log'), 'Règles'),
       h('button', { class: 'btn', onclick: () => { document.querySelector('.veil')?.remove(); motion.set(!motion.calm); toast(motion.calm ? 'Animations réduites' : 'Animations activées'); this.draw(); } }, icon('step'), motion.calm ? 'Activer les animations' : 'Réduire les animations'),
       !this.ses.local && h('button', { class: 'btn', onclick: () => shareGame(p.code) }, icon('share'), 'Copier le lien de la partie'),
-      p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn danger', onclick: () => { document.querySelector('.veil')?.remove(); modal('Abandonner la partie ?', this.ses.local ? 'Cette partie solo sera effacée.' : 'Une IA jouera à ta place jusqu’à la fin. Tu ne pourras pas revenir.', [{ label: 'Abandonner', run: async () => { const k = 'seen:' + p.code, seen = store.get(k, 0); try { if (!this.ses.local) store.set(k, 1e9); await this.ses.resign(); if (this.p.status === 'over' && !this.ses.local) this.openEnd(); else this.leave(); } catch (e) { store.set(k, seen); toast((e as Error).message); } } }, { label: 'Continuer à jouer', primary: true }]); } }, icon('close'), 'Abandonner')];
+      p.status === 'playing' && this.v.players[p.me]?.alive && h('button', { class: 'btn danger', onclick: () => { document.querySelector('.veil')?.remove(); modal('Abandonner la partie ?', this.ses.local ? 'Cette partie solo sera effacée.' : this.givingUp(), [{ label: 'Abandonner', run: this.resign }, { label: 'Continuer à jouer', primary: true }]); } }, icon('close'), 'Abandonner')];
     modal('Partie ' + (this.ses.local ? 'solo' : p.code), h('div', { class: 'stack' }, list));
   };
 
@@ -528,7 +550,7 @@ export class GameScreen {
     fill(this.flapO, 'ordres', small && plan && !this.picking && !over, 'Ordres donnés', glyph('epees', 'list', 21), this.draft.moves.length, () => [h('h2', {}, 'Ordres'), this.first(), this.panel('ordres')]);
     const wait = this.ses.local || over ? 0 : this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).length;
     fill(this.flapJ, 'joueurs', small, wait ? 'Joueurs, en attente de' : 'Joueurs', glyph('ecu', 'user', 21), wait, () => [this.p.settings.factions && h('div', { class: 'jl-top' }, h('h2', {}, 'Joueurs'), this.infoBtn()), h('ul', { class: 'jl' }, this.p.seats.map((s, i) => {
-      const f = v.players[i].faction, st = !v.players[i].alive ? ['close', 'Éliminé'] : over ? (v.winner === i ? ['hill', 'Gagnant'] : ['', '']) : this.ses.local ? ['', s.bot ? 'IA' : ''] : s.committed ? ['check', 'Validé'] : ['hourglass', 'Réfléchit'];
+      const f = v.players[i].faction, st = s.quit ? ['close', 'Parti'] : !v.players[i].alive ? ['close', 'Éliminé'] : over ? (v.winner === i ? ['hill', 'Gagnant'] : ['', '']) : this.ses.local ? ['', s.bot ? 'IA' : ''] : s.committed ? ['check', 'Validé'] : ['hourglass', 'Réfléchit'];
       return h('li', { class: `p${i}${v.players[i].alive ? '' : ' out'}` }, crest(s, 28), f !== 'aucun' && !v.players[i].hush && folkArt(f, 28), h('span', { class: 'grow' }, i === this.p.me ? 'Toi' : s.name, v.players[i].hush && this.p.settings.factions ? h('small', {}, 'Peuple secret') : f !== 'aucun' && h('small', {}, FACTIONS[f].name), i === this.p.me ? this.folkNow() && h('small', {}, this.folkNow()) : this.queenAt(i) && h('small', {}, this.queenAt(i))), v.crown?.includes(i) && h('span', { class: 'lead', role: 'img', 'aria-label': 'ton attaque est plus forte contre lui' }, icon('hill', 15)), h('span', { class: 'st ' + st[0] }, st[1], st[0] && icon(st[0], 15)));
     }))]);
   }
@@ -587,7 +609,7 @@ export class GameScreen {
       kids.push(h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, 'Choisis ton peuple'), h('p', {}, 'Tu pourras ensuite donner tes ordres.'))));
     } else if (L) {
       const wait = this.p.seats.filter((s, i) => !s.committed && v.players[i].alive).map((s) => s.name), alive = v.players[this.p.me].alive;
-      kids.push(h('div', { class: 'line' }, wait.length > 0 && h('span', { class: 'wait' }, icon('hourglass', 30)), h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : 'Tu es éliminé, mais tu vois tout'), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…'))));
+      kids.push(h('div', { class: 'line' }, wait.length > 0 && h('span', { class: 'wait' }, icon('hourglass', 30)), h('div', { class: 'grow' }, h('strong', {}, alive ? 'Tour validé' : `Tu ${this.quit ? 'as abandonné' : 'es éliminé'}, mais tu vois tout`), h('p', {}, wait.length ? 'En attente de ' + wait.join(', ') : 'Résolution en cours…'))));
     } else {
       if (this.region !== null) kids.push(this.regionLine(this.region));
       else if (this.phase === 'explorer') kids.push(this.exploreDock()); else if (this.phase === 'renforts') kids.push(...this.deployDock(sel)); else kids.push(...this.orderDock(sel));
@@ -721,7 +743,7 @@ export class GameScreen {
       const k = this.rp.speed, show = () => { patch(e); this.renderReplay(owner, armies); this.drawHud(); };
       if (e.k === 'vue') { const t = this.say(e); if (!t) return show(); const ids = e.patch.filter(([, o]) => o >= 0).map(([x]) => x); if (ids.length === 1) await look(ids); caption(t, -1); show(); ids.forEach((x) => this.view.pulse(x, e.patch.find((q) => q[0] === x)![1], 800 / k)); return pause(800); }
       const at = e.k === 'deploy' ? [e.t] : e.k === 'move' ? (e.from === null ? [e.to] : [e.from, e.to]) : e.k === 'card' ? [e.t, e.t2].filter((x): x is number => x !== undefined) : e.k === 'coffre' ? [e.hill] : e.k === 'tresor' ? e.ts : (e.k === 'renait' || e.k === 'effet' || e.k === 'leurre' || e.k === 'embuscade' || e.k === 'boum') && e.t !== undefined ? [e.t] : e.k === 'annule' ? [e.from, e.to] : [];
-      if (e.k === 'victoire' || e.k === 'elimine') { this.view.fit(true); last = ''; }
+      if (e.k === 'victoire' || e.k === 'elimine' || e.k === 'abandon') { this.view.fit(true); last = ''; }
       if (at.length) await look(at);
       if (dead() || this.rp.skip) return;
       caption(this.say(e), 'p' in e ? e.p : -1);
@@ -769,7 +791,7 @@ export class GameScreen {
   private closeEnd() { this.end?.close(); this.end = null; }
   private openEnd = () => {
     this.closeEnd(); const box = new RematchBox(this.ses, this.follow);
-    this.end = { box, close: modal(this.verdict(), h('div', { class: 'stack' }, h('p', {}, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : this.v.winBy === 'mission' ? `Mission secrète remplie : ${this.v.winner === this.p.me ? 'tes' : 'ses'} quatre territoires sont marqués en or sur la carte.` : 'Il ne reste plus personne en face.'), box.el), [...(this.p.film ? [{ label: 'Revoir la partie', run: this.watchFilm }] : []), { label: 'Regarder la carte' }]) };
+    this.end = { box, close: modal(this.verdict(), h('div', { class: 'stack' }, h('p', {}, this.v.winBy === 'collines' ? 'Les trois collines étaient tenues à la fin du tour.' : this.v.winBy === 'mission' ? `Mission secrète remplie : ${this.v.winner === this.p.me ? 'tes' : 'ses'} quatre territoires sont marqués en or sur la carte.` : this.v.winBy === 'abandon' ? (this.v.winner === this.p.me ? 'Ton dernier adversaire a abandonné.' : this.quit && this.v.players[this.p.me].alive ? 'Tu as abandonné : la partie s’arrête.' : 'Son dernier adversaire a abandonné.') : 'Il ne reste plus personne en face.'), box.el), [...(this.p.film ? [{ label: 'Revoir la partie', run: this.watchFilm }] : []), { label: 'Regarder la carte' }]) };
   };
   /** Le replay complet se pose par-dessus la partie : la revanche continue de se suivre derrière. */
   private watchFilm = () => openFilm(() => this.ses.film());
@@ -813,6 +835,7 @@ export function tell(e: SeenEvent, at: { me: number; who: (p: number) => string;
     case 'boum': return `La bombe à retardement rase ${tn(e.t)}`;
     case 'tresor': return `Chasse au trésor : ${plural(e.ts.length, 'coffre')} ${e.ts.length > 1 ? 'apparaissent' : 'apparaît'}`;
     case 'renait': return `${me ? 'Tu renais' : `${W} renaît`} de ses cendres${e.t !== undefined ? ` à ${tn(e.t)}` : ''} avec ${plural(e.n, 'armée')}`.replace('Tu renais de ses', 'Tu renais de tes');
+    case 'abandon': return me ? 'Tu as abandonné' : `${W} a abandonné`;
     case 'elimine': return me ? 'Tu es éliminé' : `${W} est éliminé`;
     case 'coffre': return `${W} ${me ? 'ouvres' : 'ouvre'} le coffre de ${tn(e.hill)}${e.type ? ' : ' + CARDS[e.type].name : ''}`;
     case 'fragment': return e.complete ? 'Carte Renfort complétée' : 'Fragment de carte gagné';
@@ -838,6 +861,7 @@ export function rules(p?: Packet) {
   modal('Règles', h('div', { class: 'rules' },
     h('p', {}, h('b', {}, 'Le tour. '), 'Tout le monde planifie en secret, puis tous les ordres se jouent ensemble : renforts, cartes, puis déplacements, un ordre par joueur à tour de rôle. L’ordre de ta liste compte.'),
     h('p', {}, h('b', {}, 'Le combat. '), `Sans hasard : chaque attaquant tue ${a} défenseur, chaque défenseur tue ${d} attaquant, arrondi au plus proche. Une armée ne se déplace qu’une fois par tour. ${s?.guard ? 'Une armée reste toujours en garde.' : 'Tu peux tout envoyer : la région vide reste à toi, mais n’importe qui peut la prendre sans perte.'}`),
+    h('p', {}, h('b', {}, 'L’abandon. '), 'À deux joueurs, l’autre gagne aussitôt. À plus, les territoires de celui qui part redeviennent neutres avec leurs armées (2 dans un territoire vide), et il regarde la suite sans brouillard.'),
     s?.fog !== 'aucun' && h('p', {}, h('b', {}, 'Le brouillard. '), 'Tu vois tes territoires et leurs voisins. Toute action qui touche un territoire que tu vois se montre en entier, même si elle part du brouillard ou s’y perd.'),
     h('p', {}, h('b', {}, 'Les zones. '), `Tu reçois ${s?.baseIncome ?? 5} armées par tour, plus le bonus de chaque zone que tu tiens en entier. C’est la clé de la partie.`),
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),

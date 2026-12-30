@@ -1,5 +1,5 @@
 import { cleanLook, type Look } from './look';
-import type { GameEvent, GameState } from './types';
+import type { GameEvent, GameState, WinBy } from './types';
 
 /** Compteurs d'un joueur, cumulés tour après tour. */
 export interface Tally { conquests: number; destroyed: number; lost: number; chests: number }
@@ -50,6 +50,7 @@ export function losersFirst(s: GameState, seats: number[], quits: (number | null
 export interface ResultRow {
   ended: number; humans: number; players: number; mode: string; turns: number; rank: number; won: boolean; quit: boolean;
   conquests: number; destroyed: number; lost: number; chests: number;
+  by?: WinBy | null;
 }
 export interface Stats {
   games: number; wins: number; quits: number; streak: number; best: number; avgRank: number | null; fastest: number | null;
@@ -61,7 +62,7 @@ export function statsOf(rows: ResultRow[]): Stats {
   const s: Stats = { games: rows.length, wins: 0, quits: 0, streak: 0, best: 0, avgRank: null, fastest: null, turns: 0, conquests: 0, destroyed: 0, lost: 0, chests: 0, modes: {}, sizes: {} };
   let ranked = 0, sum = 0;
   for (const r of rows) {
-    if (r.won) { s.wins++; s.streak++; s.best = Math.max(s.best, s.streak); s.fastest = Math.min(s.fastest ?? Infinity, r.turns); } else s.streak = 0;
+    if (r.won) { s.wins++; s.streak++; s.best = Math.max(s.best, s.streak); if (r.by !== 'abandon') s.fastest = Math.min(s.fastest ?? Infinity, r.turns); /* gagner par abandon n'est pas gagner vite */ } else s.streak = 0;
     if (r.quit) s.quits++; else { ranked++; sum += r.rank; }
     s.turns += r.turns; s.conquests += r.conquests; s.destroyed += r.destroyed; s.lost += r.lost; s.chests += r.chests;
     for (const [box, k] of [[s.modes, r.mode], [s.sizes, String(r.players)]] as const) { const b = (box[k] ??= { games: 0, wins: 0 }); b.games++; if (r.won) b.wins++; }
