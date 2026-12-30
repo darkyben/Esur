@@ -163,12 +163,17 @@ export class GameScreen {
   /** Ce territoire est-il mon mieux garni, une fois les renforts posés ? */
   private champion(t: number) { return !!FACTIONS[this.v.players[this.p.me].faction].champion && this.mine().every((x) => this.strength(x) <= this.strength(t)); }
   private forecast(m: Move, att = this.attRate(m.to, m.from)) { const d = this.enemy(m.to), o = this.v.owner[m.to]; return d === null ? null : { d, ...clash(m.n, d, att, this.defRate(m.to), this.p.settings.guard, o >= 0 ? FACTIONS[this.v.players[o].faction] : null) }; }
-  /** Armées pouvant recevoir un ordre depuis t (conquête prévue comprise pour la Horde). */
+  /** Horde : armées qui pourront repartir de t, visée ce tour-ci. `sure` : la prise est prévue et `n` compte les survivants. Sinon `n` est un maximum : à la résolution seuls les survivants repartent, ou personne. */
+  private relay(t: number): { n: number; sure: boolean } | null {
+    if (this.v.owner[t] === this.p.me || !FACTIONS[this.v.players[this.p.me].faction].twice) return null;
+    const into = this.draft.moves.filter((x) => x.to === t && x.n > 0 && this.v.owner[x.from] === this.p.me); if (!into.length) return null;
+    for (const m of into) { const f = this.forecast(m); if (f?.captured) return { n: m.n - f.lostA - this.guard, sure: true }; }
+    return { n: Math.max(...into.map((m) => m.n)) - this.guard, sure: false };
+  }
+  /** Armées pouvant recevoir un ordre depuis t (conquête espérée comprise pour la Horde). */
   private movable(t: number): number {
     if (this.v.owner[t] === this.p.me) return this.strength(t) - this.guard - this.glued(t);
-    if (!FACTIONS[this.v.players[this.p.me].faction].twice) return 0;
-    const m = this.draft.moves.find((x) => x.to === t && this.v.owner[x.from] === this.p.me); if (!m) return 0;
-    const f = this.forecast(m); return f?.captured ? m.n - f.lostA - this.guard : 0;
+    return this.relay(t)?.n ?? 0;
   }
   /** Armées bloquées ici ce tour-ci par le peuple à qui elles ont pris la région. */
   private glued(t: number) { return Math.min(this.v.stuck?.find((x) => x.t === t)?.n ?? 0, this.strength(t)); }
@@ -441,7 +446,7 @@ export class GameScreen {
     const v = this.v, d = this.draft, plan = !this.locked || this.p.seats[this.p.me]?.committed;
     const armies = v.armies.slice(), added = new Map<number, number>();
     if (plan) { for (const t of this.mine()) armies[t] = this.strength(t); for (const x of d.deploy) added.set(x.t, x.n); }
-    const kind = (to: number) => (v.owner[to] === this.p.me || d.moves.some((m) => m.to === to && this.movable(to) > 0) ? 'transfert' : 'attaque') as Arrow['kind'], sel = this.sel;
+    const kind = (to: number) => (v.owner[to] === this.p.me || this.relay(to)?.sure ? 'transfert' : 'attaque') as Arrow['kind'], sel = this.sel;
     const arrows: Arrow[] = this.phase === 'explorer' ? [] : d.moves.map((m) => ({ from: m.from, to: m.to, n: m.n, active: m === this.edit, kind: v.owner[m.to] === this.p.me ? 'transfert' : 'attaque' }));
     let targets: Set<number> | undefined;
     if (this.picking) targets = this.pickable();
@@ -472,11 +477,11 @@ export class GameScreen {
     const kids: Node[] = [], buttons = (ok: string) => h('div', { class: 'row' }, h('button', { class: 'btn small cancel', onclick: this.cancelBubble }, 'Annuler'), h('button', { class: 'btn small primary grow', onclick: this.okBubble }, ok));
     const side = (t: number, n: string) => h('div', { class: 'end-pt' }, this.view.thumb(t), h('strong', {}, this.tn(t)), h('span', {}, n));
     if (m) {
-      const max = m.n + this.avail(m.from), e = this.enemy(m.to), own = this.v.owner[m.to] === this.p.me, has = (n: number | null) => (n === null ? 'effectif inconnu' : plural(n, 'armée'));
+      const chain = this.relay(m.from), max = m.n + this.avail(m.from), e = this.enemy(m.to), own = this.v.owner[m.to] === this.p.me, has = (n: number | null) => (n === null ? 'effectif inconnu' : plural(n, 'armée'));
       let min = 0; if (e !== null && !own) { min = 1; while (min <= max && !this.forecast({ ...m, n: min })?.captured) min++; }
       const fore = h('p', {}), tell = (n: number) => { const f = this.foreText({ ...m, n }); fore.className = 'fore ' + f[0]; fore.textContent = f[1]; }; tell(m.n);
-      kids.push(h('div', { class: 'duel ' + (own ? 'blue' : 'red') }, side(m.from, has(this.v.owner[m.from] === this.p.me ? this.strength(m.from) : null)), icon('arrow', 44), side(m.to, has(own ? this.strength(m.to) : e))),
-        this.slider(m.n, max, (n) => { m.n = n; this.trimChains(); this.changed(); }, (n) => { tell(n); m.n = n; this.drawMap(); }, min > 1 || e === 0 ? min : 0), fore, ...(this.reveals(m.to) ? [h('p', { class: 'fore mid' }, 'Cette attaque fera tomber ton déguisement.')] : []), buttons('OK'));
+      kids.push(h('div', { class: 'duel ' + (own ? 'blue' : 'red') }, side(m.from, chain ? `${plural(chain.n, 'survivant')} ${chain.sure ? 'en vue' : 'au plus'}` : has(this.strength(m.from))), icon('arrow', 44), side(m.to, has(own ? this.strength(m.to) : e))),
+        this.slider(m.n, max, (n) => { m.n = n; this.trimChains(); this.changed(); }, (n) => { tell(n); m.n = n; this.drawMap(); }, min > 1 || e === 0 ? min : 0), fore, ...(chain ? [h('p', { class: 'fore mid' }, `Ne part que si tu prends ${this.tn(m.from)}, avec les survivants.`)] : []), ...(this.reveals(m.to) ? [h('p', { class: 'fore mid' }, 'Cette attaque fera tomber ton déguisement.')] : []), buttons('OK'));
     } else {
       const n = this.added(d!), max = n + this.left(), rest = h('p', {}), tell = (x: number) => { rest.textContent = `${plural((this.v.armies[d!] ?? 0) + x, 'armée')} sur place, ${max - x} encore à placer`; }; tell(n);
       kids.push(h('strong', { class: 'title' }, `Renforcer ${this.tn(d!)}`), this.slider(n, max, (x) => { this.setDeploy(d!, x); this.changed(); }, tell), rest, buttons('OK'));
@@ -649,6 +654,11 @@ export class GameScreen {
   }
   private orderDock(sel: number | null) {
     if (sel === null) { const n = this.todo().length; return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, n ? `${plural(n, 'unité')} sans ordre` : 'Toutes tes unités ont un ordre'), h('p', {}, n ? 'Touche une de tes unités.' : 'Tu peux valider le tour.')))]; }
+    const chain = this.relay(sel);
+    if (chain && chain.n > 0) {
+      const a = this.avail(sel);
+      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, `Si tu prends ${this.tn(sel)}`), h('p', {}, a > 0 ? `${chain.sure ? '' : 'Jusqu’à '}${plural(a, 'armée')} à renvoyer. Touche une région voisine.` : 'Toutes ses armées ont un ordre.')))];
+    }
     if (this.movable(sel) > 0) {
       const held = this.draft.hold.includes(sel), a = this.avail(sel);
       return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche une flèche pour changer.' : a > 0 ? `${plural(a, 'armée')} à envoyer` : 'Toutes ses armées ont un ordre.')), !held && !this.draft.moves.some((m) => m.from === sel && m.n > 0) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
