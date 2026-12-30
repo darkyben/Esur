@@ -3,7 +3,7 @@ export type CardType = 'renfort' | 'echange' | 'bombe' | 'eclaireur' | 'rempart'
   | 'quitte' | 'placement' | 'assurance' | 'embuscade' | 'patate' | 'retard' | 'tresor' | 'colons' | 'appel';
 export type FogMode = 'normal' | 'leger' | 'aucun';
 export type GameMode = 'collines' | 'conquete' | 'mission';
-export type WinBy = 'collines' | 'elimination' | 'mission';
+export type WinBy = 'collines' | 'elimination' | 'mission' | 'abandon';
 export type FactionId = 'aucun' | 'voile' | 'horde' | 'bastion' | 'moisson' | 'traque' | 'corbeaux' | 'regicides' | 'ermites' | 'changelins' | 'phenix'
   | 'berserkers' | 'volatils' | 'hydre' | 'maudits' | 'parasites' | 'marchands' | 'fangeux'
   | 'rancuniers' | 'moines' | 'pillards' | 'ogres' | 'gnomes' | 'druides' | 'gobelins' | 'elfes' | 'trolls' | 'araignees' | 'paladins' | 'spectres' | 'assassins' | 'pestiferes'
@@ -144,6 +144,8 @@ export type GameEvent =
   | { k: 'move'; p: number; /** null : départ caché, seulement dans les tours joués avant le 30 décembre 2026. */ from: number | null; to: number; n: number | null; result: 'transfert' | 'conquete' | 'echec'; def: number; lostA: number | null; lostD: number | null }
   | { k: 'annule'; p: number; from: number; to: number; why: 'perdu' | 'vide' }
   | { k: 'elimine'; p: number }
+  /** `p` a abandonné avant la résolution : ses régions sont redevenues neutres, ou la partie s'est arrêtée s'il ne restait que deux joueurs. */
+  | { k: 'abandon'; p: number }
   /** Pouvoir déclenché autour de la région `t` ; `p` est le joueur qui a ce pouvoir. `t` absent : hors de vue, ou plusieurs régions. */
   | { k: 'effet'; p: number; type: 'explosion' | 'repousse' | 'poignard' | 'peste' | 'vautour' | 'conversion' | 'squelette' | 'reine'; t?: number }
   /** `p` perdra `n` renforts au tour suivant. Lui seul le sait. */

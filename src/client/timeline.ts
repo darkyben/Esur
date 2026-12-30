@@ -81,7 +81,7 @@ function detailMs(e: SeenEvent): number {
     case 'leurre': case 'embuscade': return 500;
     case 'patate': return 700;
     case 'boum': case 'tresor': return 900;
-    case 'renait': case 'elimine': case 'demasque': return 900;
+    case 'renait': case 'elimine': case 'abandon': case 'demasque': return 900;
     case 'annule': return 400;
     default: return 0; // fragments, malédictions, victoire : rien à voir sur la carte
   }
@@ -144,6 +144,7 @@ export class Timeline {
       else if (e.k === 'deploy' || e.k === 'renait') { const at = e.t; if (at !== undefined) out.push({ k: 'eclat', t: at, who: e.p, u }, { k: 'texte', t: at, text: '+' + e.n, who: e.p, u, dx: 0 }); }
       else if (e.k === 'card') { for (const at of [e.t, e.t2]) if (at !== undefined) out.push({ k: 'eclat', t: at, who: e.type === 'bombe' ? 'echec' : e.p, u }); if (e.type === 'bombe' && e.n && e.t !== undefined) out.push({ k: 'texte', t: e.t, text: '−' + e.n, who: -1, u, dx: 0 }); if (e.type === 'appel') for (const [at, o] of e.patch) out.push({ k: 'eclat', t: at, who: o, u }, { k: 'texte', t: at, text: '+1', who: o, u, dx: 0 }); }
       else if (e.k === 'effet') for (const [at, o] of e.patch) { const boom = e.type === 'explosion' || e.type === 'poignard' || e.type === 'peste'; out.push({ k: 'eclat', t: at, who: boom ? 'echec' : o, u }); if (boom || e.type === 'repousse') out.push({ k: 'texte', t: at, text: boom ? '−1' : '+1', who: o, u, dx: 0 }); }
+      else if (e.k === 'abandon') for (const [at] of e.patch) out.push({ k: 'eclat', t: at, who: -1, u });
       else if (e.k === 'tresor') for (const at of e.ts) out.push({ k: 'eclat', t: at, who: e.p, u });
       else if (e.k === 'leurre' || e.k === 'embuscade' || e.k === 'boum') out.push({ k: 'eclat', t: e.t, who: 'echec', u });
       else if (e.k === 'coffre') out.push({ k: 'eclat', t: e.hill, who: e.p, u });

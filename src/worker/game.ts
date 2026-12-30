@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
-import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, isMode, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type Settings } from '../engine/engine';
+import { DEFAULTS, MAPS, chooseFaction, createGame, isMap, isMode, mustChoose, nextRandom, resolveTurn, sanitize, viewFor, type GameState, type Orders, type SeenEvent, type Settings } from '../engine/engine';
 import { addTally, frameOf, newTally, losersFirst, countIn, ranks, type Tally } from '../engine/results';
+import { surrender } from '../engine/abandon';
 import { filmOf, packTurn, startOf, type Film as FullFilm, type Packed, type Start } from '../engine/film';
 import { duelsOf, type GameDuels } from '../engine/duels';
 import { assignColors, recolor, type ColorId, type Look } from '../engine/look';
@@ -10,7 +11,7 @@ import { Minds } from '../ai/minds';
 import { newCode, type Env, type Res } from './index';
 import type { User } from './hub';
 
-interface SeatRow { uid: string | null; name: string; bot: boolean; /** blason et couleur préférés */ look?: Look; /** couleur donnée pour la partie, fixée au départ */ color?: ColorId; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string; /** tour du départ ; la décimale garde l'ordre des départs d'un même tour */ turn?: number } }
+interface SeatRow { uid: string | null; name: string; bot: boolean; /** blason et couleur préférés */ look?: Look; /** couleur donnée pour la partie, fixée au départ */ color?: ColorId; /** celui qui a abandonné cette place */ quit?: { uid: string; name: string; /** tour du départ ; la décimale garde l'ordre des départs d'un même tour */ turn?: number; /** spectateur : ses régions sont neutres. Absent des abandons d'avant le 30 décembre 2026, où une IA reprenait la place. */ watch?: true } }
 /** La revanche : places qui ne rejouent pas, fin du choix réservé au perdant, puis la partie lancée. */
 interface Next { out: number[]; until: number | null; code?: string; map?: string }
 interface Film { from: number; frames: string[]; tally: Tally[] | null }
@@ -24,7 +25,7 @@ export class Game extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
-    this.meta = this.read('meta'); this.state = this.read('state'); this.orders = this.read('orders') ?? {}; this.replays = this.read('replays'); this.film = this.read('film'); this.auto = this.read('auto') ?? [];
+    this.meta = this.read('meta'); this.state = this.read('state'); this.orders = this.read('orders') ?? {}; this.replays = this.read('replays'); this.film = this.read('film'); this.auto = this.read('auto') ?? []; this.gone = this.read('gone') ?? [];
     // Salons d'avant l'adaptation aux présents : les places vides n'existent plus.
     if (this.meta?.status === 'lobby') this.meta.seats = this.meta.seats.filter((s) => s.uid || s.bot);
   }
@@ -34,10 +35,12 @@ export class Game extends DurableObject<Env> {
   /** Les [tour, place] joués par l'IA à la place d'un absent, pour ne pas prêter ses choix au joueur dans les statistiques. */
   private auto: [number, number][] = [];
   private put(k: string, v: unknown) { this.ctx.storage.sql.exec('INSERT OR REPLACE INTO kv VALUES (?, ?)', k, JSON.stringify(v)); }
-  /** La place d'un joueur. Une fois la partie finie, celui qui avait abandonné la retrouve, pour la revanche. */
+  /** Abandons depuis la dernière résolution : racontés au début de la prochaine. */
+  private gone: SeenEvent[] = [];
+  /** La place d'un joueur. Celui qui a abandonné la garde comme spectateur, et la retrouve dans tous les cas une fois la partie finie, pour la revanche. */
   private seatOf(uid: string) {
     const m = this.meta; if (!m) return -1;
-    const i = m.seats.findIndex((s) => s.uid === uid && !s.bot); return i < 0 && m.status === 'over' ? m.seats.findIndex((s) => s.quit?.uid === uid) : i;
+    const i = m.seats.findIndex((s) => s.uid === uid && !s.bot); return i < 0 ? m.seats.findIndex((s) => s.quit?.uid === uid && (m.status === 'over' || s.quit.watch)) : i;
   }
   /** Humains encore en jeu qui n'ont pas validé. */
   private waiting() { return this.meta!.seats.flatMap((s, i) => (!s.bot && this.state?.players[i].alive && !this.orders[i] ? [i] : [])); }
@@ -151,13 +154,24 @@ export class Game extends DurableObject<Env> {
     const mine = this.orders[i]; delete this.orders[i]; this.put('orders', this.orders); await this.publish();
     const p = await this.packet(uid); if ('ok' in p && mine) p.ok.orders = mine; return p;
   }
+  /** Abandon : à deux, la partie s'arrête ; à plus, ses régions redeviennent neutres et il reste spectateur (voir `surrender`). */
   async resign(uid: string): Promise<Res<Packet>> {
-    const i = this.seatOf(uid), m = this.meta; if (i < 0 || m!.status !== 'playing') return err('Tu ne joues pas dans cette partie.', 403);
-    const p = await this.packet(uid);
-    m!.seats[i] = { ...m!.seats[i], bot: true, uid: null, name: m!.seats[i].name + ' (IA)', quit: { uid, name: m!.seats[i].name, turn: this.state!.turn + (1 + m!.seats.filter((x) => x.quit).length) / 10 } }; delete this.orders[i];
-    this.put('meta', m); this.put('orders', this.orders);
-    if (!this.waiting().length) await this.resolve(); else await this.publish();
-    return this.over() ? this.packet(uid) : p; // dernier humain parti : la partie est finie, on peut enchaîner
+    const i = this.seatOf(uid), m = this.meta, s = this.state; if (i < 0 || !s || m!.status !== 'playing') return err('Tu ne joues pas dans cette partie.', 403);
+    const seat = m!.seats[i], { name } = seat; if (seat.quit || !s.players[i].alive) return err('Tu ne joues plus dans cette partie.', 409);
+    if (!this.read<Start>('rec')) this.put('rec', startOf(s)); // le replay part de la carte d'avant l'abandon
+    this.film ??= { from: s.turn, frames: [frameOf(s)], tally: null };
+    const { state, patch } = surrender(s, i), turn = s.turn;
+    m!.seats[i] = { ...seat, bot: true, uid: null, quit: { uid, name, watch: true, turn: turn + (1 + m!.seats.filter((x) => x.quit).length) / 10 } };
+    this.state = state; delete this.orders[i]; this.gone.push({ k: 'abandon', p: i, patch });
+    if (state.winner !== null) {
+      this.fresh.push([turn, [...this.gone, { k: 'victoire', p: state.winner, by: 'abandon', patch: [] }]]); this.gone = []; this.orders = {}; this.film.frames.push(frameOf(state));
+      await this.settle('');
+    } else {
+      this.ctx.storage.transactionSync(() => { this.put('state', state); this.put('orders', this.orders); this.put('film', this.film); this.put('gone', this.gone); this.put('meta', m); });
+      if (!this.waiting().length) await this.resolve();
+      else { await this.publish(); this.tell(m!.seats.flatMap((x, k) => (x.uid && !x.bot && state.players[k].alive ? [x.uid] : [])), `${name} a abandonné`, 'Ses territoires redeviennent neutres, avec leurs armées.'); }
+    }
+    return this.packet(uid);
   }
   private async arm() {
     const m = this.meta!; m.deadline = m.turnHours && m.status === 'playing' ? Date.now() + m.turnHours * 3600e3 : null;
@@ -174,8 +188,9 @@ export class Game extends DurableObject<Env> {
     const all = s.players.map((p, i) => (!p.alive ? null : this.orders[i] ?? sanitize(s, i, this.minds.orders(before[i], rand, m.seats.some((x, k) => !x.bot && s.players[k].alive)))));
     // Le replay complet : un départ, puis un enregistrement par tour. Il reste ici jusqu'à la fin de la partie.
     if (!this.fresh.length && !this.read<Start>('rec')) this.put('rec', startOf(s));
-    const res = resolveTurn(s, all, watch); if (watch) this.fresh.push([s.turn, packTurn(s, res)]);
-    if (watch) this.replays = res.seen.map((events, p) => ({ turn: s.turn, owner: before[p].owner, armies: before[p].armies, creeps: before[p].creeps, events }));
+    const res = resolveTurn(s, all, watch); if (watch) this.fresh.push([s.turn, [...this.gone, ...packTurn(s, res)]]);
+    if (watch) this.replays = res.seen.map((events, p) => ({ turn: s.turn, owner: before[p].owner, armies: before[p].armies, creeps: before[p].creeps, events: [...this.gone.map((e): SeenEvent => ({ ...e, patch: [] })), ...events] })); // la carte de départ les montre déjà
+    this.gone = [];
     // Partie commencée avant l'historique : on garde ce qui reste à jouer, sans compteurs.
     this.film ??= { from: s.turn, frames: [frameOf(s)], tally: null };
     this.film.frames.push(frameOf(res.state)); if (this.film.tally) addTally(this.film.tally, res.all);
@@ -187,18 +202,23 @@ export class Game extends DurableObject<Env> {
     // Plus aucun humain en jeu : les IA terminent la partie d'une traite.
     for (let k = 0; k < 60 && this.state!.winner === null && !humans(); k++) this.step(true);
     if (this.state!.winner === null && !humans()) { const n = this.state!.players.map((_, p) => this.state!.owner.filter((o) => o === p).length); this.state!.winner = n.indexOf(Math.max(...n)); this.state!.winBy = 'elimination'; }
+    await this.settle(`Tour ${turn} résolu`);
+  }
+  /** Écrit ce qui vient de se jouer, clôt la partie s'il y a un vainqueur, et prévient les joueurs. */
+  private async settle(title: string) {
+    const m = this.meta!;
     if (this.state!.winner !== null) { m.status = 'over'; m.ended = Date.now(); m.rematch = { out: [], until: null }; this.reserveChoice(); }
     await this.arm();
-    this.ctx.storage.transactionSync(() => { this.put('state', this.state); this.put('orders', this.orders); this.put('replays', this.replays); this.put('film', this.film); this.put('auto', this.auto); this.put('meta', m); for (const [t, x] of this.fresh.splice(0)) this.put('rec:' + t, x); });
+    this.ctx.storage.transactionSync(() => { this.put('state', this.state); this.put('orders', this.orders); this.put('replays', this.replays); this.put('film', this.film); this.put('auto', this.auto); this.put('gone', this.gone); this.put('meta', m); for (const [t, x] of this.fresh.splice(0)) this.put('rec:' + t, x); });
     await this.record();
     await this.publish();
     const uids = m.seats.flatMap((s) => (s.uid && !s.bot ? [s.uid] : []));
     if (m.status === 'over') {
-      const won = `${m.seats[this.state!.winner!].name} l’emporte.`, pick = this.picker(), who = this.humans().map((i) => this.uidOf(i)!);
+      const won = `${m.seats[this.state!.winner!].name} l’emporte${this.state!.winBy === 'abandon' ? ' par abandon' : ''}.`, pick = this.picker(), who = this.humans().map((i) => this.uidOf(i)!);
       this.tell(who.filter((u) => u !== this.uidOf(pick)), 'La partie est terminée', `${won} ${this.nameOf(pick)} choisit la carte de la revanche.`);
       this.tell([this.uidOf(pick)!], 'À toi de choisir la carte', `${won} Choisis la carte de la revanche.`);
     }
-    else this.tell(uids, `Tour ${turn} résolu`, 'Viens voir la résolution et donner tes ordres.');
+    else this.tell(uids, title, 'Viens voir la résolution et donner tes ordres.');
   }
 
   // ---------- Revanche ----------
@@ -324,14 +344,14 @@ export class Game extends DurableObject<Env> {
     if (me < 0) return err('Tu ne joues pas dans cette partie.', 403);
     const s = this.state, view = s ? viewFor(s, me) : null, dressed = m.status === 'lobby' || m.seats.every((x) => x.color), colors = this.colors();
     return { ok: { code: m.code, status: m.status, theme: m.theme, me, host: m.host === uid, settings: view?.settings ?? ({ ...m.settings } as Settings),
-      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot, committed: x.bot || !!this.orders[i], crest: x.look?.crest, ...(dressed ? { color: colors[i] } : {}) })), ...(m.status === 'lobby' ? { invited: (m.invited ?? []).map((x) => x.name) } : {}),
+      seats: m.seats.map((x, i) => ({ name: x.name, bot: x.bot && !x.quit?.watch, committed: x.bot || !!this.orders[i], ...(x.quit?.watch ? { quit: true } : {}), crest: x.look?.crest, ...(dressed ? { color: colors[i] } : {}) })), ...(m.status === 'lobby' ? { invited: (m.invited ?? []).map((x) => x.name) } : {}),
       view, orders: this.orders[me] ?? null, replay: this.replays?.[me] ?? null, deadline: m.deadline, turnHours: m.turnHours, ...(m.status === 'over' ? { rematch: this.rematchInfo(me), film: this.read<Start>('rec')?.from } : {}) } };
   }
   private async publish() {
     const m = this.meta!, r = m.rematch;
     const over = m.status === 'over', w = m.status === 'playing' ? this.waiting() : over && r && !r.code && r.until && Date.now() < r.until ? [this.picker()] : [];
     this.broadcast();
-    await this.env.HUB.getByName('hub').update(m.code, { code: m.code, status: m.status, theme: m.theme, turn: this.state?.turn ?? 0, names: m.seats.filter((s) => s.name).map((s) => (over && s.quit?.name) || s.name), deadline: m.deadline, map: m.settings.mapId ?? DEFAULTS.mapId, mode: m.settings.mode }, m.seats.flatMap((s, i) => { const uid = over ? this.uidOf(i) : s.bot ? null : s.uid; return uid ? [{ uid, waiting: w.includes(i) }] : []; }), m.status === 'lobby' ? m.invited ?? [] : []);
+    await this.env.HUB.getByName('hub').update(m.code, { code: m.code, status: m.status, theme: m.theme, turn: this.state?.turn ?? 0, names: m.seats.filter((s) => s.name).map((s) => (over && s.quit?.name) || s.name), deadline: m.deadline, map: m.settings.mapId ?? DEFAULTS.mapId, mode: m.settings.mode }, m.seats.flatMap((s, i) => { const uid = over || s.quit?.watch ? this.uidOf(i) : s.bot ? null : s.uid; return uid ? [{ uid, waiting: w.includes(i) }] : []; }), m.status === 'lobby' ? m.invited ?? [] : []);
   }
   private tell(uids: string[], title: string, body: string) {
     const m = this.meta!;

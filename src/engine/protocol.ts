@@ -3,7 +3,7 @@ import type { ColorId, Look } from './look';
 import type { GameMode, Orders, SeenEvent, Settings, View, WinBy } from './types';
 export type Theme = 'fantastique' | 'spatial';
 /** `crest` : blason choisi (absent : tiré du nom). `color` : couleur dans cette partie (absente des anciennes : celle de la place). */
-export interface Seat { name: string; bot: boolean; committed: boolean; crest?: string; color?: ColorId }
+export interface Seat { name: string; bot: boolean; committed: boolean; /** a abandonné : spectateur */ quit?: boolean; crest?: string; color?: ColorId }
 export interface Replay { turn: number; owner: number[]; armies: (number | null)[]; /** coffres connus avant la résolution */ creeps?: number[]; events: SeenEvent[] }
 export interface Packet {
   code: string; status: 'lobby' | 'playing' | 'over'; theme: Theme; me: number; host: boolean;
