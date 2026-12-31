@@ -109,6 +109,31 @@ function logout(host: Host) {
     [{ label: me.account ? 'Se déconnecter' : 'Tout perdre et sortir', run: async () => { try { await disablePush().catch(() => {}); await api('/logout', 'POST', {}); host.setMe(null); host.go('/'); host.home(); } catch (e) { fail(e); } } }, { label: 'Rester', primary: true }]);
 }
 
+/** Le jeton n'est montré qu'ici, une fois, et n'est gardé nulle part dans le navigateur. */
+function showToken(token: string) {
+  const copy = h('button', { class: 'btn primary', onclick: () => { void (navigator.clipboard?.writeText(token) ?? Promise.reject()).then(() => toast('Jeton copié'), () => toast('Copie impossible : sélectionne le jeton')); } }, 'Copier');
+  modal('Ton jeton Dynamon', h('div', { class: 'stack' }, h('p', {}, 'Copie-le maintenant : il ne sera plus affiché. Il permet seulement de lire le nombre de parties qui t’attendent, jamais de jouer.'), h('p', { class: 'code selectable' }, token),
+    h('p', { class: 'note' }, 'Sur ton PC, enregistre-le dans la variable d’environnement DYNAMON_ESUR_TOKEN, puis quitte et relance Dynamon.'), copy), [{ label: 'C’est fait' }]);
+}
+/** Dynamon, l'îlot de notifications Windows : son jeton de lecture, un seul par compte. */
+function dynamon() {
+  type State = { active: false } | { active: true; created: number; suffix: string };
+  const box = h('div', { class: 'stack' }, h('p', { class: 'note' }, 'Chargement…'));
+  const load = async () => {
+    try {
+      const st = await api<State>('/me/dynamon-token');
+      const act = async (run: () => Promise<void>) => { try { await run(); } catch (e) { fail(e); } await load(); };
+      const create = () => act(async () => showToken((await api<{ token: string }>('/me/dynamon-token', 'POST', {})).token));
+      box.replaceChildren(...(st.active ? [h('p', {}, `Jeton actif, créé le ${day(st.created)}, finissant par `, h('b', {}, st.suffix), '.'),
+        h('button', { class: 'btn', onclick: () => modal('Renouveler le jeton ?', 'Le jeton actuel cessera de marcher tout de suite. Il faudra donner le nouveau à Dynamon.', [{ label: 'Renouveler', run: create }, { label: 'Annuler', primary: true }]) }, 'Renouveler le jeton'),
+        h('button', { class: 'btn danger', onclick: () => modal('Révoquer le jeton ?', 'Dynamon ne pourra plus lire tes parties en attente.', [{ label: 'Révoquer', run: () => act(async () => { await api('/me/dynamon-token', 'DELETE'); toast('Jeton révoqué'); }) }, { label: 'Annuler', primary: true }]) }, 'Révoquer le jeton')]
+        : [h('button', { class: 'btn', onclick: create }, 'Créer un jeton')]));
+    } catch (e) { box.replaceChildren(h('p', {}, (e as Error).message), h('button', { class: 'btn', onclick: load }, 'Réessayer')); }
+  };
+  void load();
+  return h('section', { class: 'form', id: 'integrations' }, h('h2', {}, 'Intégrations'), h('strong', {}, 'Dynamon'), h('p', { class: 'note' }, 'L’îlot de notifications pour Windows : il affiche le nombre de parties où c’est à toi de jouer.'), box);
+}
+
 export const top = (title: string, back: () => void) => h('div', { class: 'row' }, h('button', { class: 'ib', 'aria-label': 'Retour', onclick: back }, icon('back')), h('h1', { class: 'sub grow' }, title));
 const tile = (value: string, label: string) => h('div', { class: 'tile' }, h('strong', {}, value), h('span', {}, label));
 const pct = (w: number, g: number) => (g ? Math.round((100 * w) / g) + ' %' : '–');
@@ -156,6 +181,7 @@ export async function profile(host: Host, scope: StatScope = store.get<StatScope
     tabs, h('section', { class: 'form', id: 'stats' }, h('h2', {}, 'Statistiques'), stats),
     ...(p.rivals.length ? [h('section', { class: 'form' }, h('h2', {}, 'Face à face'), h('p', { class: 'note' }, 'Qui a fini devant l’autre dans vos parties communes.'), h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, ['Joueur', 'Parties', 'Devant', 'Derrière'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, p.rivals.map((r) => h('tr', {}, h('th', { scope: 'row' }, h('span', { class: 'withcrest' }, crest(r, 26, true), r.name)), h('td', {}, num(r.games)), h('td', {}, num(r.wins)), h('td', {}, num(r.losses)))))))] : []),
     h('h2', {}, 'Historique'), list, more,
+    ...(p.me.account ? [dynamon()] : []),
     h('section', { class: 'form', id: 'compte' }, h('h2', {}, 'Compte'), h('p', { class: 'note' }, p.me.account && !p.recovery ? 'Tu n’as pas encore de code de secours : crée-en un, c’est le seul recours si tu oublies ton mot de passe.' : p.me.account ? 'Tu te connectes avec ton identifiant et ton mot de passe.' : 'Tu joues en invité, sur ce navigateur seulement.'),
       h('button', { class: 'btn', onclick: () => rename(host, again) }, p.me.account ? 'Changer d’identifiant' : 'Changer de pseudo'),
       p.me.account && h('button', { class: 'btn', onclick: () => password(host) }, 'Changer le mot de passe'),

@@ -7,6 +7,7 @@ import type { ClanStats } from '../engine/clanstats';
 import type { GameDuels } from '../engine/duels';
 import { Clans } from './clans';
 import { ClanStatsStore } from './clanstats';
+import { Dynamon } from './dynamon';
 import { guestToLink } from './rattachement';
 import { hex, sha, type Env, type Res } from './index';
 
@@ -33,7 +34,7 @@ const b64u = (b: ArrayBuffer | Uint8Array | string) => btoa(typeof b === 'string
 export class Hub extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
   private hits = new Map<string, number[]>();
-  private clans!: Clans; private fights!: ClanStatsStore;
+  private clans!: Clans; private fights!: ClanStatsStore; private dynamon!: Dynamon;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, login TEXT UNIQUE, salt TEXT, hash TEXT, created INTEGER NOT NULL);
@@ -59,7 +60,7 @@ export class Hub extends DurableObject<Env> {
     this.addColumn('users', 'crest', 'TEXT'); this.addColumn('users', 'color', 'TEXT');
     this.addColumn('users', 'pid', 'TEXT'); this.addColumn('users', 'link', 'TEXT');
     this.addColumn('users', 'recovery', 'TEXT'); if (this.addColumn('games', 'ended', 'INTEGER')) this.sql.exec("UPDATE games SET ended = created WHERE json_extract(summary, '$.status') = 'over'");
-    this.clans = new Clans(this.sql, (uids, title, body, url) => this.tell(uids, title, body, url, 'clans')); this.clans.bzh(); this.fights = new ClanStatsStore(this.sql);
+    this.clans = new Clans(this.sql, (uids, title, body, url) => this.tell(uids, title, body, url, 'clans')); this.clans.bzh(); this.fights = new ClanStatsStore(this.sql); this.dynamon = new Dynamon(this.sql);
     this.ctx.waitUntil(this.linkGuest());
   }
   /** Rattachement exceptionnel (rattachement.ts). Les parties restant à prévenir sont gardées : un échec est retenté au prochain démarrage. */
@@ -362,6 +363,12 @@ export class Hub extends DurableObject<Env> {
     const a = this.one<{ body: string }>('SELECT body FROM archives WHERE code = ?', r.code);
     return { game: this.past(r), archive: a && JSON.parse(a.body) };
   }
+
+  // ---------- Dynamon (voir dynamon.ts) ----------
+  dynamonState(uid: string) { return this.dynamon.state(uid); }
+  dynamonCreate(uid: string) { return this.dynamon.create(uid); }
+  dynamonRevoke(uid: string) { this.dynamon.revoke(uid); }
+  dynamonCount(token: string) { return this.dynamon.count(token); }
 
   // ---------- Notifications (Web Push, sans contenu chiffré : le service worker relit /api/inbox) ----------
   private async vapid(): Promise<{ jwk: JsonWebKey; pub: string }> {

@@ -4,6 +4,7 @@ import type { GameDuels } from '../engine/duels';
 import type { Game } from './game';
 import type { Hub, User } from './hub';
 import type { Res } from './res';
+import { bearer } from './dynamon';
 import { lost } from './lost';
 export { Game } from './game';
 export { Hub } from './hub';
@@ -13,6 +14,8 @@ export interface Env { HUB: DurableObjectNamespace<Hub>; GAME: DurableObjectName
 
 const COOKIE = 'esur';
 const json = (v: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(v, { status, headers: { 'cache-control': 'no-store', ...headers } });
+/** Réponses liées à un jeton Dynamon : jamais gardées par un intermédiaire. */
+const secret = (v: unknown, status = 200, headers: Record<string, string> = {}) => json(v, status, { 'cache-control': 'private, no-store', ...headers });
 const reply = <T>(r: Res<T>) => ('error' in r ? json({ error: r.error }, r.status) : json(r.ok));
 export const hex = (b: ArrayBuffer | Uint8Array) => [...new Uint8Array(b as ArrayBuffer)].map((x) => x.toString(16).padStart(2, '0')).join('');
 export const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
@@ -39,6 +42,12 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
   if (+(req.headers.get('content-length') ?? 0) > 50_000) return json({ error: 'Requête trop longue' }, 413);
   const body: any = M === 'GET' || M === 'DELETE' && !req.headers.get('content-type') ? {} : await req.json().catch(() => ({})) ?? {};
   const hub = env.HUB.getByName('hub');
+  // Compteur lu par Dynamon : le joueur vient du jeton seul, jamais du cookie. Une panne remonte en 500, jamais en zéro.
+  if (path === '/me/notifications' && M === 'GET') {
+    const t = bearer(req.headers.get('authorization')), r = t ? await hub.dynamonCount(t) : { status: 401 as const };
+    if ('ok' in r) return secret({ count: r.ok });
+    return r.status === 429 ? secret({ error: 'Trop de lectures. Réessaie dans un instant.' }, 429, { 'retry-after': String(r.retry) }) : secret({ error: 'Jeton absent, invalide ou révoqué.' }, 401, { 'www-authenticate': 'Bearer' });
+  }
   const token = (req.headers.get('cookie') ?? '').match(/(?:^|;\s*)esur=([a-f0-9]{64})/)?.[1], th = token ? await sha(token) : null;
   const cookie = (t: string, age: number) => `${COOKIE}=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${url.protocol === 'https:' ? '; Secure' : ''}`;
   const signIn = async (f: (h: string) => Promise<Res<{ me: unknown }>>) => {
@@ -71,6 +80,14 @@ async function handle(req: Request, env: Env, url: URL, path: string): Promise<R
     const r = await hub.edit(user.id, th!, { name: String(body.name ?? ''), key: String(body.key ?? ''), newKey: String(body.newKey ?? '') });
     if ('ok' in r) await refresh(user, r.ok.me.name, user.look);
     return reply(r);
+  }
+  if (path === '/me/dynamon-token') {
+    if (!user.account) return secret({ error: 'Crée d’abord un compte.' }, 403);
+    if (M === 'GET') return secret(await hub.dynamonState(user.id));
+    // Un navigateur annonce toujours son origine ici ; une origine différente est déjà refusée plus haut.
+    if (origin === null) return secret({ error: 'Origine refusée' }, 403);
+    if (M === 'POST') return secret({ token: await hub.dynamonCreate(user.id) }, 201);
+    if (M === 'DELETE') { await hub.dynamonRevoke(user.id); return new Response(null, { status: 204, headers: { 'cache-control': 'private, no-store' } }); }
   }
   if (path === '/look' && M === 'PUT') {
     const look = await hub.setLook(user.id, cleanLook(body)); await refresh(user, user.name, look);
