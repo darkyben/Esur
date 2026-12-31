@@ -28,6 +28,22 @@ RUSE à l'envers. Jeu de conquête de territoires, asynchrone, à ordres secrets
 - Les résultats sont dans l'annuaire (`Hub`), le film d'une partie en ligne dans son objet `Game`. Les parties solo sont envoyées par l'appareil une fois finies.
 - Schéma : `Hub` ajoute ses tables et colonnes au démarrage (`addColumn`), sans rien effacer. Les parties finies avant l'historique y entrent à la première visite du profil.
 
+## Dynamon
+
+[Dynamon](src/worker/dynamon.ts) est un îlot de notifications pour Windows, dans un autre dépôt. Il lit environ chaque minute le nombre de parties en ligne où le joueur doit agir.
+
+```http
+GET /api/me/notifications
+Authorization: Bearer dyn_esur_…
+
+{"count":1}
+```
+
+- Seules comptent les parties en cours qui attendent ses ordres : ni salon, ni invitation, ni partie finie, ni revanche à choisir (le sablier du jeu, lui, compte la revanche). Le cookie est ignoré.
+- 401 si le jeton est absent, faux ou révoqué ; 429 avec `Retry-After` au-delà de 30 lectures par minute ; 5xx en cas de panne, jamais un faux zéro.
+- Le jeton se crée, se renouvelle et se révoque dans `/profil`, section Intégrations (`GET`, `POST`, `DELETE /api/me/dynamon-token`, compte et cookie de session exigés). Un seul par compte, montré une fois ; la table `dynamon` du `Hub`, créée au démarrage, n'en garde que l'empreinte SHA-256, la date et les 4 derniers caractères. Il ne permet ni de jouer ni de toucher au profil.
+- Sur le PC : variable d'environnement `DYNAMON_ESUR_TOKEN`, puis relancer Dynamon.
+
 ## Statistiques de clan
 
 `/clan/<id>/stats`, réservée aux membres : scores, rivalités, peuples et cartes, sur les parties en ligne terminées où au moins deux membres jouaient.
