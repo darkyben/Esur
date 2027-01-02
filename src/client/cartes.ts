@@ -13,6 +13,7 @@ const LOAD: Record<string, () => Promise<unknown>> = {
   gues: async () => { MAPS.gues = (await import('../engine/maps/gues')).gues; },
   cloitre: async () => { MAPS.cloitre = (await import('../engine/maps/cloitre')).cloitre; },
   miniworld: async () => { MAPS.miniworld = (await import('../engine/maps/miniworld')).miniworld; },
+  kelt: async () => { MAPS.kelt = (await import('../engine/maps/kelt')).kelt; },
 };
 /** Attend que cette carte soit dans MAPS. */
 export async function needMap(id: string): Promise<void> {
