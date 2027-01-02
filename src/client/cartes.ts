@@ -16,6 +16,7 @@ const LOAD: Record<string, () => Promise<unknown>> = {
   kelt: async () => { MAPS.kelt = (await import('../engine/maps/kelt')).kelt; },
   france: async () => { MAPS.france = (await import('../engine/maps/france')).france; },
   australie: async () => { MAPS.australie = (await import('../engine/maps/australie')).australie; },
+  royaume: async () => { MAPS.royaume = (await import('../engine/maps/royaume')).royaume; },
 };
 /** Attend que cette carte soit dans MAPS. */
 export async function needMap(id: string): Promise<void> {

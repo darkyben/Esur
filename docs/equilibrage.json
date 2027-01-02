@@ -1028,6 +1028,120 @@
     "ordresParTour": 15
    }
   },
+  "royaume": {
+   "2": {
+    "win": [
+     50.6,
+     49.3
+    ],
+    "collines": 99.4,
+    "elimination": 0.5,
+    "sansVainqueur": 0.1,
+    "tours": {
+     "p10": 11,
+     "median": 15,
+     "p90": 20
+    },
+    "premierJoueur": 51.3,
+    "meneurTour5": 72.6,
+    "ordresParTour": 22.2
+   },
+   "3": {
+    "win": [
+     35.2,
+     33.6,
+     31.2
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 12,
+     "median": 15,
+     "p90": 21
+    },
+    "premierJoueur": 32.2,
+    "meneurTour5": 46.4,
+    "ordresParTour": 18.3
+   },
+   "4": {
+    "win": [
+     24.8,
+     24.2,
+     25.6,
+     25.4
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 13,
+     "median": 17,
+     "p90": 23
+    },
+    "premierJoueur": 25.2,
+    "meneurTour5": 40.1,
+    "ordresParTour": 15.6
+   },
+   "5": {
+    "win": [
+     18.6,
+     18.5,
+     22.3,
+     21.8,
+     18.8
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 13,
+     "median": 18,
+     "p90": 25
+    },
+    "premierJoueur": 18.2,
+    "meneurTour5": 43.1,
+    "ordresParTour": 13.6
+   },
+   "conqueteCreeps": {
+    "win": [
+     23.4,
+     26.1,
+     24.8,
+     25.7
+    ],
+    "collines": 0,
+    "elimination": 100,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 19,
+     "median": 22,
+     "p90": 28
+    },
+    "premierJoueur": 28.2,
+    "meneurTour5": 44.7,
+    "ordresParTour": 16.5
+   },
+   "conquete": {
+    "win": [
+     22.4,
+     26.5,
+     24.7,
+     26.4
+    ],
+    "collines": 0,
+    "elimination": 100,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 18,
+     "median": 22,
+     "p90": 28
+    },
+    "premierJoueur": 25.2,
+    "meneurTour5": 44.2,
+    "ordresParTour": 16.7
+   }
+  },
   "australie": {
    "2": {
     "win": [
