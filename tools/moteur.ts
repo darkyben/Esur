@@ -13,7 +13,7 @@ import { PROGRESS, W, WORLDS, type Budget } from '../src/ai/think';
 /** Une copie sans certains champs. Les champs inconnus restent : Rust les refuse, on ne peut donc pas oublier un nouveau pouvoir. */
 const without = (o: object, keys: string) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.split(' ').includes(k)));
 /** Ce qui ne sert qu'à l'affichage. */
-const LOOKS = { faction: 'name desc lore', map: 'name bbox seaLinks', territory: 'id name sci x y r d', region: 'id name sci x y d color' };
+const LOOKS = { faction: 'name desc lore', map: 'name bbox seaLinks wrap', territory: 'id name sci x y r d', region: 'id name sci x y d color' };
 /** Constantes exportées par le moteur. Une constante ajoutée doit être rangée ici, et envoyée à Rust si elle compte dans une règle. */
 const SENT = ['MAPS', 'FACTIONS', 'PLAYABLE', 'CARD_TYPES', 'GAME_MODES', 'CREEP_ARMIES', 'CREEP_SHARE', 'DEALT', 'MISSION_SIZE', 'OFFER_SIZE', 'RAMPART_DEFENSE', 'LURE_ARMIES', 'LURE_TURNS', 'PACT_ARMIES', 'PACT_DEBT', 'PACT_DUE', 'SAVE_COST', 'SAVE_BACK', 'SAVE_TURNS', 'COVER_COST', 'COVER_BACK', 'POTATO_COST', 'FUSE_TURNS', 'HUNT_CHESTS', 'CALL_MAX'];
 const NOT_SENT = ['DEFAULTS' /* chaque partie envoie ses réglages complets */, 'OFFERED', 'NEUTRAL', 'UNKNOWN', 'chestOverride'];
