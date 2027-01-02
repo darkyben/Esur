@@ -172,6 +172,7 @@ Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), 
 | Bretagne (`bretagne2`) | 200 | 39 | `python3 tools/cartes/bretagne2.py` |
 | France (`france`, Simon's map) | 166 | 37 | `python3 tools/cartes/france.py` |
 | Royaume-Uni (`royaume`, Simon's map) | 195 | 41 | `python3 tools/cartes/royaume.py` |
+| Australie (`australie`, Simon's map) | 178 | 40 | `python3 tools/cartes/australie.py` |
 | Japon | 142 | 28 | `python3 tools/cartes/japon.py` |
 | Taïwan | 301 | 73 | `python3 tools/cartes/taiwan.py` |
 | Tremac | 160 | 33 | `python3 tools/cartes/tremac.py` |
@@ -190,10 +191,12 @@ Kelt’s Trunk est une carte pour rire, en forme de slip : ses deux boules, six 
 
 Paris au XVIIIᵉ siècle reprend les vingt quartiers de 1702, les faubourgs et les villages voisins, vers 1789. Les régions suivent les rues d'aujourd'hui sans les grandes percées du XIXᵉ siècle, et le centre est agrandi pour rester jouable. On ne passe la Seine que par les ponts de l'époque, plus le pont Louis XVI, alors en chantier. Les lieux sont dans `tools/cartes/paris_lieux.py`.
 
+L’Australie part de vrais lieux, sans franchir les frontières d’États ; le sud-est, très peuplé, est agrandi exprès. Les récifs, Rottnest, l’île Phillip et les frontières sont tracés à la main dans le script.
+
 Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac et Paris.
 
 Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL. De même pour Paris et `src/engine/maps/paris.geo.json`.
-Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). Mini World et Royaume-Uni : [Natural Earth](https://www.naturalearthdata.com), domaine public.
+Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). Mini World, Australie et Royaume-Uni : [Natural Earth](https://www.naturalearthdata.com), domaine public.
 
 ### Simon's map : les cartes à monuments
 
