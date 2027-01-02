@@ -1,4 +1,4 @@
-import { OFFERED } from '../engine/engine';
+import { OFFERED, SIMON } from '../engine/engine';
 import type { Packet } from '../engine/protocol';
 import { drawShape, mapName, shapeOf } from './cartes';
 import type { Session } from './session';
@@ -7,12 +7,13 @@ import { h, icon, toast } from './ui';
 /** Grille des cartes proposées. */
 export function mapPicker(val: string, set: (id: string) => void) {
   const box = h('div', { class: 'maps', role: 'group', 'aria-label': 'Carte' });
-  const draw = () => box.replaceChildren(...OFFERED.map((id) => {
+  const card = (id: string) => {
     const m = shapeOf(id)!;
     return h('button', { type: 'button', class: 'pick' + (val === id ? ' on' : ''), 'aria-pressed': String(val === id), onclick: () => { val = id; set(id); draw(); } },
       drawShape(m, undefined, { 'aria-hidden': 'true' }), h('strong', {}, m.name), h('small', {}, `${m.lands} régions, ${m.zones.length} zones`));
-  }));
-  draw(); return box;
+  };
+  const draw = () => box.replaceChildren(...OFFERED.filter((id) => !SIMON.includes(id)).map(card), h('p', { class: 'maps-head' }, h('strong', {}, 'Simon’s map'), h('small', {}, 'Des monuments à prendre, et leur histoire')), ...SIMON.map(card));
+  draw(); requestAnimationFrame(() => { const on = box.querySelector<HTMLElement>('.on'); if (on && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }); return box;
 }
 
 const left = (until: number) => { const m = Math.max(1, Math.ceil((until - Date.now()) / 60000)); return m >= 60 ? `${Math.round(m / 60)} h` : `${m} min`; };

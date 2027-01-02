@@ -5,7 +5,9 @@ export * from './types';
 /** Dans la page du jeu, une carte n'y est qu'après `needMap` (src/client/cartes.ts). */
 export const MAPS: Record<string, MapDef> = ALL;
 /** Cartes proposées à la création. La première Bretagne reste dans MAPS pour relire les anciennes parties. */
-export const OFFERED = ['bretagne2', 'japon', 'taiwan', 'tremac', 'gues', 'cloitre'];
+export const OFFERED = ['bretagne2', 'japon', 'taiwan', 'tremac', 'gues', 'cloitre', 'miniworld', 'kelt', 'france'];
+/** Parmi elles, les cartes à monuments, rangées à part sous le nom « Simon's map ». */
+export const SIMON = ['france'];
 export const isMap = (id: unknown): id is string => typeof id === 'string' && OFFERED.includes(id);
 export const GAME_MODES: GameMode[] = ['conquete', 'collines', 'mission'];
 export const isMode = (m: unknown): m is GameMode => GAME_MODES.includes(m as GameMode);
@@ -136,7 +138,7 @@ export const DEALT = 4;
  * pour laisser le temps de grignoter les neutres. Parmi plusieurs tirages, on garde le plus équitable.
  */
 export function deal(map: MapDef, count: number, s: { rng: number }, hillsMatter = true): number[][] {
-  const D = distances(map), T = map.territories, n = T.length, all = T.map((_, t) => t).filter((t) => !T[t].hill);
+  const D = distances(map), T = map.territories, n = T.length, all = T.map((_, t) => t).filter((t) => !T[t].hill && !T[t].site);
   let best: number[][] = [], bs = Infinity;
   for (let k = 0; k < 40; k++) {
     const hands: number[][] = Array.from({ length: count }, () => []), taken: [number, number][] = [];
@@ -227,11 +229,11 @@ export function chooseFaction(s: GameState, p: number, f: unknown): boolean {
 }
 /** Pendant le premier tour, personne ne connaît le peuple des autres. */
 const hushed = (s: GameState) => s.turn === 1 && s.winner === null && s.players.some((p) => p.offer);
-/** Place les creeps : jamais sur une colline ni au contact d'un départ, espacés, et répartis pour que chaque joueur en ait autant à portée. */
+/** Place les creeps : jamais sur une colline, un monument ni au contact d'un départ, espacés, et répartis pour que chaque joueur en ait autant à portée. */
 function placeCreeps(map: MapDef, starts: number[][], s: { rng: number }): number[] {
   const D = distances(map), n = map.territories.length, want = Math.max(starts.length, Math.round(n * CREEP_SHARE)), near = starts.map(() => 0), out: number[] = [];
   const from = (t: number) => starts.map((h) => Math.min(...h.map((u) => D[t][u])));
-  const pool = shuffle(map.territories.map((_, t) => t).filter((t) => !map.territories[t].hill && Math.min(...from(t)) >= 2), s);
+  const pool = shuffle(map.territories.map((_, t) => t).filter((t) => !map.territories[t].hill && !map.territories[t].site && Math.min(...from(t)) >= 2), s);
   while (out.length < want && pool.length) {
     let best = -1, bs = -Infinity;
     for (const t of pool.slice(0, 40)) {
@@ -262,6 +264,13 @@ function richestNeighbour(s: GameState, p: number): number {
 function wildNeighbours(s: GameState, p: number): number {
   const T = mapOf(s).territories; return s.owner.reduce((k, o, t) => k + +((o === NEUTRAL || (o !== p && disguised(s, o))) && T[t].adj.some((a) => s.owner[a] === p)), 0);
 }
+/** Territoires d'une carte qui portent un monument. */
+const siteCache = new WeakMap<MapDef, number[]>();
+export function sitesOf(map: MapDef): number[] {
+  let l = siteCache.get(map); if (!l) siteCache.set(map, l = map.territories.flatMap((x, t) => (x.site ? [t] : []))); return l;
+}
+/** Défense d'une région, forteresse comprise, quand `rate` est celle de son occupant. */
+export const walled = (map: MapDef, t: number, rate: number) => Math.max(rate, map.territories[t].site?.defense ?? 0);
 /** Fragments nécessaires pour une carte Renfort. */
 export const shardsOf = (cfg: Settings, faction: FactionId) => FACTIONS[faction].shards ?? cfg.piecesPerCard;
 /** Renforts d'un joueur avant ce que le diable lui reprend. */
@@ -279,6 +288,7 @@ function grossIncome(s: GameState, p: number): number {
   if (!f.noZones) mapOf(s).regions.forEach((R, r) => { if (holds(s, r, p) && !spoiled(s, r, p)) v += R.value; });
   if (f.leech) v += round(richestNeighbour(s, p) * f.leech);
   if (s.settings.mode === 'collines') for (const t of mapOf(s).hills) if (s.owner[t] === p) v += s.settings.hillIncome ?? DEFAULTS.hillIncome;
+  for (const t of sitesOf(mapOf(s))) if (s.owner[t] === p) v += mapOf(s).territories[t].site!.income ?? 0;
   return Math.max(0, v);
 }
 /** Ce que le diable reprend ce tour-ci : jamais plus que les renforts du tour. Le reste demeure dû, la dette ne s'efface pas. */
@@ -349,6 +359,7 @@ function look(s: GameState, p: number, v: boolean[]) {
   const T = mapOf(s).territories;
   s.owner.forEach((o, t) => { if (o === p) { v[t] = true; for (const a of T[t].adj) v[a] = true; } });
   for (const t of s.players[p].been ?? []) v[t] = true;
+  for (const t of sitesOf(mapOf(s))) { const far = T[t].site!.sight; if (far && s.owner[t] === p) distances(mapOf(s))[t].forEach((d, a) => { if (d <= far) v[a] = true; }); }
   // Longue-vue : un territoire plus loin que la vue normale.
   if (s.scouting.includes(p)) v.slice().forEach((seen, t) => { if (seen) for (const a of T[t].adj) v[a] = true; });
 }
@@ -638,7 +649,7 @@ export function resolveTurn(prev: GameState, ordersIn: (Orders | null)[], watch 
       if (face >= 0) fights.push([p, def]);
       const d = s.armies[m.to], sham = shamOf(s, m.to);
       const foe = face >= 0 ? FACTIONS[s.players[face].faction] : null;
-      const rate = rampart.has(m.to) ? RAMPART_DEFENSE : (struck.has(m.to) && foe?.berserk) || (!left.has(m.to) && foe?.steady) || (foe?.oath && holds(s, map.territories[m.to].region, face) && foe.oath) || (foe ? foe.defense ?? cfg.defense : wildDefenseRate(cfg, s.players[p].faction));
+      const rate = walled(map, m.to, rampart.has(m.to) ? RAMPART_DEFENSE : (struck.has(m.to) && foe?.berserk) || (!left.has(m.to) && foe?.steady) || (foe?.oath && holds(s, map.territories[m.to].region, face) && foe.oath) || (foe ? foe.defense ?? cfg.defense : wildDefenseRate(cfg, s.players[p].faction)));
       const att = power.dice ? roll(s, power.dice) : attackRate(cfg, s.players[p].faction, face, marks[p], strong[m.from]);
       const r = clash(n, d, att, rate, cfg.guard, foe), hurt = sham ? (r.captured ? sham.n : fight(n, sham.n, att, rate, cfg.guard).lostD) : 0;
       if (sham || disguised(s, p)) keepUp(p, m.to, hurt, r.captured);

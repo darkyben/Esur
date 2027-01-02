@@ -63,7 +63,19 @@ export interface FactionDef {
   /** Une armée reste toujours sur place. */ guard?: boolean;
 }
 
-export interface TerritoryDef { id: string; name: string; sci: string; region: number; x: number; y: number; r: number; d: string; adj: number[]; neutral: number; hill: boolean }
+/** Un monument, posé sur un territoire. Son effet va à qui tient ce territoire, et sa place est connue de tous. */
+export interface SiteDef {
+  name: string;
+  /** Le genre, pour l'affichage : il va avec l'effet du même rang ci-dessous. */
+  kind: 'merveille' | 'forteresse' | 'vigie';
+  /** Renforts par tour. */ income?: number;
+  /** Défense de la région, neutres compris. Un pouvoir ou un Rempart qui fait mieux l'emporte. */ defense?: number;
+  /** Voit les régions jusqu'à cette distance, 2 au moins. */ sight?: number;
+  /** Défenseurs au début de la partie. */ neutral: number;
+  /** Une ou deux phrases vraies, montrées sur la fiche. */ text: string;
+  /** Dessin : contenu d'un SVG de 64 sur 64, le sol vers y = 60. */ pic: string;
+}
+export interface TerritoryDef { id: string; name: string; sci: string; region: number; x: number; y: number; r: number; d: string; adj: number[]; neutral: number; hill: boolean; site?: SiteDef }
 export interface RegionDef { id: string; name: string; sci: string; value: number; members: number[]; x: number; y: number; d: string; /** Couleur de la zone (#rrggbb). Absente : attribuée automatiquement. */ color?: string }
 export interface MapDef {
   id: string; name: string; bbox: number[]; territories: TerritoryDef[]; regions: RegionDef[]; hills: number[];
@@ -71,6 +83,8 @@ export interface MapDef {
   starts?: Record<number, number[][]>;
   /** Liaisons par mer ou par pont, déjà comprises dans `adj`. */
   seaLinks: [number, number][];
+  /** Carte du monde : abscisses des deux bords, qui se rejoignent. Une liaison plus longue que la moitié de la carte passe par là. */
+  wrap?: [number, number];
 }
 
 export interface Settings {

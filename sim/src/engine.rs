@@ -61,7 +61,7 @@ pub fn offered(cfg: &Settings) -> Vec<u8> { data().playable.iter().copied().filt
 
 pub fn deal(map: &Map, count: usize, s: &mut Rng, hills_matter: bool) -> Vec<Vec<usize>> {
     let (n, dealt) = (map.n, data().dealt);
-    let all: Vec<usize> = (0..n).filter(|&t| !map.t[t].hill).collect();
+    let all: Vec<usize> = (0..n).filter(|&t| !map.t[t].hill && map.t[t].site.is_none()).collect();
     let (mut best, mut bs) = (vec![], f64::INFINITY);
     for _ in 0..40 {
         let mut hands: Vec<Vec<usize>> = vec![vec![]; count];
@@ -167,7 +167,7 @@ fn place_creeps(map: &Map, starts: &[Vec<usize>], s: &mut Rng) -> Set {
     let mut near = vec![0.0; starts.len()]; let mut out: Vec<usize> = vec![];
     let from = |t: usize| -> Vec<f64> { starts.iter().map(|h| closest(map.d(t), h)).collect() };
     let low = |d: &[f64]| d.iter().copied().fold(f64::INFINITY, f64::min);
-    let mut pool: Vec<usize> = (0..n).filter(|&t| !map.t[t].hill && low(&from(t)) >= 2.0).collect();
+    let mut pool: Vec<usize> = (0..n).filter(|&t| !map.t[t].hill && map.t[t].site.is_none() && low(&from(t)) >= 2.0).collect();
     s.shuffle(&mut pool);
     while out.len() < want && !pool.is_empty() {
         let (mut best, mut bs) = (0, f64::NEG_INFINITY);
@@ -223,6 +223,7 @@ fn gross_income(c: &Ctx, s: &State, p: usize) -> i32 {
     if !f.no_zones { for (r, x) in c.map.regions.iter().enumerate() { if holds(c, s, r, p) && !spoiled(c, s, r, p) { v += x.value } } }
     if f.leech != 0.0 { v += round(richest_neighbour(c, s, p) as f64 * f.leech) as i32 }
     if c.cfg.mode == Mode::Collines { for &t in &c.map.hills { if owner[t] == me { v += c.cfg.hill_income } } }
+    for (t, x) in &c.map.sites { if owner[*t] == me { v += x.income } }
     v.max(0)
 }
 pub fn due_of(c: &Ctx, s: &State, p: usize) -> i32 { match s.players[p].debt { Some(d) if d != 0 => data().pact_due.min(d).min(gross_income(c, s, p)), _ => 0 } }
@@ -299,6 +300,7 @@ fn look(map: &Map, s: &State, p: usize) -> Set {
     let mut v = Set::default();
     for t in 0..map.n { if s.owner[t] == p as i8 { v.add(t); v.join(&map.t[t].near) } }
     if let Some(b) = &s.players[p].been { v.join(b) }
+    for (t, x) in &map.sites { if x.sight != 0 && s.owner[*t] == p as i8 { for (a, &d) in map.d(*t).iter().enumerate() { if d <= x.sight { v.add(a) } } } }
     if s.scouting.contains(&(p as u8)) { let near = v; for t in near.iter() { v.join(&map.t[t].near) } }
     v
 }
@@ -364,7 +366,7 @@ fn sees(c: &Ctx, s: &State, p: usize, t: usize) -> bool {
     glimpses(c, s, p, t) || spied(s, p).is_some_and(|q| glimpses(c, s, q, t))
 }
 fn glimpses(c: &Ctx, s: &State, p: usize, t: usize) -> bool {
-    let me = p as i8; let been = s.players[p].been.unwrap_or_default(); let near = |t: usize| been.has(t) || s.owner[t] == me || c.map.t[t].adj.iter().any(|&a| s.owner[a] == me);
+    let me = p as i8; let been = s.players[p].been.unwrap_or_default(); let near = |t: usize| been.has(t) || s.owner[t] == me || c.map.sites.iter().any(|(a, x)| x.sight != 0 && s.owner[*a] == me && c.map.d(*a)[t] <= x.sight) || c.map.t[t].adj.iter().any(|&a| s.owner[a] == me);
     near(t) || (s.scouting.contains(&(p as u8)) && c.map.t[t].adj.iter().any(|&a| near(a)))
 }
 /// Seuls les coffres déjà pris demandent un examen : le joueur a-t-il pu voir la prise ?
@@ -557,7 +559,7 @@ pub fn resolve_turn(c: &Ctx, mut s: State, orders_in: &[Option<&Orders>]) -> Sta
         let foe = if face >= 0 { Some(faction(s.players[face as usize].faction)) } else { None };
         let steady = if left.has(to) { None } else { foe.and_then(|f| f.steady).filter(|&x| x != 0.0) };
         let mad = if struck.has(to) { foe.and_then(|f| f.berserk).filter(|&x| x != 0.0) } else { None };
-        let rate = if rampart.has(to) { d.rampart_defense } else { mad.or(steady).or_else(|| foe.and_then(|f| f.oath).filter(|&x| x != 0.0 && holds(c, &s, map.t[to].region, face as usize))).unwrap_or_else(|| match foe { Some(f) => f.defense.unwrap_or(cfg.defense), None => wild_defense_rate(cfg, mine) }) };
+        let rate = map.walled(to, if rampart.has(to) { d.rampart_defense } else { mad.or(steady).or_else(|| foe.and_then(|f| f.oath).filter(|&x| x != 0.0 && holds(c, &s, map.t[to].region, face as usize))).unwrap_or_else(|| match foe { Some(f) => f.defense.unwrap_or(cfg.defense), None => wild_defense_rate(cfg, mine) }) });
         let att = match power.dice { Some([lo, hi]) => { let steps = crate::calc::jround((hi - lo) * 10.0) + 1.0; (crate::calc::jround(lo * 10.0) + (s.rng.next() * steps).floor()) / 10.0 } None => attack_rate(cfg, mine, face, Some(&marks[p]), strong.has(from)) };
         let r = clash(n as f64, dn as f64, att, rate, cfg.guard, foe);
         let (lost_a, lost_d) = (r.lost_a as i32, r.lost_d as i32);
