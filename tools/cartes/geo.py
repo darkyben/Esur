@@ -362,3 +362,13 @@ def subdivide(cells, amax, seed=3):
 
 
 def polys_edges(v): return [g.exterior for g in polys(v)]
+
+
+def absorb(blocks, w):
+    """Fond les îlots plus étroits que w (talus, voies doublées) dans le voisin qui les borde le plus."""
+    thin = [i for i, b in enumerate(blocks) if b.buffer(-w / 2).is_empty]; keep = sorted(set(range(len(blocks))) - set(thin)); tree = STRtree([blocks[i] for i in keep]); add = {i: [blocks[i]] for i in keep}
+    for i in thin:
+        near = [keep[int(j)] for j in tree.query(blocks[i])]
+        best = max(near, key=lambda j: blocks[i].boundary.intersection(blocks[j].boundary).length, default=None)
+        if best is not None: add[best].append(blocks[i])
+    return [p for v in add.values() for p in polys(unary_union(v))]

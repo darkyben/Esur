@@ -20,7 +20,7 @@ import { crest, crestSrc, paint } from './crest';
 import { cleanLook } from '../engine/look';
 import { CREEP_ARMIES, DEFAULTS, isMap } from '../engine/engine';
 import { MAX_SEATS, MODE_NAMES, TURN_HOURS, type GameSummary, type Me, type NewGame, type Packet, type Theme } from '../engine/protocol';
-import { EXPLORER_ART, chestsPage, explorerButtons, folksPage, mapsPage, osmCredit } from './explorer';
+import { EXPLORER_ART, chestsPage, explorerButtons, folksPage, mapsPage, OSM, osmCredit } from './explorer';
 import { clanInvite, clanPage, clanRow, clansPage, getClans, joinClan, openClans, openClanStats, picker } from './clans';
 import { acceptLink, friendsPage } from './friends';
 import { GameScreen, rules, shareGame } from './game';
@@ -141,7 +141,7 @@ const check = (label: string, help: string, on: boolean, set: (v: boolean) => vo
 function create(solo: boolean, factions = false) {
   const n: NewGame = { mapId: store.get('map', DEFAULTS.mapId), mode: 'conquete', fog: 'normal', theme: theme(), turnHours: 72, factions, creep: true };
   if (!isMap(n.mapId)) n.mapId = DEFAULTS.mapId;
-  const credit = h('div'), drawCredit = () => credit.replaceChildren(osmCredit(n.mapId));
+  const credit = h('div'), drawCredit = () => credit.replaceChildren(OSM.includes(n.mapId ?? '') ? osmCredit() : '');
   drawCredit(); const maps = h('div', { class: 'field' }, h('span', { class: 'label' }, 'Carte'), mapPicker(n.mapId!, (id) => { n.mapId = id; store.set('map', id); drawCredit(); if (solo) warmMaps([id]); }), credit);
   if (solo) warmMaps([n.mapId!]);
   const chosen = new Set<string>(), btn = h('button', { class: 'btn primary big' });

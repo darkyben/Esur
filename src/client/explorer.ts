@@ -18,9 +18,9 @@ export const explorerButtons = (maps: () => void, folks: () => void, chests: () 
   h('button', { class: 'btn', onclick: chests }, art('coffre', 'chest', 40, '', true), 'Voir les coffres'));
 
 const back = (host: Host) => h('button', { class: 'ib', 'aria-label': 'Retour', onclick: () => { host.go('/'); host.home(); } }, icon('back'));
-const OSM = new Set(['tremac', 'loire']);
-/** Le crédit dû à OpenStreetMap, pour les cartes qui en viennent. */
-export const osmCredit = (map = '') => (OSM.has(map) ? h('p', { class: 'note' }, 'Données : © les contributeurs d’', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL)') : '');
+/** Les cartes tirées d'OpenStreetMap, à créditer. */
+export const OSM = ['tremac', 'paris', 'loire'];
+export const osmCredit = () => h('p', { class: 'note' }, 'Données : © les contributeurs d’', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL)');
 
 /** Une carte vide de joueurs : ses zones, leurs bonus, et les voisins de la région touchée. */
 export function mapsPage(host: Host, want: string | undefined, play: (id: string) => void) {
@@ -53,7 +53,7 @@ export function mapsPage(host: Host, want: string | undefined, play: (id: string
     const rows = m.regions.map((z, i) => ({ z, i })).sort((a, b) => b.z.value - a.z.value || a.z.name.localeCompare(b.z.name, 'fr'));
     list.replaceChildren(h('div', {}, h('div', { class: 'zlist' }, rows.map(({ z, i }) => h('button', { class: 'zrow', 'data-zone': i, onclick: () => pickZone(i) }, h('b', { style: { background: v.colorOf(i) } }, z.value), h('span', { class: 'grow' }, z.name), h('small', {}, plural(z.members.length, 'région'))))),
       sitesOf(m).length ? [h('p', { class: 'note' }, 'Monuments : chacun donne son effet à qui tient sa région.'), siteList(m, (t) => { region = t; zone = null; paint(); v.center(t); info.scrollTop = 0; })] : '',
-      h('p', { class: 'note' }, `Collines du mode Trois collines : ${m.hills.map((t) => m.territories[t].name).join(', ')}.`), osmCredit(id)));
+      h('p', { class: 'note' }, `Collines du mode Trois collines : ${m.hills.map((t) => m.territories[t].name).join(', ')}.`), OSM.includes(id) ? osmCredit() : ''));
     list.scrollTop = 0; paint(); v.fit(false);
   };
   host.page('explore', h('div', { class: 'explore-head' }, h('div', { class: 'row' }, back(host), h('h1', { class: 'sub grow' }, 'Cartes'), h('button', { class: 'btn primary small', onclick: () => play(id) }, 'Jouer ici')),
