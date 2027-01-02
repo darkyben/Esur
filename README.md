@@ -171,6 +171,7 @@ Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), 
 |---|---|---|---|
 | Bretagne (`bretagne2`) | 200 | 39 | `python3 tools/cartes/bretagne2.py` |
 | France (`france`, Simon's map) | 166 | 37 | `python3 tools/cartes/france.py` |
+| Royaume-Uni (`royaume`, Simon's map) | 195 | 41 | `python3 tools/cartes/royaume.py` |
 | Châteaux de la Loire (`loire`, Simon's map) | 148 | 37 | `python3 tools/cartes/loire.py` |
 | Japon | 142 | 28 | `python3 tools/cartes/japon.py` |
 | Taïwan | 301 | 73 | `python3 tools/cartes/taiwan.py` |
@@ -192,7 +193,7 @@ Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac 
 Châteaux de la Loire va d'Angers à Gien, sur les vraies communes. Le fleuve sépare les deux rives : on ne le passe qu'à quinze ponts, dessinés par-dessus l'eau (`bridges` dans le fichier de géométrie).
 
 Tremac et cours de la Loire : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` et `loire.geo.json` en sont dérivés et restent sous ODbL.
-Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). Mini World : [Natural Earth](https://www.naturalearthdata.com), domaine public.
+Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). Mini World et Royaume-Uni : [Natural Earth](https://www.naturalearthdata.com), domaine public.
 
 ### Simon's map : les cartes à monuments
 
