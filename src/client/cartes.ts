@@ -12,6 +12,7 @@ const LOAD: Record<string, () => Promise<unknown>> = {
   tremac: async () => { MAPS.tremac = (await import('../engine/maps/tremac')).tremac; },
   gues: async () => { MAPS.gues = (await import('../engine/maps/gues')).gues; },
   cloitre: async () => { MAPS.cloitre = (await import('../engine/maps/cloitre')).cloitre; },
+  kelt: async () => { MAPS.kelt = (await import('../engine/maps/kelt')).kelt; },
 };
 /** Attend que cette carte soit dans MAPS. */
 export async function needMap(id: string): Promise<void> {

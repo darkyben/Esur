@@ -175,11 +175,13 @@ Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), 
 | Tremac | 160 | 33 | `python3 tools/cartes/tremac.py` |
 | Les Quatre Gués (`gues`) | 157 | 33 | `python3 tools/cartes/quatre.py` |
 | Le Mont-Cloître (`cloitre`) | 153 | 33 | `python3 tools/cartes/quatre.py` |
+| Kelt’s Trunk (`kelt`) | 119 | 25 | `python3 tools/cartes/kelt.py` |
 
 Le Japon et Taïwan reprennent les régions, liaisons, zones et bonus de deux cartes de war.app (« Japan Shinkansen Bullet Train » et « Formosa Taiwan »), relevés dans `tools/cartes/*.txt`. Les contours sont les nôtres : communes et cantons réels regroupés, puis surfaces rapprochées. Deux régions qui se touchent sans être liées sont séparées par un bras d'eau ; deux régions liées à distance le sont par un trait.
 Sur ces cartes, chaque joueur reçoit quatre régions au hasard (`deal` dans `src/engine/engine.ts`), loin des autres. La première Bretagne (`bretagne`, 38 régions) n'est plus proposée mais sert à relire les anciennes parties.
 Tremac réunit les lieux-dits autour du hameau de Trémac, à Guipry-Messac, sur 5,5 km de rayon : une région par lieu-dit, découpée le long des vrais chemins, routes et ruisseaux. La Vilaine sépare les deux rives ; on la passe au pont des Deux Rives et à l’écluse de Mâlon.
 Les Quatre Gués et Le Mont-Cloître sont imaginaires et pensées pour quatre joueurs : un quart de carte est dessiné, puis tourné trois fois, si bien que les quatre places ont exactement les mêmes voisinages. À quatre chacun part de sa base (`starts`), à deux on part face à face ; à trois ou cinq, les départs sont tirés au hasard comme ailleurs.
+Kelt’s Trunk est une carte pour rire, en forme de slip : ses deux boules, six régions chacune, rapportent 7 au lieu de 5.
 Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac.
 
 Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL.

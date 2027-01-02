@@ -375,6 +375,10 @@ describe('les cartes du jeu', () => {
     expect(m.regions.length).toBe(33); expect(new Set(H.map((h) => gap(h, [m.hills[0]]))).size).toBe(1); expect(new Set(H.map((h, k) => gap(h, H[(k + 1) % 4]))).size).toBe(1);
     H.forEach((h) => expect(new Set(h.map((t) => m.territories[t].region)).size).toBe(1)); expect(m.starts![2]).toEqual([H[0], H[2]]);
   });
+  it('Kelt’s Trunk : deux boules de six régions à 7 de bonus, une colline au cœur de chacune', () => {
+    const m = MAPS.kelt, balls = m.regions.filter((r) => r.id.startsWith('la-boule')); expect(balls.map((r) => [r.members.length, r.value])).toEqual([[6, 7], [6, 7]]);
+    balls.forEach((r, i) => expect(r.members).toContain(m.hills[i])); expect(m.regions.filter((r) => !balls.includes(r)).every((r) => r.value === r.members.length - 1)).toBe(true);
+  });
   it('la grande Bretagne a au moins quatre fois plus de régions que la première', () => expect(MAPS.bretagne2.territories.length).toBeGreaterThanOrEqual(4 * MAPS.bretagne.territories.length));
   it('la distribution donne quatre régions à chacun, sans contact au premier tour', () => {
     for (const id of OFFERED) for (const n of [2, 3, 4, 5]) for (let seed = 1; seed < 6; seed++) {
