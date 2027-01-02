@@ -171,6 +171,7 @@ Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), 
 |---|---|---|---|
 | Bretagne (`bretagne2`) | 200 | 39 | `python3 tools/cartes/bretagne2.py` |
 | France (`france`, Simon's map) | 166 | 37 | `python3 tools/cartes/france.py` |
+| Australie (`australie`, Simon's map) | 178 | 40 | `python3 tools/cartes/australie.py` |
 | Japon | 142 | 28 | `python3 tools/cartes/japon.py` |
 | Taïwan | 301 | 73 | `python3 tools/cartes/taiwan.py` |
 | Tremac | 160 | 33 | `python3 tools/cartes/tremac.py` |
@@ -185,11 +186,12 @@ Tremac réunit les lieux-dits autour du hameau de Trémac, à Guipry-Messac, sur
 Les Quatre Gués et Le Mont-Cloître sont imaginaires et pensées pour quatre joueurs : un quart de carte est dessiné, puis tourné trois fois, si bien que les quatre places ont exactement les mêmes voisinages. À quatre chacun part de sa base (`starts`), à deux on part face à face ; à trois ou cinq, les départs sont tirés au hasard comme ailleurs.
 Mini World reprend de la même façon la carte « Final Earth » de war.app (relevé dans `tools/cartes/miniworld.txt`, qui dit aussi quelles provinces composent chaque région). La Terre est ronde : cinq liaisons sortent par un bord et reviennent par l'autre (`wrap`), et leurs flèches sont dessinées en deux morceaux.
 Kelt’s Trunk est une carte pour rire, en forme de slip : ses deux boules, six régions chacune, rapportent 7 au lieu de 5.
+L’Australie part de vrais lieux, sans franchir les frontières d’États ; le sud-est, très peuplé, est agrandi exprès. Les récifs, Rottnest, l’île Phillip et les frontières sont tracés à la main dans le script.
 
 Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac.
 
 Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL.
-Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). Mini World : [Natural Earth](https://www.naturalearthdata.com), domaine public.
+Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). Mini World et Australie : [Natural Earth](https://www.naturalearthdata.com), domaine public.
 
 ### Simon's map : les cartes à monuments
 
