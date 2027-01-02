@@ -5,7 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import * as engine from '../src/engine/engine';
 import { DEFAULTS, FACTIONS, MAPS, type CardType, type FactionId, type GameMode, type Settings } from '../src/engine/engine';
-import { GAIN_WORTH, GENE_KEYS, type Genome } from '../src/ai/bot';
+import { GAIN_WORTH, GENE_KEYS, SITE_PULL, type Genome } from '../src/ai/bot';
 import { genomeFor } from '../src/ai/genomes';
 import { ARMIES, SHARE } from '../src/ai/memory';
 import { PROGRESS, W, WORLDS, type Budget } from '../src/ai/think';
@@ -13,21 +13,21 @@ import { PROGRESS, W, WORLDS, type Budget } from '../src/ai/think';
 /** Une copie sans certains champs. Les champs inconnus restent : Rust les refuse, on ne peut donc pas oublier un nouveau pouvoir. */
 const without = (o: object, keys: string) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.split(' ').includes(k)));
 /** Ce qui ne sert qu'à l'affichage. */
-const LOOKS = { faction: 'name desc lore', map: 'name bbox seaLinks', territory: 'id name sci x y r d', region: 'id name sci x y d color' };
+const LOOKS = { faction: 'name desc lore', map: 'name bbox seaLinks wrap', territory: 'id name sci x y r d', region: 'id name sci x y d color', site: 'name kind neutral text pic' };
 /** Constantes exportées par le moteur. Une constante ajoutée doit être rangée ici, et envoyée à Rust si elle compte dans une règle. */
 const SENT = ['MAPS', 'FACTIONS', 'PLAYABLE', 'CARD_TYPES', 'GAME_MODES', 'CREEP_ARMIES', 'CREEP_SHARE', 'DEALT', 'MISSION_SIZE', 'OFFER_SIZE', 'RAMPART_DEFENSE', 'LURE_ARMIES', 'LURE_TURNS', 'PACT_ARMIES', 'PACT_DEBT', 'PACT_DUE', 'SAVE_COST', 'SAVE_BACK', 'SAVE_TURNS', 'COVER_COST', 'COVER_BACK', 'POTATO_COST', 'FUSE_TURNS', 'HUNT_CHESTS', 'CALL_MAX'];
-const NOT_SENT = ['DEFAULTS' /* chaque partie envoie ses réglages complets */, 'OFFERED', 'NEUTRAL', 'UNKNOWN', 'chestOverride'];
+const NOT_SENT = ['DEFAULTS' /* chaque partie envoie ses réglages complets */, 'OFFERED', 'SIMON', 'NEUTRAL', 'UNKNOWN', 'chestOverride'];
 
 const vector = (g: Genome) => GENE_KEYS.map((k) => { if (typeof g[k] !== 'number') throw new Error(`Poids « ${k} » absent d'une IA : la compléter avec GENES.`); return g[k]; });
 const byMode = <T>(f: (m: GameMode) => T) => Object.fromEntries(engine.GAME_MODES.map((m) => [m, f(m)]));
 export function rulesData(): string {
   for (const [k, v] of Object.entries(engine)) if (typeof v !== 'function' && !SENT.includes(k) && !NOT_SENT.includes(k)) throw new Error(`Constante « ${k} » ajoutée au moteur : la ranger dans SENT ou NOT_SENT (tools/moteur.ts) et la porter dans sim/src/data.rs si elle compte dans une règle.`);
   return JSON.stringify({
-    maps: Object.values(MAPS).map((m) => ({ ...without(m, LOOKS.map), territories: m.territories.map((t) => without(t, LOOKS.territory)), regions: m.regions.map((r) => without(r, LOOKS.region)) })),
+    maps: Object.values(MAPS).map((m) => ({ ...without(m, LOOKS.map), territories: m.territories.map((t) => ({ ...without(t, LOOKS.territory), ...(t.site && { site: without(t.site, LOOKS.site) }) })), regions: m.regions.map((r) => without(r, LOOKS.region)) })),
     factions: Object.entries(FACTIONS).map(([id, f]) => ({ ...without(f, LOOKS.faction), id })),
     playable: engine.PLAYABLE, cardTypes: engine.CARD_TYPES, modes: engine.GAME_MODES,
     creepArmies: engine.CREEP_ARMIES, creepShare: engine.CREEP_SHARE, dealt: engine.DEALT, missionSize: engine.MISSION_SIZE, offerSize: engine.OFFER_SIZE, rampartDefense: engine.RAMPART_DEFENSE, lureArmies: engine.LURE_ARMIES, lureTurns: engine.LURE_TURNS, pactArmies: engine.PACT_ARMIES, pactDebt: engine.PACT_DEBT, pactDue: engine.PACT_DUE, saveCost: engine.SAVE_COST, saveBack: engine.SAVE_BACK, saveTurns: engine.SAVE_TURNS, coverCost: engine.COVER_COST, coverBack: engine.COVER_BACK, potatoCost: engine.POTATO_COST, fuseTurns: engine.FUSE_TURNS, huntChests: engine.HUNT_CHESTS, callMax: engine.CALL_MAX,
-    geneKeys: GENE_KEYS, genomes: byMode((m) => vector(genomeFor(m))), gainWorth: GAIN_WORTH, outlook: W, progress: PROGRESS, worlds: WORLDS, share: SHARE, armies: ARMIES,
+    geneKeys: GENE_KEYS, genomes: byMode((m) => vector(genomeFor(m))), gainWorth: GAIN_WORTH, sitePull: SITE_PULL, outlook: W, progress: PROGRESS, worlds: WORLDS, share: SHARE, armies: ARMIES,
   });
 }
 

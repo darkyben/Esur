@@ -1,10 +1,11 @@
-import { CARD_TYPES, DEFAULTS, FACTIONS, MAPS, NEUTRAL, OFFERED, OFFER_SIZE, PLAYABLE, isMap } from '../engine/engine';
+import { CARD_TYPES, DEFAULTS, FACTIONS, MAPS, NEUTRAL, OFFERED, OFFER_SIZE, PLAYABLE, isMap, sitesOf } from '../engine/engine';
 import { art, cardArt, folkArt, powerArt } from './art';
 import { FOLK_SHORT } from './courts';
 import { CARDS } from './game';
 import { MapView } from './mapview';
 import type { Host } from './profile';
 import { needMap } from './cartes';
+import { siteCard, siteList } from './monuments';
 import { mapPicker } from './rematch';
 import { h, icon, plural, store } from './ui';
 
@@ -25,12 +26,12 @@ export function mapsPage(host: Host, want: string | undefined, play: (id: string
   let id = isMap(want) ? want : isMap(saved) ? saved : OFFERED[0], view: MapView, zone: number | null = null, region: number | null = null;
   const stage = h('div', { class: 'explore-map' }), info = h('div', { class: 'explore-info', 'aria-live': 'polite' }), list = h('div', { class: 'explore-list' });
   const paint = () => {
-    const m = MAPS[id], T = m.territories;
+    const m = MAPS[id], T = m.territories, sites = sitesOf(m);
     view.render({ owner: T.map(() => NEUTRAL), armies: T.map(() => null), me: 0, region: zone, selected: region === null ? undefined : new Set([region]), links: region === null ? undefined : new Set([region]) });
     const z = zone === null ? null : m.regions[zone], t = region === null ? null : T[region];
-    info.replaceChildren(...(t ? [h('strong', {}, t.name), h('p', {}, `${m.regions[t.region].name}, +${m.regions[t.region].value} par tour. ${plural(t.adj.length, 'région voisine', 'régions voisines')}${t.hill ? '. Colline du mode Trois collines' : ''}.`)]
+    info.replaceChildren(...(t ? [h('strong', {}, t.site?.name ?? t.name), t.site ? siteCard(t.site, t.name) : '', h('p', {}, `${m.regions[t.region].name}, +${m.regions[t.region].value} par tour. ${plural(t.adj.length, 'région voisine', 'régions voisines')}${t.hill ? '. Colline du mode Trois collines' : ''}.`)]
       : z ? [h('strong', {}, `${z.name}, +${z.value} par tour`), h('p', {}, `${plural(z.members.length, 'région')} à tenir : ${z.members.map((i) => T[i].name).join(', ')}.`)]
-        : [h('strong', {}, m.name), h('p', {}, `${T.length} régions, ${m.regions.length} zones. Touche une zone pour voir ses régions, ou une région pour voir ses voisines.`)]));
+        : [h('strong', {}, m.name), h('p', {}, `${T.length} régions, ${m.regions.length} zones${sites.length ? `, ${sites.length} monuments` : ''}. Touche une zone pour voir ses régions, ou une région pour voir ses voisines.`)]));
     list.querySelectorAll<HTMLElement>('.zrow').forEach((b) => { const on = Number(b.dataset.zone) === zone; b.classList.toggle('full', on); b.setAttribute('aria-pressed', String(on)); });
   };
   const pickZone = (r: number | null) => {
@@ -48,8 +49,9 @@ export function mapsPage(host: Host, want: string | undefined, play: (id: string
     v.onRegion = pickZone; v.onTap = (t) => { region = t === region ? null : t; zone = null; paint(); };
     v.onFrame = () => { if (!stage.isConnected) v.destroy(); }; // page quittée : la zone qui respire s'arrête
     const rows = m.regions.map((z, i) => ({ z, i })).sort((a, b) => b.z.value - a.z.value || a.z.name.localeCompare(b.z.name, 'fr'));
-    list.replaceChildren(h('div', { class: 'zlist' }, rows.map(({ z, i }) => h('button', { class: 'zrow', 'data-zone': i, onclick: () => pickZone(i) }, h('b', { style: { background: v.colorOf(i) } }, z.value), h('span', { class: 'grow' }, z.name), h('small', {}, plural(z.members.length, 'région'))))),
-      h('p', { class: 'note' }, `Collines du mode Trois collines : ${m.hills.map((t) => m.territories[t].name).join(', ')}.`), id === 'tremac' ? osmCredit() : '');
+    list.replaceChildren(h('div', {}, h('div', { class: 'zlist' }, rows.map(({ z, i }) => h('button', { class: 'zrow', 'data-zone': i, onclick: () => pickZone(i) }, h('b', { style: { background: v.colorOf(i) } }, z.value), h('span', { class: 'grow' }, z.name), h('small', {}, plural(z.members.length, 'région'))))),
+      sitesOf(m).length ? [h('p', { class: 'note' }, 'Monuments : chacun donne son effet à qui tient sa région.'), siteList(m, (t) => { region = t; zone = null; paint(); v.center(t); info.scrollTop = 0; })] : '',
+      h('p', { class: 'note' }, `Collines du mode Trois collines : ${m.hills.map((t) => m.territories[t].name).join(', ')}.`), id === 'tremac' ? osmCredit() : ''));
     list.scrollTop = 0; paint(); v.fit(false);
   };
   host.page('explore', h('div', { class: 'explore-head' }, h('div', { class: 'row' }, back(host), h('h1', { class: 'sub grow' }, 'Cartes'), h('button', { class: 'btn primary small', onclick: () => play(id) }, 'Jouer ici')),

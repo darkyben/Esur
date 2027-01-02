@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_TYPES, CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, FACTIONS, chooseFaction, createGame, distances, fight, incomeOf, nextRandom, offered, resolveTurn, sanitize, viewFor, type GameState, type Orders, type SeenEvent, type Settings } from '../src/engine/engine';
+import { CARD_TYPES, CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, FACTIONS, chooseFaction, createGame, distances, fight, incomeOf, nextRandom, offered, resolveTurn, sanitize, SIMON, sitesOf, viewFor, type GameState, type Orders, type SeenEvent, type Settings } from '../src/engine/engine';
 import { botOrders, chooseMissing, GENES } from '../src/ai/bot';
 import { playGame } from '../src/ai/play';
 
@@ -369,11 +369,35 @@ describe('les cartes du jeu', () => {
     expect([j.territories.length, j.regions.length, links(j), sum(j)]).toEqual([142, 28, 306, 96]); expect([v(j, 'tokyo'), v(j, 'hokkaido'), v(j, 'kyoto')]).toEqual([[8, 7], [9, 5], [1, 1]]);
     expect([t.territories.length, t.regions.length, links(t), sum(t)]).toEqual([301, 73, 696, 342]); expect([v(t, 'taipei'), v(t, 'north-nantou'), v(t, 'penghu')]).toEqual([[7, 8], [4, 4], [1, 0]]);
   });
+  it('Mini World a les régions, zones, liaisons et bonus de war.app, et fait le tour de la Terre', () => {
+    const m = MAPS.miniworld, at = (id: string) => m.territories.findIndex((t) => t.id === id), v = (id: string) => { const r = m.regions.find((x) => x.id === id)!; return [r.members.length, r.value]; };
+    expect([m.territories.length, m.regions.length, links(m), m.regions.reduce((a, r) => a + r.value, 0)]).toEqual([183, 37, 400, 103]); expect([v('australie'), v('scandinavie'), v('terres-isolees')]).toEqual([[6, 4], [5, 3], [8, 0]]);
+    const [l, r] = m.wrap!, far = m.seaLinks.filter(([a, b]) => Math.abs(m.territories[a].x - m.territories[b].x) > (r - l) / 2).map((p) => p.map((t) => m.territories[t].id).sort().join(' '));
+    expect(far.sort()).toEqual(['bethel tchoukotka', 'hawai iles-salomon', 'hawai japon', 'iles-salomon samoa', 'nouvelle-zelande-du-nord tahiti']); expect(m.territories[at('bethel')].adj).toContain(at('tchoukotka'));
+  });
   it('Tremac : 160 lieux-dits, deux rives reliées par deux ponts', () => { const m = MAPS.tremac; expect([m.territories.length, m.regions.length, m.seaLinks!.length]).toEqual([160, 33, 2]); expect(m.regions.every((r) => r.value === r.members.length - 1)).toBe(true); });
   it.each(['gues', 'cloitre'])('%s : quatre bases aux mêmes distances du centre et de leurs voisines', (id) => {
     const m = MAPS[id], D = distances(m), H = m.starts![4], gap = (a: number[], b: number[]) => Math.min(...a.flatMap((x) => b.map((y) => D[x][y])));
     expect(m.regions.length).toBe(33); expect(new Set(H.map((h) => gap(h, [m.hills[0]]))).size).toBe(1); expect(new Set(H.map((h, k) => gap(h, H[(k + 1) % 4]))).size).toBe(1);
     H.forEach((h) => expect(new Set(h.map((t) => m.territories[t].region)).size).toBe(1)); expect(m.starts![2]).toEqual([H[0], H[2]]);
+  });
+  it.each(SIMON)('%s : des monuments complets, hors des départs et des coffres', (id) => {
+    const m = MAPS[id], S = sitesOf(m); expect(OFFERED).toContain(id); expect(S.length).toBeGreaterThan(10);
+    for (const t of S) { const x = m.territories[t].site!; expect(x.name && x.pic).toBeTruthy(); expect(x.text.length).toBeGreaterThan(40); expect(x.kind === 'merveille' ? x.income : x.kind === 'forteresse' ? x.defense : x.sight).toBeGreaterThan(0); expect(m.territories[t].hill).toBe(false); }
+    for (let seed = 1; seed < 8; seed++) { const s = createGame(4, seed, { mapId: id, creep: true }); for (const t of S) { expect(s.owner[t]).toBe(NEUTRAL); expect(s.creeps).not.toContain(t); expect(s.armies[t]).toBe(m.territories[t].site!.neutral); } }
+  });
+  it('un monument sert à qui le tient : renforts, défense, vue', () => {
+    const s = createGame(2, 1, { mapId: 'france', mode: 'conquete' }), T = MAPS.france.territories, at = (id: string) => T.findIndex((t) => t.id === id), before = incomeOf(s, 0);
+    const mont = at('mont-saint-michel'), fort = at('carcassonne'), phare = at('quimper'), D = distances(MAPS.france);
+    s.owner[mont] = 0; expect(incomeOf(s, 0)).toBe(before + 2);
+    s.owner[phare] = 0; const seen = viewFor(s, 0).owner; D[phare].forEach((d, t) => { if (d <= 3) expect(seen[t]).not.toBe(UNKNOWN); });
+    // 7 contre 4 défenseurs : 4 pertes à 0,9, et 3 seulement à 0,7.
+    const from = T[fort].adj[0]; s.owner[from] = 0; s.armies[from] = 7; const r = resolveTurn(s, [{ cards: [], deploy: [], moves: [{ from, to: fort, n: 7 }] }, null]).state;
+    expect([r.owner[fort], r.armies[fort]]).toEqual([0, 3]);
+  });
+  it('Kelt’s Trunk : deux boules de six régions à 7 de bonus, une colline au cœur de chacune', () => {
+    const m = MAPS.kelt, balls = m.regions.filter((r) => r.id.startsWith('la-boule')); expect(balls.map((r) => [r.members.length, r.value])).toEqual([[6, 7], [6, 7]]);
+    balls.forEach((r, i) => expect(r.members).toContain(m.hills[i])); expect(m.regions.filter((r) => !balls.includes(r)).every((r) => r.value === r.members.length - 1)).toBe(true);
   });
   it('la grande Bretagne a au moins quatre fois plus de régions que la première', () => expect(MAPS.bretagne2.territories.length).toBeGreaterThanOrEqual(4 * MAPS.bretagne.territories.length));
   it('la distribution donne quatre régions à chacun, sans contact au premier tour', () => {

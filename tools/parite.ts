@@ -5,7 +5,7 @@
 //  3. aucune ligne des règles TypeScript ne doit rester inutilisée pendant ces essais : une règle nouvelle que rien n'exerce fait échouer aussi.
 import inspector from 'node:inspector';
 import fs from 'node:fs';
-import { CARD_TYPES, NEUTRAL, chestOverride, FACTIONS, GAME_MODES, MAPS, chooseFaction, createGame, nextRandom, resolveTurn, round, sanitize, viewFor, type FactionDef, type FactionId, type FogMode, type GameState, type MapDef, type Orders, type Settings } from '../src/engine/engine';
+import { CARD_TYPES, NEUTRAL, chestOverride, FACTIONS, GAME_MODES, MAPS, chooseFaction, createGame, nextRandom, resolveTurn, round, sanitize, viewFor, type FactionDef, type FactionId, type FogMode, type GameState, type MapDef, type Orders, type Settings, type SiteDef } from '../src/engine/engine';
 import { newMemory } from '../src/ai/memory';
 import { GENE_KEYS, botOrders, chooseMissing, type Genome } from '../src/ai/bot';
 import { exp, log, pow } from '../src/ai/calc';
@@ -38,8 +38,10 @@ for (let k = 0; k < 6; k++) {
   const n = 48, adj = Array.from({ length: n }, () => new Set<number>()), link = (a: number, b: number) => { adj[a].add(b); adj[b].add(a); };
   for (let t = 1; t < n; t++) link(t, Math.max(0, t - 1 - int(4))); for (let i = 0; i < 40; i++) { const a = int(n), b = Math.min(n - 1, a + 1 + int(8)); if (a !== b) link(a, b); }
   const hills = [int(n)]; while (hills.length < 3) { const h = int(n); if (!hills.includes(h)) hills.push(h); }
+  // Des monuments aux effets mélangés, parfois sur une colline.
+  const sites = new Map(Array.from({ length: k % 2 ? 8 : 0 }, (): [number, SiteDef] => [int(n), { name: '', kind: 'merveille', neutral: 1 + int(5), text: '', pic: '', ...(maybe(0.6) ? { income: 1 + int(2) } : {}), ...(maybe(0.5) ? { defense: 0.5 + int(7) / 10 } : {}), ...(maybe(0.5) ? { sight: 2 + int(2) } : {}) }]));
   const zone = Array.from({ length: n }, (_, t) => (t < 16 ? t : int(16))), id = 'mini' + k;
-  MAPS[id] = { id, name: id, bbox: [], hills, seaLinks: [], territories: adj.map((a, t) => ({ id: 't' + t, name: '', sci: '', region: zone[t], x: 0, y: 0, r: 0, d: '', adj: [...a], neutral: hills.includes(t) ? 5 : 1 + int(3), hill: hills.includes(t) })),
+  MAPS[id] = { id, name: id, bbox: [], hills, seaLinks: [], territories: adj.map((a, t) => ({ id: 't' + t, name: '', sci: '', region: zone[t], x: 0, y: 0, r: 0, d: '', adj: [...a], neutral: sites.get(t)?.neutral ?? (hills.includes(t) ? 5 : 1 + int(3)), hill: hills.includes(t), ...(sites.has(t) ? { site: sites.get(t) } : {}) })),
     regions: Array.from({ length: 16 }, (_, z) => ({ id: 'z' + z, name: '', sci: '', value: 1 + int(4), members: zone.flatMap((x, t) => (x === z ? [t] : [])), x: 0, y: 0, d: '' })) } satisfies MapDef;
 }
 const everyone = Object.keys(FACTIONS) as FactionId[], maps = Object.keys(MAPS), minis = maps.filter((m) => m.startsWith('mini')), real = maps.filter((m) => !minis.includes(m)), fogs: FogMode[] = ['normal', 'leger', 'aucun'];
