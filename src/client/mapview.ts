@@ -1,5 +1,6 @@
-import { NEUTRAL, UNKNOWN, type MapDef } from '../engine/engine';
+import { NEUTRAL, UNKNOWN, sitesOf, type MapDef } from '../engine/engine';
 import type { Theme } from '../engine/protocol';
+import { siteSprite } from './monuments';
 import { NS, motion, s as svg } from './ui';
 
 type Pt = [number, number]; type Leg = [Pt, Pt];
@@ -370,6 +371,7 @@ export class MapView {
     for (const a of arrows) { const u = a.n !== null || calm() ? 1 : clamp((age - rank++ * 40) / 380, 0, 1); if (u < 1) live = true; this.arrow(c, a.from, a.to, a.kind === 'attaque' ? RED : BLUE, u, a.n === null ? 0.92 : 1, !!a.active, a.n === null); }
     // Jetons
     const s = this.tokenSize(), far = this.medR * this.k < 9 && this.k < this.crowd.need, room = this.overall ? this.roomy(sc) : null; // de très loin, les effectifs neutres se marcheraient dessus
+    this.sites(c, sc, s, far, room);
     for (let t = 0; t < T.length; t++) {
       const [x, y] = this.at(t); if (!this.on(x, y)) continue; const o = sc.owner[t], a = sc.armies[t];
       if (o === UNKNOWN && sc.creeps?.has(t)) this.chest(c, x, y, clamp(s * 0.95, 7, 13)); // connu, même dans le brouillard
@@ -437,6 +439,22 @@ export class MapView {
       const ring = () => { c.beginPath(); c.arc(x, y, r, 0, 7); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(x + a * r * 0.86, y + b * r * 0.86); c.lineTo(x + a * r * 1.32, y + b * r * 1.32); } };
       ring(); c.lineWidth = 5; c.strokeStyle = '#000'; c.stroke(); ring(); c.lineWidth = 2.4; c.strokeStyle = css(GOLD); c.stroke();
       if (o === UNKNOWN || (o === NEUTRAL && this.medR * this.k < 9 && this.k < this.crowd.need)) { c.beginPath(); c.arc(x, y, r * 0.28, 0, 7); c.fillStyle = css(GOLD); c.fill(); }
+    }
+  }
+  /** Monuments : au-dessus de l'effectif, ou à sa place quand il ne s'écrit pas. Leur place est connue de tous, même dans le brouillard. */
+  private sites(c: CanvasRenderingContext2D, sc: Scene, s: number, far: boolean, room: Set<number> | null) {
+    const S = clamp(this.medR * this.k * 1.3, 24, 54), B = this.badgeSize(), shown = this.shownBadges(B), need = S * 0.4 + B * 0.6;
+    const cubes = this.map.regions.filter((_, i) => shown.has(i)).map((r) => [r.x * this.k + this.x, r.y * this.k + this.y]);
+    const free = (x: number, y: number) => cubes.every(([X, Y]) => Math.abs(X - x) > need || Math.abs(Y - y) > need);
+    for (const t of sitesOf(this.map)) {
+      const [x, y] = this.at(t); if (!this.on(x, y, S + 30)) continue;
+      const pic = siteSprite(this.map.territories[t].site!, () => this.dirty()); if (!pic) continue;
+      const o = sc.owner[t], a = sc.armies[t], bare = o === UNKNOWN || (o === NEUTRAL && a === null) || (room ? (o === NEUTRAL || a === 0) && !room.has(t) : o === NEUTRAL && far && !sc.targets?.has(t));
+      c.globalAlpha = (sc.targets && !sc.targets.has(t) && !sc.selected?.has(t)) || (sc.region != null && this.map.territories[t].region !== sc.region) ? 0.5 : 1;
+      // Au-dessus de l'effectif ; dessous ou à côté si le cube d'une zone est déjà là.
+      const up = s * 0.85 + S * 0.45, side = s * 0.75 + S * 0.5, spots = bare ? [[0, 0], [0, -up * 0.6], [0, up * 0.6]] : [[0, -up], [0, up], [-side, 0], [side, 0]];
+      const [dx, dy] = spots.find(([a, b]) => free(x + a, y + b)) ?? spots[0];
+      c.drawImage(pic, x + dx - S / 2, y + dy - S / 2, S, S); c.globalAlpha = 1;
     }
   }
   /** Petit coffre doré, au-dessus de l'effectif. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_TYPES, CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, FACTIONS, chooseFaction, createGame, distances, fight, incomeOf, nextRandom, offered, resolveTurn, sanitize, viewFor, type GameState, type Orders, type SeenEvent, type Settings } from '../src/engine/engine';
+import { CARD_TYPES, CREEP_ARMIES, MAPS, NEUTRAL, OFFERED, UNKNOWN, PLAYABLE, DEFAULTS, FACTIONS, chooseFaction, createGame, distances, fight, incomeOf, nextRandom, offered, resolveTurn, sanitize, SIMON, sitesOf, viewFor, type GameState, type Orders, type SeenEvent, type Settings } from '../src/engine/engine';
 import { botOrders, chooseMissing, GENES } from '../src/ai/bot';
 import { playGame } from '../src/ai/play';
 
@@ -380,6 +380,20 @@ describe('les cartes du jeu', () => {
     const m = MAPS[id], D = distances(m), H = m.starts![4], gap = (a: number[], b: number[]) => Math.min(...a.flatMap((x) => b.map((y) => D[x][y])));
     expect(m.regions.length).toBe(33); expect(new Set(H.map((h) => gap(h, [m.hills[0]]))).size).toBe(1); expect(new Set(H.map((h, k) => gap(h, H[(k + 1) % 4]))).size).toBe(1);
     H.forEach((h) => expect(new Set(h.map((t) => m.territories[t].region)).size).toBe(1)); expect(m.starts![2]).toEqual([H[0], H[2]]);
+  });
+  it.each(SIMON)('%s : des monuments complets, hors des départs et des coffres', (id) => {
+    const m = MAPS[id], S = sitesOf(m); expect(OFFERED).toContain(id); expect(S.length).toBeGreaterThan(10);
+    for (const t of S) { const x = m.territories[t].site!; expect(x.name && x.pic).toBeTruthy(); expect(x.text.length).toBeGreaterThan(40); expect(x.kind === 'merveille' ? x.income : x.kind === 'forteresse' ? x.defense : x.sight).toBeGreaterThan(0); expect(m.territories[t].hill).toBe(false); }
+    for (let seed = 1; seed < 8; seed++) { const s = createGame(4, seed, { mapId: id, creep: true }); for (const t of S) { expect(s.owner[t]).toBe(NEUTRAL); expect(s.creeps).not.toContain(t); expect(s.armies[t]).toBe(m.territories[t].site!.neutral); } }
+  });
+  it('un monument sert à qui le tient : renforts, défense, vue', () => {
+    const s = createGame(2, 1, { mapId: 'france', mode: 'conquete' }), T = MAPS.france.territories, at = (id: string) => T.findIndex((t) => t.id === id), before = incomeOf(s, 0);
+    const mont = at('mont-saint-michel'), fort = at('carcassonne'), phare = at('quimper'), D = distances(MAPS.france);
+    s.owner[mont] = 0; expect(incomeOf(s, 0)).toBe(before + 2);
+    s.owner[phare] = 0; const seen = viewFor(s, 0).owner; D[phare].forEach((d, t) => { if (d <= 3) expect(seen[t]).not.toBe(UNKNOWN); });
+    // 7 contre 4 défenseurs : 4 pertes à 0,9, et 3 seulement à 0,7.
+    const from = T[fort].adj[0]; s.owner[from] = 0; s.armies[from] = 7; const r = resolveTurn(s, [{ cards: [], deploy: [], moves: [{ from, to: fort, n: 7 }] }, null]).state;
+    expect([r.owner[fort], r.armies[fort]]).toEqual([0, 3]);
   });
   it('Kelt’s Trunk : deux boules de six régions à 7 de bonus, une colline au cœur de chacune', () => {
     const m = MAPS.kelt, balls = m.regions.filter((r) => r.id.startsWith('la-boule')); expect(balls.map((r) => [r.members.length, r.value])).toEqual([[6, 7], [6, 7]]);

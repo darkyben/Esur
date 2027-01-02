@@ -1,7 +1,7 @@
 // IA d'LASTOMBÉ. Elle ne reçoit qu'une `View` : elle joue avec exactement les mêmes informations qu'un humain.
 // Son comportement est décrit par un vecteur de poids, appris par auto-jeu (tools/train.ts).
 import { pow } from './calc';
-import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, SAVE_COST, COVER_COST, POTATO_COST, UNKNOWN, attackRate, called, cardArmies, chooseFaction, clash, distances, flightPath, guardOf, mustChoose, viewFor, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
+import { FACTIONS, MAPS, NEUTRAL, RAMPART_DEFENSE, SAVE_COST, COVER_COST, POTATO_COST, UNKNOWN, attackRate, called, cardArmies, chooseFaction, clash, distances, flightPath, guardOf, mustChoose, viewFor, walled, wildDefenseRate, type FactionDef, type FactionId, type GameState, type Orders, type View } from '../engine/engine';
 
 export const GENES = {
   territory: 1, neutral: 0.5, enemy: 1.2, region: 2.2, regionFocus: 1.2, deny: 1.2,
@@ -13,6 +13,8 @@ export const GENES = {
 export type Genome = Record<keyof typeof GENES, number>;
 export const GENE_KEYS = Object.keys(GENES) as (keyof typeof GENES)[];
 
+/** Attrait d'un monument pour l'IA, en plus de ses renforts. */
+export const SITE_PULL = 0.5;
 /** Valeur d'une armée gagnée au tour suivant, à la même échelle que `region` pour une zone d'une armée. */
 export const GAIN_WORTH = 4;
 const foeDefense = (f: FactionDef, whole: () => boolean) => f.steady ?? (f.oath && whole() ? f.oath : f.defense);
@@ -34,7 +36,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
   const army = v.armies.map((a, t) => a ?? (v.owner[t] >= 0 ? guess * (FACTIONS[v.players[v.owner[t]].faction].hidden ? g.hidden : 1) : terr[t].neutral));
   const own: number[] = [];
   for (let t = 0; t < n; t++) if (v.owner[t] === me) own.push(t);
-  const defRate = (t: number) => (enemyAt(t) ? foeDefense(FACTIONS[v.players[v.owner[t]].faction], () => map.regions[terr[t].region].members.every((x) => v.owner[x] === v.owner[t])) ?? cfg.defense : wildDefense);
+  const defRate = (t: number) => walled(map, t, enemyAt(t) ? foeDefense(FACTIONS[v.players[v.owner[t]].faction], () => map.regions[terr[t].region].members.every((x) => v.owner[x] === v.owner[t])) ?? cfg.defense : wildDefense);
 
   const queen = v.players[me].queen, foeOf = (t: number) => (enemyAt(t) ? FACTIONS[v.players[v.owner[t]].faction] : null);
 
@@ -85,6 +87,7 @@ export function botOrders(v: View, g: Genome, rand: () => number, noise = 0.08, 
     x += regionPull[r];
     if (regionHeld[r]) x += g.deny * rv;
     if (v.creeps?.includes(t)) x += g.creep;
+    const site = terr[t].site; if (site) x += (g.region + (enemyAt(t) ? g.deny : 0)) * (site.income ?? 0) + SITE_PULL;
     if (doomed.has(t)) x *= 0.2;
     let pull = 0;
     for (const h of goals) {
