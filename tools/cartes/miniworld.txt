@@ -1,0 +1,222 @@
+# Relevé de la carte « Final Earth » de war.app (aperçu public, version 34519) : numéro | nom | voisines plus loin dans la liste | terres qui la composent.
+# Terres : code de pays (Natural Earth), puis au besoin « :province,province » (« :-province » = sauf) et « @découpe » (voir miniworld.py).
+Scandinavie=3
+3|Norvège|4 279 1755 2 1|NOR:-Svalbard@eu
+2|Suède|3 4 1|SWE
+1|Finlande|5 1755|FIN ALD
+4|Danemark|9|DNK
+279|Svalbard|15|NOR:Svalbard
+Groenland=4
+17|Semersooq|15 16 19 20 14|GRL@sem
+20|Kujalleq|25 19|GRL@kuj
+19|Qeqqata|16 18|GRL@qeq
+16|Sermersuaq|15 18|GRL@int
+18|Qaasuitsup|1622|GRL@qaa
+15|Tunu||GRL@tun
+Nord des États-Unis=2
+46|Nouvelle-Angleterre|27 28 29 45 47|USA:Maine,New Hampshire,Vermont,Massachusetts,Rhode Island,Connecticut,New York,New Jersey,Pennsylvania
+45|Grands Lacs de l'Est|29 44 47|USA:Michigan,Ohio
+44|Grands Lacs de l'Ouest|43 47 49|USA:Wisconsin,Illinois,Indiana,Kentucky
+43|Midwest|29 40 41 42 49 315|USA:North Dakota,South Dakota,Minnesota,Iowa,Missouri,Arkansas
+Ouest des États-Unis=4
+41|Grandes Plaines|39 40 42 499|USA:Nebraska,Kansas,Oklahoma,Colorado
+40|Rocheuses|31 32 37 39 315|USA:Idaho,Montana,Wyoming
+37|Nord-Ouest Pacifique|32 38 39|USA:Washington,Oregon
+499|Sud-Ouest américain|38 39 42 60 61|USA:Arizona,New Mexico
+39|Grand Bassin|38|USA:Nevada,Utah
+38|Californie|60 183|USA:California
+Sud des États-Unis=2
+47|Sud-Est américain|48 49|USA:Virginia,West Virginia,Maryland,Delaware,District of Columbia,North Carolina,South Carolina
+48|Floride|49 63|USA:Florida,Georgia
+49|Côte du Golfe|42|USA:Louisiana,Mississippi,Alabama,Tennessee
+42|Texas|61|USA:Texas
+Europe de l'Est=2
+1444|Ukraine|5 7 8 977 1744|UKR MDA RUS:Crimea,Sevastopol
+5|Pays baltes|7 1744 1755|EST LVA LTU BLR RUS:Kaliningrad
+7|Europe du Centre-Est|8 9 10|POL CZE SVK HUN SVN
+8|Balkans|10 124|ROU BGR GRC ALB MKD KOS SRB MNE BIH HRV
+Europe de l'Ouest=3
+12|Ibérie|11 65 73|ESP@eu PRT@eu AND
+13|Îles Britanniques|11 14|GBR IRL IMN
+11|France|9 10|FRA@eu MCO
+9|Europe du Centre-Ouest|10|DEU AUT CHE LIE NLD@eu BEL LUX
+10|Italie|74|ITA SMR VAT MLT
+Amérique centrale=3
+60|Basse-Californie|61|MEX:Baja California,Baja California Sur
+61|Nord du Mexique|62|MEX:Sonora,Chihuahua,Coahuila,Nuevo León,Tamaulipas,Durango,Sinaloa,Zacatecas,San Luis Potosí
+62|Sud du Mexique|63 64|MEX:-Baja California,Baja California Sur,Sonora,Chihuahua,Coahuila,Nuevo León,Tamaulipas,Durango,Sinaloa,Zacatecas,San Luis Potosí
+64|Mésoamérique du Sud|111|GTM BLZ HND SLV NIC CRI PAN
+63|Antilles|65 110|CUB HTI DOM JAM PRI BHS
+Afrique centrale=2
+81|Centrafrique|75 77 79 80 82 83 835|TCD CAF
+82|Congo|80 85 86 87 88 835|COD
+80|États équatoriaux|79 290|CMR GAB GNQ COG
+79|Nigeria|77 78|NGA
+Afrique de l'Est=3
+86|Tanzanie|85 88 89|TZA RWA BDI
+85|Corne du Sud|84 835|KEN UGA
+84|Corne du Nord|83 122 835|ETH ERI DJI SOM SOL
+835|Soudan du Sud|83|SDS
+83|Soudan|75 76|SDN
+Afrique australe=4
+87|Angola|88 93|AGO
+88|Zambie-Zimbabwe|89 92 93|ZMB ZWE
+92|Afrique du Sud|89 90 93 291|ZAF@af LSO SWZ
+93|Déserts du Sud||NAM BWA
+90|Madagascar|89 289|MDG
+89|Mozambique||MOZ MWI
+Afrique du Nord-Ouest=3
+71|Mauritanie|70 72 73 749|MRT SAH
+70|Côte ouest-africaine|72 78|SEN GMB GNB GIN SLE LBR
+72|Mali|77 78 749|MLI
+78|Golfe de Guinée|77|CIV GHA TGO BEN BFA
+77|Niger|75 749|NER
+Australie=4
+141|Territoire du Nord|140 142 145|AUS:Northern Territory
+142|Queensland|143 145 1711 1712|AUS:Queensland
+145|Australie-Méridionale|140 143 144|AUS:South Australia
+140|Australie-Occidentale|1701|AUS:Western Australia
+143|Nouvelle-Galles du Sud|144 1497|AUS:New South Wales,Australian Capital Territory,Jervis Bay Territory
+144|Victoria|149|AUS:Victoria,Tasmania
+Moyen-Orient=4
+122|Arabie du Sud|84 121|YEM@ar OMN ARE
+121|Arabie saoudite|76 120 123|SAU QAT BHR
+120|Levant|76 123 124|ISR PSX LBN JOR SYR
+123|Irak|124 125|IRQ KWT
+124|Turquie|125 505|TUR CYP CYN
+125|Iran|164 505 814 816|IRN
+Brésil=4
+119|Sud subtropical|117 118 131 132 133|BRA:Paraná,Santa Catarina,Rio Grande do Sul
+118|Sud-Est brésilien|116 117|BRA:Minas Gerais,Espírito Santo,Rio de Janeiro,São Paulo@br
+117|Centre-Ouest brésilien|115 116 130 132 1151|BRA:Mato Grosso,Mato Grosso do Sul,Goiás,Distrito Federal,Tocantins
+116|Nordeste|115 290|BRA:Maranhão,Piauí,Ceará,Rio Grande do Norte,Paraíba,Pernambuco,Alagoas,Sergipe,Bahia@br
+115|Nord du Brésil|113 1151|BRA:Pará,Amapá
+1151|Amazonie|110 111 113 114 130|BRA:Amazonas,Roraima,Acre,Rondônia
+Nord de l'Amérique du Sud=3
+113|Guyanes|110|GUY SUR FRA@guy
+110|Venezuela|111|VEN TTO
+111|Colombie|112 114|COL@co
+112|Équateur|114|ECU@co
+114|Pérou|130 131 1111|PER
+Cône Sud=3
+134|Patagonie|131 291|ARG:Buenos Aires,Ciudad de Buenos Aires,La Pampa,Neuquén,Río Negro,Chubut,Santa Cruz,Tierra del Fuego CHL:Ñuble,La Araucanía,Bío-Bío,Los Ríos,Los Lagos,Aisén del General Carlos Ibáñez del Campo,Magallanes y Antártica Chilena
+131|Nord du Cône Sud|119 130 132 133|ARG:-Buenos Aires,Ciudad de Buenos Aires,La Pampa,Neuquén,Río Negro,Chubut,Santa Cruz,Tierra del Fuego CHL@nord
+133|Uruguay||URY
+132|Paraguay|130|PRY
+130|Bolivie||BOL
+Eurasie centrale=2
+814|Désert du Karakoum|811 812 815 816|TKM UZB
+815|Monts d'Asie centrale|164 301 812 813 816|KGZ TJK AFG@wak
+816|Afghanistan|164|AFG@afg
+164|Vallée de l'Indus|162 301 302|PAK IND:Ladakh KAS
+Asie du Sud-Est=3
+170|Sumatra|171 283 1701|IDN:Aceh,Sumatera Utara,Sumatera Barat,Riau,Jambi,Sumatera Selatan,Bengkulu,Lampung,Bangka-Belitung
+171|Bornéo|172 1701 1711|IDN:Kalimantan Timur,Kalimantan Barat,Kalimantan Tengah,Kalimantan Selatan,Sulawesi Selatan,Sulawesi Tenggara,Sulawesi Tengah,Gorontalo,Sulawesi Utara,Sulawesi Barat MYS:Sabah,Sarawak,Labuan BRN
+172|Philippines|181 1711|PHL
+1711|Nouvelle-Guinée|1712|IDN:Papua,Papua Barat,Maluku,Maluku Utara
+1701|Java||IDN:Jawa Timur,Jawa Tengah,Jawa Barat,Jakarta Raya,Banten,Yogyakarta,Bali,Nusa Tenggara Barat,Nusa Tenggara Timur TLS
+Alaska=2
+190|Barrow|33 191 192|USA:Alaska@ala1
+192|Fairbanks|33 191 193|USA:Alaska@ala3
+193|Anchorage|32 33 191|USA:Alaska@ala4
+191|Bethel|914|USA:Alaska@ala2
+Pacifique Ouest=1
+180|Japon|181 183 200 917 918|JPN@jp
+200|Corée|306 307|KOR PRK
+181|Taïwan|309 311|TWN@tw
+Russie de l'Ouest=4
+1666|Arkhangelsk|1733 1744 1751 1755|RUS:Arkhangel'sk,Vologda,Kostroma,Kirov@arc
+1755|Nord-Ouest russe|1744|RUS:Murmansk,Karelia,Leningrad,City of St. Petersburg,Pskov,Novgorod
+1751|Komis|1212 1244 1422 1733|RUS:Komi,Nenets,Perm'
+1733|Volga|811 812 977 1244 1744|RUS:Saratov,Samara,Orenburg,Bashkortostan,Tatarstan,Ul'yanovsk,Penza,Mordovia,Chuvash,Mariy-El,Udmurt
+1744|Centre-Ouest russe|977|RUS:Smolensk,Bryansk,Kursk,Belgorod,Voronezh,Lipetsk,Tambov,Orel,Kaluga,Yaroslavl',Vladimir,Ryazan',Ivanovo,Nizhegorod,Tula,Tver',Moskovskaya,Moskva
+977|Sud-Ouest russe|505 811|RUS:Krasnodar,Karachay-Cherkess,Kabardin-Balkar,North Ossetia,Ingush,Chechnya,Dagestan,Rostov,Astrakhan',Volgograd,Kalmyk,Stavropol',Adygey
+Terres isolées=0
+505|Transcaucasie||GEO ARM AZE
+14|Islande||ISL
+65|Açores|24 73|PRT:Azores
+290|Sainte-Hélène||SHN@shn
+291|Malouines||FLK
+300|Mongolie|301 303 305 1255 1425 1626|MNG
+289|Sri Lanka|163 283|LKA
+283|Singapour|160|SGP
+Nord du Canada=3
+1622|Terre de Baffin|23 26 35|CAN:Nunavut@baf
+23|Kivalliq|26 30 34 35|CAN:Nunavut@kiv
+35|Arctique central|34|CAN:Nunavut@arc2
+34|Territoires du Nord-Ouest|30 31 32 33|CAN:Northwest Territories
+33|Yukon|32|CAN:Yukon
+Sud du Canada=3
+32|Colombie-Britannique|31|CAN:British Columbia
+31|Alberta|30 315|CAN:Alberta
+30|Nord du Manitoba|29 315|CAN:Saskatchewan,Manitoba@n53
+315|Sud du Manitoba|29|CAN:Saskatchewan,Manitoba@s53
+29|Ontario|27|CAN:Ontario
+Est du Canada=3
+27|Sud du Québec|26 28|CAN:Québec@qs
+26|Nord du Québec|25 28|CAN:Québec@qn
+25|Labrador|24|CAN:Newfoundland and Labrador
+24|Nouvelle-Écosse|28|CAN:Nova Scotia,Prince Edward Island
+28|Nouveau-Brunswick||CAN:New Brunswick CAN:Québec@gas
+Chine de l'Ouest=4
+306|Mandchourie|305 307 916 917|CHN:Heilongjiang,Jilin,Liaoning@man
+305|Mongolie-Intérieure|303 304 307 916 1626|CHN:Inner Mongol,Ningxia CHN:Heilongjiang@moh
+304|Sichuan|302 303 307 308 310|CHN:Sichuan,Chongqing,Shaanxi
+303|Qinghai|301 302|CHN:Qinghai,Gansu
+302|Tibet|161 162 301 310 1616|CHN:Xizang
+301|Xinjiang|813 1255|CHN:Xinjiang
+Chine de l'Est=3
+307|Chine du Nord|308|CHN:Hebei,Beijing,Tianjin,Shandong,Shanxi,Henan
+308|Chine du Centre-Est|309 310|CHN:Jiangsu,Anhui,Hubei,Shanghai
+310|Chine du Sud|160 161 309 311|CHN:Guangdong,Guangxi,Hunan,Guizhou,Yunnan HKG MAC
+309|Chine du Sud-Est||CHN:Fujian,Zhejiang,Jiangxi
+311|Hainan|160|CHN:Hainan
+Pacifique Est=1
+183|Hawaï|174 1112|USA:Hawaii@haw
+1112|Samoa|174 1111|WSM ASM
+1111|Tahiti|1497|PYF@tah
+Afrique du Nord=3
+76|Égypte|75|EGY
+75|Libye|74 749|LBY TUN
+749|Sahara algérien|73 74|DZA:Adrar,Tamanghasset,Tindouf,Béchar,Ouargla,Illizi,Ghardaïa
+74|Algérie méditerranéenne|73|DZA:-Adrar,Tamanghasset,Tindouf,Béchar,Ouargla,Illizi,Ghardaïa
+73|Maroc||MAR
+Asie du Sud=3
+1616|Nord du golfe du Bengale|161 162|BGD BTN IND:West Bengal,Sikkim,Assam,Arunachal Pradesh,Nagaland,Manipur,Mizoram,Tripura,Meghalaya
+162|Inde du Nord|163|NPL IND:Punjab,Rajasthan,Haryana,Delhi,Chandigarh,Himachal Pradesh,Uttarakhand,Uttar Pradesh,Bihar,Jharkhand,Odisha,Chhattisgarh,Madhya Pradesh,Jammu and Kashmir
+163|Inde du Sud||IND:Gujarat,Maharashtra,Dadra and Nagar Haveli and Daman and Diu,Goa,Karnataka,Kerala,Telangana,Andhra Pradesh,Tamil Nadu,Puducherry
+161|Birmanie|160|MMR
+160|Indochine||THA LAO KHM VNM MYS:-Sabah,Sarawak,Labuan
+Pacifique Sud=2
+1712|Papouasie|174|PNG
+174|Îles Salomon|1497|SLB
+149|Nouvelle-Zélande du Sud|144 1497|NZL:Southland,Marlborough District,Nelson City,Tasman District,West Coast,Otago,Canterbury
+1497|Nouvelle-Zélande du Nord||NZL:Auckland,Waikato,Wellington,Manawatu-Wanganui,Taranaki,Northland,Bay of Plenty,Gisborne District,Hawke's Bay
+Kazakhstan=1
+813|Kazakhstan de l'Est|812 1255 1455|KAZ@kze
+812|Kazakhstan central|811 1244 1334 1455|KAZ@kzc KAB
+811|Kazakhstan de l'Ouest||KAZ:West Kazakhstan,Atyrau,Mangghystau,Aqtöbe
+Oural=3
+1212|Golfe de l'Ob|1422 1522 1644|RUS:Yamal-Nenets@obn
+1422|Khantys-Mansis|1244 1334 1455 1511 1644|RUS:Khanty-Mansiy
+1244|Sverdlovsk|1334|RUS:Sverdlovsk,Chelyabinsk
+1334|Tioumen|1455|RUS:Tyumen',Kurgan
+1644|Noïabrsk|1511 1522|RUS:Yamal-Nenets@obs
+Sibérie=4
+1522|Taïmyr|1511 1555 1611|RUS:Krasnoyarsk@tay
+1511|Plateau de Sibérie centrale|1255 1455 1555|RUS:Krasnoyarsk@pla
+1455|Novossibirsk|1255|RUS:Tomsk,Novosibirsk,Omsk,Kemerovo,Altay
+1255|Touva|1425 1555|RUS:Tuva,Gorno-Altay,Khakass RUS:Buryat@tun2
+1555|Irkoutsk|1425 1611|RUS:Irkutsk
+1425|Bouriatie|1611 1626|RUS:Buryat@bur RUS:Chita@chw
+Yakoutie=2
+912|Nouvelle-Sibérie|914 915 916 1630|RUS:Sakha (Yakutia)@sak4
+1630|Plateau de l'Elgui|916 1611 1626|RUS:Sakha (Yakutia)@sak3
+1626|Transbaïkalie|916 1611|RUS:Chita@che RUS:Sakha (Yakutia)@sak2
+1611|Plaine yakoute||RUS:Sakha (Yakutia)@sak1
+Extrême-Orient russe=3
+914|Tchoukotka|915 918|RUS:Chukchi Autonomous Okrug
+918|Kamtchatka|915|RUS:Kamchatka
+915|Magadan|916|RUS:Maga Buryatdan
+916|Khabarovsk|917|RUS:Khabarovsk,Amur,Yevrey,Sakhalin
+917|Primorié||RUS:Primor'ye
