@@ -31,7 +31,7 @@ Z = [
     ('ligueil', 'Touraine du Sud', 'Ligueil|Descartes|Grand-Pressigny|Preuilly-sur-Claise'),
     ('blois', 'Pays de Blois', 'Blois|Veuzain-sur-Loire|Herbault|Landes-le-Gaulois|Suèvres'),
     ('chaumont', 'Entre Loire et Cher', 'Chaumont-sur-Loire|Montrichard Val de Cher|Pontlevoy'),
-    ('chambord', 'Parcs royaux', 'Chambord|Cheverny|Vineuil|Saint-Laurent-Nouan|Fontaines-en-Sologne'),
+    ('chambord', 'Parcs royaux', 'Chambord|Cheverny|Vineuil|Saint-Laurent-Nouan'),
     ('cher', 'Vallée du Cher', 'Saint-Aignan|Selles-sur-Cher|Contres'),
     ('valencay', 'Pays de Valençay', 'Valençay|Luçay-le-Mâle|Chabris|Vicq-sur-Nahon'),
     ('romorantin', 'Sologne des étangs', 'Romorantin-Lanthenay|Neung-sur-Beuvron|Mur-de-Sologne|Salbris|Châtres-sur-Cher'),
