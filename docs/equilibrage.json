@@ -1027,6 +1027,120 @@
     "meneurTour5": 52.1,
     "ordresParTour": 15
    }
+  },
+  "loire": {
+   "2": {
+    "win": [
+     52,
+     48
+    ],
+    "collines": 99.5,
+    "elimination": 0.5,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 9,
+     "median": 12,
+     "p90": 17
+    },
+    "premierJoueur": 49.8,
+    "meneurTour5": 72.7,
+    "ordresParTour": 18.4
+   },
+   "3": {
+    "win": [
+     31.2,
+     36,
+     32.8
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 10,
+     "median": 14,
+     "p90": 19
+    },
+    "premierJoueur": 31.3,
+    "meneurTour5": 52.4,
+    "ordresParTour": 15.2
+   },
+   "4": {
+    "win": [
+     22.4,
+     23.3,
+     28.1,
+     26.2
+    ],
+    "collines": 100,
+    "elimination": 0,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 11,
+     "median": 15,
+     "p90": 22
+    },
+    "premierJoueur": 24.2,
+    "meneurTour5": 46.1,
+    "ordresParTour": 13
+   },
+   "5": {
+    "win": [
+     18,
+     20.5,
+     22.5,
+     20.8,
+     18.1
+    ],
+    "collines": 99.9,
+    "elimination": 0,
+    "sansVainqueur": 0.1,
+    "tours": {
+     "p10": 12,
+     "median": 17,
+     "p90": 24
+    },
+    "premierJoueur": 18.9,
+    "meneurTour5": 39.8,
+    "ordresParTour": 11.5
+   },
+   "conqueteCreeps": {
+    "win": [
+     23.5,
+     24.7,
+     25.2,
+     26.6
+    ],
+    "collines": 0,
+    "elimination": 100,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 17,
+     "median": 21,
+     "p90": 27
+    },
+    "premierJoueur": 25.4,
+    "meneurTour5": 49.6,
+    "ordresParTour": 13.6
+   },
+   "conquete": {
+    "win": [
+     24.4,
+     25,
+     25.1,
+     25.5
+    ],
+    "collines": 0,
+    "elimination": 100,
+    "sansVainqueur": 0,
+    "tours": {
+     "p10": 17,
+     "median": 20,
+     "p90": 27
+    },
+    "premierJoueur": 24.5,
+    "meneurTour5": 51,
+    "ordresParTour": 13.9
+   }
   }
  },
  "butins": {

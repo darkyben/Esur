@@ -109,6 +109,17 @@ if __name__ == '__main__':
     for a, b in SEA: print(a, b, round(shapes[[s[0] for s in seeds].index(a)].distance(shapes[[s[0] for s in seeds].index(b)]), 1))
     out = build('loire', [(slug(lab(c)), lab(c), z) for c, z in seeds], [(z, n, len(l.split('|')) - 1, None) for z, n, l in Z], shapes,
                 sea=[(slug(lab(a)), slug(lab(b))) for a, b in SEA], tol=3.5, keep=120, touch=7)
+    # Le pont de chaque liaison : là où le fleuve se passe au plus court entre les deux bourgs.
+    T = out['territories']; G = [shapely.from_wkt('MULTIPOLYGON(' + ','.join('((' + ','.join(q.split('L') + [q.split('L')[0]]) + '))' for q in t['d'].replace('Z', '').split('M')[1:]) + ')') for t in T]; out['bridges'] = []
+    for a, b in out['seaLinks']:
+        A, B = Point(T[a]['x'], T[a]['y']), Point(T[b]['x'], T[b]['y']); w = G[a].distance(G[b]); best = None
+        for L in (q.exterior for q in polys(G[a])):
+            for s in range(0, int(L.length), 3):
+                x = L.interpolate(s); y = shapely.ops.nearest_points(x, G[b])[1]
+                if x.distance(y) < w + 4 and (best is None or x.distance(A) + y.distance(B) < best[0]): best = (x.distance(A) + y.distance(B), x, y)
+        _, x, y = best; k = 5 / x.distance(y); dx, dy = (y.x - x.x) * k, (y.y - x.y) * k
+        out['bridges'].append([round(v, 1) for v in (x.x - dx, x.y - dy, y.x + dx, y.y + dy)])
+    json.dump(out, open(os.path.join(ROOT, 'src/engine/maps/loire.geo.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
     from collections import Counter
     T = out['territories']
     for z, n, _ in Z: # chaque zone d'un seul tenant

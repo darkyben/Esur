@@ -141,7 +141,7 @@ const check = (label: string, help: string, on: boolean, set: (v: boolean) => vo
 function create(solo: boolean, factions = false) {
   const n: NewGame = { mapId: store.get('map', DEFAULTS.mapId), mode: 'conquete', fog: 'normal', theme: theme(), turnHours: 72, factions, creep: true };
   if (!isMap(n.mapId)) n.mapId = DEFAULTS.mapId;
-  const credit = h('div'), drawCredit = () => credit.replaceChildren(n.mapId === 'tremac' ? osmCredit() : '');
+  const credit = h('div'), drawCredit = () => credit.replaceChildren(osmCredit(n.mapId));
   drawCredit(); const maps = h('div', { class: 'field' }, h('span', { class: 'label' }, 'Carte'), mapPicker(n.mapId!, (id) => { n.mapId = id; store.set('map', id); drawCredit(); if (solo) warmMaps([id]); }), credit);
   if (solo) warmMaps([n.mapId!]);
   const chosen = new Set<string>(), btn = h('button', { class: 'btn primary big' });
