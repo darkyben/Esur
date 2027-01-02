@@ -86,16 +86,6 @@ net = shapely.union_all(shapely.set_precision(np.array(lines + [area.boundary] +
 blocks = [b for b in shapely.ops.polygonize(net) if area.contains(b.representative_point()) and not vilaine.contains(b.representative_point())]
 
 
-def absorb(blocks, w):
-    """Fond les îlots plus étroits que w (talus, voies doublées) dans le voisin qui les borde le plus."""
-    thin = [i for i, b in enumerate(blocks) if b.buffer(-w / 2).is_empty]; keep = sorted(set(range(len(blocks))) - set(thin)); tree = STRtree([blocks[i] for i in keep]); add = {i: [blocks[i]] for i in keep}
-    for i in thin:
-        near = [keep[int(j)] for j in tree.query(blocks[i])]
-        best = max(near, key=lambda j: blocks[i].boundary.intersection(blocks[j].boundary).length, default=None)
-        if best is not None: add[best].append(blocks[i])
-    return [p for v in add.values() for p in polys(unary_union(v))]
-
-
 if __name__ == '__main__':
     print('Vilaine', round(vilaine.area), 'îlots', len(blocks), 'rayon', round(R / S), 'm')
     allp = seeds[:N_REG] + extra; mean = math.pi * R * R / N_REG

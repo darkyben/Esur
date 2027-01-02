@@ -178,6 +178,7 @@ Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), 
 | Les Quatre Gués (`gues`) | 157 | 33 | `python3 tools/cartes/quatre.py` |
 | Le Mont-Cloître (`cloitre`) | 153 | 33 | `python3 tools/cartes/quatre.py` |
 | Mini World (`miniworld`) | 183 | 37 | `python3 tools/cartes/miniworld.py` |
+| Paris au XVIIIᵉ siècle (`paris`, Simon's map) | 182 | 38 | `python3 tools/cartes/paris.py` |
 | Kelt’s Trunk (`kelt`) | 119 | 25 | `python3 tools/cartes/kelt.py` |
 
 Le Japon et Taïwan reprennent les régions, liaisons, zones et bonus de deux cartes de war.app (« Japan Shinkansen Bullet Train » et « Formosa Taiwan »), relevés dans `tools/cartes/*.txt`. Les contours sont les nôtres : communes et cantons réels regroupés, puis surfaces rapprochées. Deux régions qui se touchent sans être liées sont séparées par un bras d'eau ; deux régions liées à distance le sont par un trait.
@@ -187,9 +188,11 @@ Les Quatre Gués et Le Mont-Cloître sont imaginaires et pensées pour quatre jo
 Mini World reprend de la même façon la carte « Final Earth » de war.app (relevé dans `tools/cartes/miniworld.txt`, qui dit aussi quelles provinces composent chaque région). La Terre est ronde : cinq liaisons sortent par un bord et reviennent par l'autre (`wrap`), et leurs flèches sont dessinées en deux morceaux.
 Kelt’s Trunk est une carte pour rire, en forme de slip : ses deux boules, six régions chacune, rapportent 7 au lieu de 5.
 
-Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac.
+Paris au XVIIIᵉ siècle reprend les vingt quartiers de 1702, les faubourgs et les villages voisins, vers 1789. Les régions suivent les rues d'aujourd'hui sans les grandes percées du XIXᵉ siècle, et le centre est agrandi pour rester jouable. On ne passe la Seine que par les ponts de l'époque, plus le pont Louis XVI, alors en chantier. Les lieux sont dans `tools/cartes/paris_lieux.py`.
 
-Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL.
+Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac et Paris.
+
+Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL. De même pour Paris et `src/engine/maps/paris.geo.json`.
 Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). Mini World et Royaume-Uni : [Natural Earth](https://www.naturalearthdata.com), domaine public.
 
 ### Simon's map : les cartes à monuments
