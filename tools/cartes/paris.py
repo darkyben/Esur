@@ -115,7 +115,7 @@ if __name__ == '__main__':
     own = feed(cells, nb, idx=idx, own=list(own), least=5600)
     shapes = [max(polys(unary_union([c for c, o in zip(cells, own) if o == k])), key=lambda p: p.area) for k in range(N)]
     land = unary_union(shapes)
-    for gap in polys(land.buffer(6).buffer(-6).difference(land).difference(seine.buffer(1))):
+    for gap in sorted(polys(area.difference(land).difference(seine.buffer(.5))), key=lambda g: -g.area): # îlots perdus : rendus à la région qui les borde le plus
         k = max(range(N), key=lambda k: shapes[k].buffer(.01).intersection(gap.boundary).length); shapes[k] = unary_union([shapes[k], gap])
     shapes = [Polygon(max(polys(g), key=lambda p: p.area).exterior) for g in shapes]
     out = build('paris', [(slug(n), n, slug(z)) for n, z, _ in sd], [(slug(z), z, len(l) - 1, None) for z, l in Z], shapes,
