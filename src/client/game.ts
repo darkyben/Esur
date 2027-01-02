@@ -1,4 +1,4 @@
-import { CALL_MAX, CARD_TYPES, COVER_BACK, COVER_COST, CREEP_ARMIES, DEFAULTS, FACTIONS, FUSE_TURNS, HUNT_CHESTS, MAPS, LURE_ARMIES, LURE_TURNS, MISSION_SIZE, NEUTRAL, PACT_ARMIES, PACT_DEBT, PACT_DUE, PLAYABLE, POTATO_COST, SAVE_BACK, SAVE_COST, SAVE_TURNS, UNKNOWN, attackRate, clash, called, cardArmies, fight, guardOf, shardsOf, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
+import { CALL_MAX, CARD_TYPES, COVER_BACK, COVER_COST, CREEP_ARMIES, DEFAULTS, FACTIONS, FUSE_TURNS, HUNT_CHESTS, MAPS, LURE_ARMIES, LURE_TURNS, MISSION_SIZE, NEUTRAL, PACT_ARMIES, PACT_DEBT, PACT_DUE, PLAYABLE, POTATO_COST, SAVE_BACK, SAVE_COST, SAVE_TURNS, UNKNOWN, attackRate, clash, called, cardArmies, fight, guardOf, shardsOf, sitesOf, walled, wildDefenseRate, type Card, type CardType, type FactionId, type Move, type Orders, type SeenEvent } from '../engine/engine';
 import type { Film } from '../engine/film';
 import type { Packet } from '../engine/protocol';
 import { setHere, waitingBtn } from './attendu';
@@ -6,6 +6,7 @@ import { art, cardArt, modeArt, folkArt, powerArt } from './art';
 import { needMap } from './cartes';
 import { crest, paint } from './crest';
 import { MapView, type Arrow } from './mapview';
+import { openSite, siteBtn, siteCard, siteList, siteShort } from './monuments';
 import { RematchBox, rematchLine } from './rematch';
 import type { Session } from './session';
 import { glyph, h, icon, modal, motion, plural, store, toast, timeLeft } from './ui';
@@ -161,7 +162,7 @@ export class GameScreen {
   }
   private enemy(t: number) { const a = this.v.armies[t]; if (a === null) return null; return this.draft.cards.some((c) => c.target === t && this.typeOf(c.id) === 'bombe') ? Math.floor(a / 2) : a; }
   private typeOf(id: number) { return this.v.cards.find((k) => k.id === id)?.type; }
-  private defRate(t: number) { const o = this.v.owner[t]; const f = o >= 0 ? FACTIONS[this.v.players[o].faction] : null; return f ? (f.oath && this.map.regions[this.map.territories[t].region].members.every((x) => this.v.owner[x] === o) ? f.oath : f.defense) ?? this.p.settings.defense : wildDefenseRate(this.p.settings, this.v.players[this.p.me].faction); }
+  private defRate(t: number) { const o = this.v.owner[t]; const f = o >= 0 ? FACTIONS[this.v.players[o].faction] : null; return walled(this.map, t, f ? (f.oath && this.map.regions[this.map.territories[t].region].members.every((x) => this.v.owner[x] === o) ? f.oath : f.defense) ?? this.p.settings.defense : wildDefenseRate(this.p.settings, this.v.players[this.p.me].faction)); }
   /** Mon attaque contre `t` : elle dépend de mon peuple et de qui tient la région. */
   private attRate(t: number, from: number) { return attackRate(this.p.settings, this.v.players[this.p.me].faction, this.v.owner[t], this.v.crown, this.champion(from)); }
   /** Ce territoire est-il mon mieux garni, une fois les renforts posés ? */
@@ -646,8 +647,8 @@ export class GameScreen {
       ...(v.lures ?? []).map((l) => `${l.zero ? 'Embuscade' : 'Leurre'} à ${this.tn(l.t)} : ${this.lureSays(l.t)}.`), ...(v.fuses ?? []).map((f) => `Bombe à retardement à ${this.tn(f.t)} : ${this.fuseSays(f.t)}.`)].map((x) => h('p', { class: 'note' }, x));
   }
   private info(t: number) {
-    const o = this.v.owner[t], a = this.v.armies[t], r = this.map.territories[t].region;
-    return h('div', { class: 'line' }, o < 0 ? h('i', { class: 'dot neutral' }) : h('span', { class: 'p' + o }, crest(this.p.seats[o], 30)), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${o === this.p.me && this.glued(t) ? ` dont ${plural(this.glued(t), 'bloquée')} ce tour-ci` : ''}${o === this.p.me && this.shown(t) !== null ? ` (${this.lureSays(t)})` : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.queens().has(t) ? ' · Reine des Fées' : ''}${this.fuseSays(t) && ` · Bombe : ${this.fuseSays(t)}`}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)));
+    const o = this.v.owner[t], a = this.v.armies[t], { region: r, site } = this.map.territories[t];
+    return h('div', { class: 'line' }, o < 0 ? h('i', { class: 'dot neutral' }) : h('span', { class: 'p' + o }, crest(this.p.seats[o], 30)), h('div', { class: 'grow' }, h('strong', {}, this.tn(t)), site && h('p', { class: 'site-does' }, `${site.name} : ${siteShort(site)}`), h('p', {}, `${o === UNKNOWN ? 'Dans le brouillard' : this.who(o)}${o === UNKNOWN ? '' : a === null ? ', effectif inconnu' : ', ' + plural(a, 'armée')}${o === this.p.me && this.glued(t) ? ` dont ${plural(this.glued(t), 'bloquée')} ce tour-ci` : ''}${o === this.p.me && this.shown(t) !== null ? ` (${this.lureSays(t)})` : ''} · ${this.rn(r)} +${this.map.regions[r].value}${this.v.creeps?.includes(t) ? ' · Coffre à prendre' : ''}${this.queens().has(t) ? ' · Reine des Fées' : ''}${this.fuseSays(t) && ` · Bombe : ${this.fuseSays(t)}`}${this.view.showHills && this.map.territories[t].hill ? ' · Colline : ' + this.hillCost() + ' par tour' : ''}${this.goals.includes(t) ? ' · À tenir pour la mission' : ''}`)), siteBtn(this.map, t));
   }
   private deployDock(sel: number | null) {
     const left = this.left(), touch = matchMedia('(pointer: coarse)').matches;
@@ -664,7 +665,7 @@ export class GameScreen {
     }
     if (this.movable(sel) > 0) {
       const held = this.draft.hold.includes(sel), a = this.avail(sel);
-      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche une flèche pour changer.' : a > 0 ? `${plural(a, 'armée')} à envoyer` : 'Toutes ses armées ont un ordre.')), !held && !this.draft.moves.some((m) => m.from === sel && m.n > 0) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
+      return [h('div', { class: 'line' }, h('div', { class: 'grow' }, h('strong', {}, this.tn(sel)), h('p', {}, held ? 'Reste sur place. Touche une flèche pour changer.' : a > 0 ? `${plural(a, 'armée')} à envoyer` : 'Toutes ses armées ont un ordre.')), siteBtn(this.map, sel), !held && !this.draft.moves.some((m) => m.from === sel && m.n > 0) && h('button', { class: 'btn', title: 'Raccourci : R', onclick: this.holdHere }, 'Rester ici'))];
     }
     return [this.info(sel)];
   }
@@ -684,7 +685,8 @@ export class GameScreen {
     if (t === 'zones') {
       const rows = this.map.regions.map((R, r) => { const o = R.members.map((m) => v.owner[m]), n = o.filter((x) => x === me).length, full = o[0] >= 0 && o.every((x) => x === o[0]) ? o[0] : -1; return { R, r, o, n, full }; }).sort((a, b) => b.n / b.R.members.length - a.n / a.R.members.length || b.R.value - a.R.value);
       return h('div', {}, h('p', { class: 'note' }, `Tenir tous les territoires d’une zone donne son bonus à chaque tour. Tu reçois ${plural(v.income, 'armée')} par tour${this.view.showHills ? `, chaque colline tenue comptant pour ${this.hillCost()}` : ''}${v.owed ? `. Ce tour-ci, un pouvoir adverse t’en a coûté ${v.owed}` : ''}.`), this.incomeNotes(), this.folkNow() && h('p', { class: 'note' }, h('b', {}, FACTIONS[v.players[me].faction].name + '. '), this.folkNow()),
-        h('div', { class: 'zlist' }, rows.map((z) => h('button', { class: 'zrow' + (z.full === me ? (v.broken?.includes(z.r) ? ' spoiled' : ' full') : ''), onclick: () => this.showRegion(z.r) }, h('b', { style: { background: this.view.colorOf(z.r) } }, z.R.value), h('span', { class: 'grow' }, this.rn(z.r), v.broken?.includes(z.r) && h('small', {}, ' bonus cassé')), h('span', { class: 'pips' }, z.o.map((x) => h('i', { class: x === UNKNOWN ? 'fogged' : x < 0 ? 'neutral' : 'p' + x })))))));
+        h('div', { class: 'zlist' }, rows.map((z) => h('button', { class: 'zrow' + (z.full === me ? (v.broken?.includes(z.r) ? ' spoiled' : ' full') : ''), onclick: () => this.showRegion(z.r) }, h('b', { style: { background: this.view.colorOf(z.r) } }, z.R.value), h('span', { class: 'grow' }, this.rn(z.r), v.broken?.includes(z.r) && h('small', {}, ' bonus cassé')), h('span', { class: 'pips' }, z.o.map((x) => h('i', { class: x === UNKNOWN ? 'fogged' : x < 0 ? 'neutral' : 'p' + x }))))),
+        sitesOf(this.map).length > 0 && [h('p', { class: 'note site-head' }, h('b', {}, 'Monuments. '), 'Chacun donne son effet à qui tient sa région.'), siteList(this.map, (t) => { if (!this.wide) this.tab = null; this.draw(); this.view.center(t); openSite(this.map, t); }, (t) => h('span', { class: 'pips' }, h('i', { class: v.owner[t] === UNKNOWN ? 'fogged' : v.owner[t] < 0 ? 'neutral' : 'p' + v.owner[t] })))]));
     }
     if (t === 'cartes') {
       const need = shardsOf(this.p.settings, v.players[me].faction);
@@ -795,7 +797,7 @@ export class GameScreen {
     store.set('seen:' + this.p.code, this.p.replay!.turn); this.rp.abort++;
     this.cap.className = 'caption'; this.mode = 'plan'; this.draw();
     if (this.p.status === 'over') { this.view.fit(); this.openEnd(); return; }
-    this.home(); if (!again) this.openChests(chests);
+    this.home(); if (!again) { this.openSites(); this.openChests(chests); }
   }
   /** Place gagnante, sauf si le joueur l'avait laissée à l'IA. */
   private verdict() { const w = this.v.winner!, s = this.p.seats[w]; return w === this.p.me && (this.ses.local || !s.bot) ? 'Victoire !' : `${w === this.p.me ? s.name : this.who(w)} l’emporte`; }
@@ -811,6 +813,13 @@ export class GameScreen {
   private rematchBtn(cls = '') {
     const r = this.p.rematch, { button } = rematchLine(this.p, this.ses.local); if (!button) return null;
     return h('button', { class: 'btn primary ' + cls, onclick: () => (r?.code ? this.follow(r.code) : this.openEnd()) }, button);
+  }
+  /** La fiche des monuments que je viens de prendre, une seule fois par monument et par appareil. */
+  private openSites() {
+    const key = 'monuments:' + this.map.id, known = store.get<string[]>(key, []), id = (t: number) => this.map.territories[t].id;
+    const won = sitesOf(this.map).filter((t) => this.v.owner[t] === this.p.me && !known.includes(id(t))); if (!won.length) return;
+    store.set(key, [...known, ...won.map(id)]); const T = won.map((t) => this.map.territories[t]);
+    modal(T.length > 1 ? 'Monuments conquis' : T[0].site!.name, T.length > 1 ? h('div', { class: 'site-news' }, T.map((x) => h('section', {}, h('strong', {}, x.site!.name), siteCard(x.site!, x.name)))) : siteCard(T[0].site!, T[0].name), [{ label: 'Continuer', primary: true }]);
   }
   private openChests(list: SeenEvent[]) {
     const e = list[0]; if (!e || e.k !== 'coffre' || !e.type) return;
@@ -877,6 +886,7 @@ export function rules(p?: Packet) {
     h('p', {}, h('b', {}, 'L’abandon. '), 'À deux joueurs, l’autre gagne aussitôt. À plus, les territoires de celui qui part redeviennent neutres avec leurs armées (2 dans un territoire vide), et il regarde la suite sans brouillard.'),
     s?.fog !== 'aucun' && h('p', {}, h('b', {}, 'Le brouillard. '), 'Tu vois tes territoires et leurs voisins. Toute action qui touche un territoire que tu vois se montre en entier, même si elle part du brouillard ou s’y perd.'),
     h('p', {}, h('b', {}, 'Les zones. '), `Tu reçois ${s?.baseIncome ?? 5} armées par tour, plus le bonus de chaque zone que tu tiens en entier. C’est la clé de la partie.`),
+    !!p && sitesOf(MAPS[p.settings.mapId]).length > 0 && h('p', {}, h('b', {}, 'Les monuments. '), 'Chaque monument donne un effet à qui tient sa région : une merveille rapporte 1 ou 2 renforts par tour, une forteresse se défend mieux, un point de vue voit loin. Leur place est connue de tous, et personne ne commence dessus. Touche un monument pour lire son histoire.'),
     h('p', {}, h('b', {}, 'Les cartes. '), `Un tour avec au moins une conquête donne un fragment. ${s?.piecesPerCard ?? 4} fragments font une carte Renfort de ${s?.reinforceValue ?? 5} armées.`),
     (!s || s.mode === 'mission') && h('p', {}, h('b', {}, 'La mission secrète. '), `Chaque joueur reçoit ${MISSION_SIZE} territoires éparpillés, différents de ceux des autres et connus de lui seul. Tenir les siens à la fin d’un tour donne la victoire, comme éliminer tout le monde. Si deux joueurs réussissent au même tour, celui qui a le plus de territoires gagne, puis le plus d’armées.`),
     (!s || s.mode === 'collines') && h('p', {}, h('b', {}, 'Les trois collines. '), `Tout le monde voit toujours qui les possède. En tenir une coûte ${plural(Math.abs(s?.hillIncome ?? DEFAULTS.hillIncome), 'renfort')} par tour. Tenir les trois à la fin d’un tour donne la victoire.`),

@@ -170,6 +170,7 @@ Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), 
 | Carte | Régions | Zones | Fabrication |
 |---|---|---|---|
 | Bretagne (`bretagne2`) | 200 | 39 | `python3 tools/cartes/bretagne2.py` |
+| France (`france`, Simon's map) | 166 | 37 | `python3 tools/cartes/france.py` |
 | Japon | 142 | 28 | `python3 tools/cartes/japon.py` |
 | Taïwan | 301 | 73 | `python3 tools/cartes/taiwan.py` |
 | Tremac | 160 | 33 | `python3 tools/cartes/tremac.py` |
@@ -180,6 +181,21 @@ Le Japon et Taïwan reprennent les régions, liaisons, zones et bonus de deux ca
 Sur ces cartes, chaque joueur reçoit quatre régions au hasard (`deal` dans `src/engine/engine.ts`), loin des autres. La première Bretagne (`bretagne`, 38 régions) n'est plus proposée mais sert à relire les anciennes parties.
 Tremac réunit les lieux-dits autour du hameau de Trémac, à Guipry-Messac, sur 5,5 km de rayon : une région par lieu-dit, découpée le long des vrais chemins, routes et ruisseaux. La Vilaine sépare les deux rives ; on la passe au pont des Deux Rives et à l’écluse de Mâlon.
 Les Quatre Gués et Le Mont-Cloître sont imaginaires et pensées pour quatre joueurs : un quart de carte est dessiné, puis tourné trois fois, si bien que les quatre places ont exactement les mêmes voisinages. À quatre chacun part de sa base (`starts`), à deux on part face à face ; à trois ou cinq, les départs sont tirés au hasard comme ailleurs.
+
+### Simon's map : les cartes à monuments
+
+Ces cartes (liste `SIMON` de `src/engine/engine.ts`) sont rangées à part dans le choix des cartes. Certains territoires y portent un monument réel, `site` dans `src/engine/types.ts`, dont l'effet va à qui tient le territoire :
+
+| Genre | Effet | Défenseurs au départ |
+|---|---|---|
+| Merveille | `income` : 1 ou 2 renforts par tour | 4 ou 6 |
+| Forteresse | `defense` : 0,9 quel que soit l'occupant, neutres compris ; un Rempart ou un peuple qui fait mieux l'emporte | 4 |
+| Point de vue | `sight` : voit jusqu'à 3 régions | 3 |
+
+Leur place est connue de tous, même dans le brouillard. Personne ne commence dessus et les creeps n'y vont pas. Chaque monument a un texte court et vrai, montré sur sa fiche (`src/client/monuments.ts`) et la première fois qu'on le prend.
+
+Ajouter une carte : 1) la géométrie dans `tools/cartes/` ; 2) `src/engine/maps/<carte>.ts`, sur le modèle de `france.ts`, avec les dessins faits des traits de `traits.ts` ; 3) une ligne dans `maps/all.ts`, `OFFERED`, `SIMON` et `LOAD` (`src/client/cartes.ts`) ; 4) `node tools/run.mjs tools/silhouettes.ts` ; 5) `npm run balance -- 1000 <carte>`, qui réécrit tout `docs/equilibrage.json` : n'en garder que la carte.
+
 Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac.
 
 Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL.

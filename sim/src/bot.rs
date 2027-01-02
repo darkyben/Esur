@@ -26,7 +26,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
     }).collect();
     let own: Vec<usize> = (0..n).filter(|&t| v.owner[t] == mei).collect();
     let own_set: Set = own.iter().copied().collect();
-    let def_rate = |t: usize| if enemy_at(t) { let f = faction(v.players[v.owner[t] as usize].faction); f.steady.or_else(|| f.oath.filter(|&x| x != 0.0 && map.regions[terr[t].region].members.iter().all(|&x| v.owner[x] == v.owner[t]))).or(f.defense).unwrap_or(cfg.defense) } else { wild_defense };
+    let def_rate = |t: usize| map.walled(t, if enemy_at(t) { let f = faction(v.players[v.owner[t] as usize].faction); f.steady.or_else(|| f.oath.filter(|&x| x != 0.0 && map.regions[terr[t].region].members.iter().all(|&x| v.owner[x] == v.owner[t]))).or(f.defense).unwrap_or(cfg.defense) } else { wild_defense });
 
     let queen = v.players[me].queen; let foe_of = |t: usize| if enemy_at(t) { Some(faction(v.players[v.owner[t] as usize].faction)) } else { None };
 
@@ -87,6 +87,7 @@ pub fn bot_orders(c: &Ctx, v: &View, g: &Genome, rand: &mut Rng, noise: f64, bia
         x += region[r].0;
         if region[r].1 { x += g.deny * map.regions[r].value as f64 }
         if v.creeps.is_some_and(|k| k.has(t)) { x += g.creep }
+        if let Some(k) = &terr[t].site { x += (g.region + if enemy_at(t) { g.deny } else { 0.0 }) * k.income as f64 + data().site_pull }
         if doomed.has(t) { x *= 0.2 }
         let mut pull = 0.0f64;
         for &h in goals {
