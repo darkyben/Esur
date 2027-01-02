@@ -19,7 +19,7 @@ export const explorerButtons = (maps: () => void, folks: () => void, chests: () 
 
 const back = (host: Host) => h('button', { class: 'ib', 'aria-label': 'Retour', onclick: () => { host.go('/'); host.home(); } }, icon('back'));
 /** Les cartes tirées d'OpenStreetMap, à créditer. */
-export const OSM = ['tremac', 'paris'];
+export const OSM = ['tremac', 'paris', 'loire'];
 export const osmCredit = () => h('p', { class: 'note' }, 'Données : © les contributeurs d’', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, 'OpenStreetMap'), ' (ODbL)');
 
 /** Une carte vide de joueurs : ses zones, leurs bonus, et les voisins de la région touchée. */

@@ -173,6 +173,7 @@ Les règles se changent dans `DEFAULTS` et `FACTIONS` (`src/engine/engine.ts`), 
 | France (`france`, Simon's map) | 166 | 37 | `python3 tools/cartes/france.py` |
 | Royaume-Uni (`royaume`, Simon's map) | 195 | 41 | `python3 tools/cartes/royaume.py` |
 | Australie (`australie`, Simon's map) | 178 | 40 | `python3 tools/cartes/australie.py` |
+| Châteaux de la Loire (`loire`, Simon's map) | 148 | 37 | `python3 tools/cartes/loire.py` |
 | Japon | 142 | 28 | `python3 tools/cartes/japon.py` |
 | Taïwan | 301 | 73 | `python3 tools/cartes/taiwan.py` |
 | Tremac | 160 | 33 | `python3 tools/cartes/tremac.py` |
@@ -193,9 +194,11 @@ Paris au XVIIIᵉ siècle reprend les vingt quartiers de 1702, les faubourgs et 
 
 L’Australie part de vrais lieux, sans franchir les frontières d’États ; le sud-est, très peuplé, est agrandi exprès. Les récifs, Rottnest, l’île Phillip et les frontières sont tracés à la main dans le script.
 
-Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac et Paris.
+Châteaux de la Loire va d'Angers à Gien, sur les vraies communes. Le fleuve sépare les deux rives : on ne le passe qu'à quinze ponts, dessinés par-dessus l'eau (`bridges` dans le fichier de géométrie).
 
-Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL. De même pour Paris et `src/engine/maps/paris.geo.json`.
+Les outils demandent Python avec `shapely` et `numpy`, et `pyarrow` pour Tremac, Paris et la Loire.
+
+Tremac : © les contributeurs d’[OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/), via [Overture Maps](https://overturemaps.org) ; `src/engine/maps/tremac.geo.json` en est dérivé et reste sous ODbL. De même pour Paris et `src/engine/maps/paris.geo.json`, et pour le cours de la Loire dans `src/engine/maps/loire.geo.json`.
 Contours des communes : IGN et INSEE, Licence Ouverte, via [france-geojson](https://github.com/gregoiredavid/france-geojson). Japon : Global Map Japan 2016, Geospatial Information Authority of Japan, via [jpn-atlas](https://github.com/biskwikman/jpn-atlas) (BSD). Taïwan : ministère de l'Intérieur, données ouvertes, via [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) (MIT). Mini World, Australie et Royaume-Uni : [Natural Earth](https://www.naturalearthdata.com), domaine public.
 
 ### Simon's map : les cartes à monuments

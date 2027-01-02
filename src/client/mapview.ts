@@ -72,7 +72,7 @@ export class MapView {
   private rings: number[][][]; private lod = new Map<number, { t: Path2D[]; z: Path2D[]; edge: Path2D[] }>(); private paths: Path2D[]; private box2: number[][]; private zonePath: Path2D[]; private zoneBox: number[][]; private zoneColor: RGB[]; private land = new Path2D();
   private base = document.createElement('canvas'); private bx = 0; private by = 0; private bk = 0; private baseOk = false; private idle = 0;
   private sea = document.createElement('canvas'); private seaBox = [0, 0, 1, 1];
-  private raf = 0; private anim = 0; private userMoved = false; private fxs: Fx[] = []; private medR: number;
+  private raf = 0; private anim = 0; private userMoved = false; private fxs: Fx[] = []; private medR: number; /** Écart serré entre deux monuments. */ private siteGap: number;
   private pc: RGB[]; private col: Record<'sea' | 'shelf' | 'shelf2' | 'land' | 'fog' | 'panel' | 'accent', RGB>; private font: string;
   private sprites = new Map<string, HTMLCanvasElement>(); private since = 0; private shown = ''; private zoneSince = 0; private ro?: ResizeObserver;
 
@@ -91,6 +91,7 @@ export class MapView {
     this.zonePath = map.regions.map((r) => { const p = new Path2D(); r.members.forEach((t) => p.addPath(this.paths[t])); return p; });
     this.zoneBox = map.regions.map((r) => r.members.reduce((b, t) => { const q = this.box2[t]; return [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])]; }, [Infinity, Infinity, -Infinity, -Infinity]));
     this.zoneColor = this.colorZones();
+    const P = sitesOf(map).map((t) => T[t]), gaps = P.map((p) => Math.min(...P.map((q) => (q === p ? Infinity : Math.hypot(p.x - q.x, p.y - q.y))))).sort((a, b) => a - b); this.siteGap = gaps[gaps.length >> 2] ?? Infinity;
     this.medR = T.map((t) => t.r).sort((a, b) => a - b)[T.length >> 1];
     this.el.className = 'map'; this.el.setAttribute('role', 'application'); this.el.setAttribute('aria-label', 'Carte : ' + map.name);
     this.c = this.el.getContext('2d', { alpha: false })!;
@@ -274,7 +275,7 @@ export class MapView {
     const vis = (q: number[]) => q[2] * K + ox > 0 && q[0] * K + ox < w && q[3] * K + oy > 0 && q[1] * K + oy < h && (!zone || zone.some((z) => q[2] * K + ox > z[0] && q[0] * K + ox < z[2] && q[3] * K + oy > z[1] && q[1] * K + oy < z[3]));
     // Liaisons par mer : de centre à centre, sous les terres, donc visibles seulement sur l'eau.
     const T = this.map.territories; c.lineWidth = 2 / k; c.strokeStyle = '#f6e64b'; c.setLineDash([5 / k, 5 / k]); c.beginPath();
-    for (const [a, b] of this.map.seaLinks) for (const [p, q] of this.legs(a, b)) { c.moveTo(...p); c.lineTo(...q); } c.stroke(); c.setLineDash([]);
+    if (!this.map.bridges) for (const [a, b] of this.map.seaLinks) for (const [p, q] of this.legs(a, b)) { c.moveTo(...p); c.lineTo(...q); } c.stroke(); c.setLineDash([]);
     D.t.forEach((p, t) => { if (vis(this.box2[t])) { c.fillStyle = css(this.fillOf(t)); c.fill(p); } });
     // Frontières à la couleur de la zone, dessinées à l'intérieur de celle-ci : deux zones voisines montrent chacune la leur.
     const lw = clamp(this.medR * k * 0.045, 0.8, 1.6) / k; c.lineJoin = 'round';
@@ -286,6 +287,10 @@ export class MapView {
       c.strokeStyle = 'rgba(0,0,0,.4)'; c.lineWidth = lw * 5; c.stroke(D.edge[i]); c.strokeStyle = z; c.lineWidth = lw * 3.2; c.stroke(D.edge[i]);
       c.restore();
     });
+    if (this.map.bridges) { // ponts : bord sombre, tablier clair
+      const road = new Path2D(), u = Math.max(9, 4 / k); for (const [x0, y0, x1, y1] of this.map.bridges) { road.moveTo(x0, y0); road.lineTo(x1, y1); }
+      c.lineCap = 'butt'; c.strokeStyle = '#2b1c0c'; c.lineWidth = u * 1.5; c.stroke(road); c.strokeStyle = '#e9c98b'; c.lineWidth = u; c.stroke(road);
+    }
     c.restore();
   }
   /** Marge dessinée autour de l'écran, pour glisser sans redessiner. */
@@ -443,7 +448,8 @@ export class MapView {
   }
   /** Monuments : au-dessus de l'effectif, ou à sa place quand il ne s'écrit pas. Leur place est connue de tous, même dans le brouillard. */
   private sites(c: CanvasRenderingContext2D, sc: Scene, s: number, far: boolean, room: Set<number> | null) {
-    const S = clamp(this.medR * this.k * 1.3, 24, 54), B = this.badgeSize(), shown = this.shownBadges(B), need = S * 0.4 + B * 0.6;
+    // Sur une carte vue de loin, des monuments voisins rapetissent plutôt que de se couvrir.
+    const S = clamp(Math.min(this.medR * this.k * 1.3, 54), Math.min(24, Math.max(16, this.siteGap * this.k * 1.3)), 54), B = this.badgeSize(), shown = this.shownBadges(B), need = S * 0.4 + B * 0.6;
     const cubes = this.map.regions.filter((_, i) => shown.has(i)).map((r) => [r.x * this.k + this.x, r.y * this.k + this.y]);
     const free = (x: number, y: number) => cubes.every(([X, Y]) => Math.abs(X - x) > need || Math.abs(Y - y) > need);
     for (const t of sitesOf(this.map)) {

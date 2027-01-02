@@ -83,6 +83,8 @@ export interface MapDef {
   starts?: Record<number, number[][]>;
   /** Liaisons par mer ou par pont, déjà comprises dans `adj`. */
   seaLinks: [number, number][];
+  /** Ponts dessinés par-dessus l'eau, d'une rive à l'autre : x, y, x, y. Ils remplacent alors les pointillés des liaisons. */
+  bridges?: number[][];
   /** Carte du monde : abscisses des deux bords, qui se rejoignent. Une liaison plus longue que la moitié de la carte passe par là. */
   wrap?: [number, number];
 }
