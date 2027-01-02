@@ -25,7 +25,7 @@ Z = [
     ('indre', 'Jardins de l’Indre', 'Azay-le-Rideau|Villandry|Montbazon|Sorigny'),
     ('tours', 'Pays de Tours', 'Tours|Montlouis-sur-Loire|Cormery|Athée-sur-Cher'),
     ('vouvray', 'Coteaux de Vouvray', 'Vouvray|Château-Renault|Monnaie|Nazelles-Négron'),
-    ('amboise', 'Pays d’Amboise', 'Amboise|Bléré|Chenonceaux|Souvigny-de-Touraine'),
+    ('amboise', 'Pays d’Amboise', 'Amboise|Chenonceaux|Souvigny-de-Touraine'),
     ('loches', 'Pays de Loches', 'Loches|Reignac-sur-Indre|Manthelan|Verneuil-sur-Indre'),
     ('montresor', 'Vallée de l’Indrois', 'Montrésor|Genillé|Nouans-les-Fontaines|Écueillé|Châtillon-sur-Indre'),
     ('ligueil', 'Touraine du Sud', 'Ligueil|Descartes|Grand-Pressigny|Preuilly-sur-Claise'),
