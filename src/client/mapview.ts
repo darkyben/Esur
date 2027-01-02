@@ -3,6 +3,7 @@ import type { Theme } from '../engine/protocol';
 import { siteSprite } from './monuments';
 import { NS, motion, s as svg } from './ui';
 
+type Pt = [number, number]; type Leg = [Pt, Pt];
 export interface Arrow { from: number; to: number; /** null : ordre possible, pas encore donné. */ n: number | null; kind: 'transfert' | 'attaque'; active?: boolean }
 export interface Scene {
   owner: number[]; armies: (number | null)[]; me: number;
@@ -175,7 +176,7 @@ export class MapView {
   private hit(px: number, py: number): { t: number | null; region?: number } {
     const T = this.map.territories, s = this.badgeSize() / 2 + 5, touch = matchMedia('(pointer: coarse)').matches;
     // Une flèche se touche aussi : sa pointe désigne la cible.
-    if (this.scene?.targets) for (const a of this.scene.arrows ?? []) { const g = this.arrowGeo(a.from, a.to); if (Math.hypot(g.tip[0] - px, g.tip[1] - py) < g.w * 1.3) return { t: a.to }; }
+    if (this.scene?.targets) for (const a of this.scene.arrows ?? []) for (const l of this.legsAt(a.from, a.to)) { const g = this.arrowGeo(l); if (Math.hypot(g.tip[0] - px, g.tip[1] - py) < g.w * 1.3) return { t: a.to }; }
     const shown = this.shownBadges(this.badgeSize()), r = this.map.regions.findIndex((q, i) => (shown.has(i) || this.scene?.region === i) && Math.abs(q.x * this.k + this.x - px) < s && Math.abs(q.y * this.k + this.y - py) < s);
     // Une cible possible sous le doigt passe avant un carré de bonus voisin.
     const aim = this.scene?.targets && [...this.scene.targets].find((t) => { const [x, y] = this.at(t); return Math.hypot(x - px, y - py) < this.tokenSize() * 1.2; });
@@ -273,7 +274,7 @@ export class MapView {
     const vis = (q: number[]) => q[2] * K + ox > 0 && q[0] * K + ox < w && q[3] * K + oy > 0 && q[1] * K + oy < h && (!zone || zone.some((z) => q[2] * K + ox > z[0] && q[0] * K + ox < z[2] && q[3] * K + oy > z[1] && q[1] * K + oy < z[3]));
     // Liaisons par mer : de centre à centre, sous les terres, donc visibles seulement sur l'eau.
     const T = this.map.territories; c.lineWidth = 2 / k; c.strokeStyle = '#f6e64b'; c.setLineDash([5 / k, 5 / k]); c.beginPath();
-    for (const [a, b] of this.map.seaLinks) { c.moveTo(T[a].x, T[a].y); c.lineTo(T[b].x, T[b].y); } c.stroke(); c.setLineDash([]);
+    for (const [a, b] of this.map.seaLinks) for (const [p, q] of this.legs(a, b)) { c.moveTo(...p); c.lineTo(...q); } c.stroke(); c.setLineDash([]);
     D.t.forEach((p, t) => { if (vis(this.box2[t])) { c.fillStyle = css(this.fillOf(t)); c.fill(p); } });
     // Frontières à la couleur de la zone, dessinées à l'intérieur de celle-ci : deux zones voisines montrent chacune la leur.
     const lw = clamp(this.medR * k * 0.045, 0.8, 1.6) / k; c.lineJoin = 'round';
@@ -359,8 +360,9 @@ export class MapView {
     const grow = calm() ? 1 : clamp((now - this.since) / 240, 0, 1); if (grow < 1) live = true;
     if (sc.links?.size) {
       const done = new Set<string>(); c.lineWidth = 3;
-      for (const a of sc.links) for (const b of T[a].adj) { const key = a < b ? a + '-' + b : b + '-' + a; if (done.has(key)) continue; done.add(key); const A = this.at(a), B = this.at(b), q = 1 - (1 - grow) ** 3, X = A[0] + (B[0] - A[0]) * q, Y = A[1] + (B[1] - A[1]) * q;
-        c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 7; c.beginPath(); c.moveTo(...A); c.lineTo(X, Y); c.stroke(); c.strokeStyle = '#ffe95e'; c.lineWidth = 3.4; c.stroke(); }
+      for (const a of sc.links) for (const b of T[a].adj) { const key = a < b ? a + '-' + b : b + '-' + a; if (done.has(key)) continue; done.add(key); const q = 1 - (1 - grow) ** 3;
+        c.beginPath(); for (const [A, B] of this.legsAt(a, b)) { c.moveTo(...A); c.lineTo(A[0] + (B[0] - A[0]) * q, A[1] + (B[1] - A[1]) * q); }
+        c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 7; c.stroke(); c.strokeStyle = '#ffe95e'; c.lineWidth = 3.4; c.stroke(); }
     }
     this.hills(c, sc); this.badges(c, sc); this.marks(c, sc);
     const arrows = [...(sc.arrows ?? [])].sort((a, b) => +!!a.active - +!!b.active);
@@ -502,15 +504,24 @@ export class MapView {
   }
 
   // ---------- Flèches ----------
+  /** Chemin d'une région à l'autre, en coordonnées de la carte : un seul trait ou, quand il fait le tour du monde, deux, coupés au bord. */
+  private legs(a: number, b: number): Leg[] {
+    const T = this.map.territories, A: Pt = [T[a].x, T[a].y], B: Pt = [T[b].x, T[b].y], w = this.map.wrap; if (!w || Math.abs(A[0] - B[0]) < (w[1] - w[0]) / 2) return [[A, B]];
+    const east = A[0] > B[0], out = w[east ? 1 : 0], back = w[east ? 0 : 1], d1 = Math.abs(out - A[0]), d2 = Math.abs(back - B[0]), y = A[1] + ((B[1] - A[1]) * d1) / (d1 + d2 || 1); return [[A, [out, y]], [[back, y], B]];
+  }
+  private legsAt(a: number, b: number): Leg[] { const p = ([x, y]: Pt): Pt => [x * this.k + this.x, y * this.k + this.y]; return this.legs(a, b).map(([A, B]) => [p(A), p(B)]); }
   /** Géométrie à l'écran : départ, sommet de l'arche, pointe. */
-  private arrowGeo(a: number, b: number) {
-    const A = this.at(a), B = this.at(b), dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1, s = this.tokenSize();
+  private arrowGeo([A, B]: Leg) {
+    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1, s = this.tokenSize();
     const w = clamp(L * 0.2, 9, 21), cut = Math.min(L * 0.22, s * 0.9), end = Math.min(L * 0.3, s * 1.25), ux = dx / L, uy = dy / L;
     return { p0: [A[0] + ux * cut, A[1] + uy * cut], tip: [B[0] - ux * end, B[1] - uy * end], lift: L * 0.13, w, L };
   }
   /** Flèche en relief : ombre au sol, tranche sombre, dessus en dégradé. `u` : part déployée, de 0 à 1. */
   private arrow(c: CanvasRenderingContext2D, a: number, b: number, color: RGB, u: number, alpha: number, active: boolean, spring = false) {
-    const g = this.arrowGeo(a, b), e = spring ? 1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2 : 1 - (1 - u) ** 3, w = g.w * Math.min(1, 0.45 + 0.55 * e); if (e < 0.05) return;
+    const L = this.legsAt(a, b); L.forEach((l, i) => { const v = L.length > 1 && !spring ? clamp(u * 2 - i, 0, 1) : u; if (v > 0) this.leg(c, l, color, v, alpha, active, spring); });
+  }
+  private leg(c: CanvasRenderingContext2D, l0: Leg, color: RGB, u: number, alpha: number, active: boolean, spring: boolean) {
+    const g = this.arrowGeo(l0), e = spring ? 1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2 : 1 - (1 - u) ** 3, w = g.w * Math.min(1, 0.45 + 0.55 * e); if (e < 0.05) return;
     const p0 = g.p0, tip = [p0[0] + (g.tip[0] - p0[0]) * e, p0[1] + (g.tip[1] - p0[1]) * e], lift = g.lift * e, C = [(p0[0] + tip[0]) / 2, (p0[1] + tip[1]) / 2 - lift * 2];
     const B = (t: number) => [(1 - t) ** 2 * p0[0] + 2 * t * (1 - t) * C[0] + t * t * tip[0], (1 - t) ** 2 * p0[1] + 2 * t * (1 - t) * C[1] + t * t * tip[1]];
     const len = Math.hypot(tip[0] - p0[0], tip[1] - p0[1]) || 1, head = Math.min(0.55, (w * 1.05) / len), N = 8, l: number[][] = [], r: number[][] = [];
@@ -525,7 +536,10 @@ export class MapView {
     shape(0, 0); c.fillStyle = gr; c.fill(); c.lineWidth = active ? 2.4 : 1.2; c.strokeStyle = active ? '#fff' : css(mix(color, WHITE, 0.6)); c.stroke(); c.globalAlpha = 1;
   }
   private plate(c: CanvasRenderingContext2D, a: Arrow, active: boolean) {
-    const g = this.arrowGeo(a.from, a.to), x = (g.p0[0] + g.tip[0]) / 2, y = (g.p0[1] + g.tip[1]) / 2 - g.lift, s = clamp(g.w * 0.8, 11.5, 16); if (!this.on(x, y)) return;
+    for (const l of this.legsAt(a.from, a.to)) this.plateOn(c, a, active, l);
+  }
+  private plateOn(c: CanvasRenderingContext2D, a: Arrow, active: boolean, leg: Leg) {
+    const g = this.arrowGeo(leg), x = (g.p0[0] + g.tip[0]) / 2, y = (g.p0[1] + g.tip[1]) / 2 - g.lift, s = clamp(g.w * 0.8, 11.5, 16); if (!this.on(x, y)) return;
     c.font = `700 ${s}px ${this.font}`; const t = String(a.n), w = Math.max(s * 1.35, c.measureText(t).width + s * 0.7), h = s * 1.35;
     c.beginPath(); c.roundRect(x - w / 2, y - h / 2, w, h, 4); c.fillStyle = active ? '#fff' : '#14181a'; c.fill(); c.lineWidth = 1.6; c.strokeStyle = active ? '#14181a' : '#fff'; c.stroke();
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = active ? '#14181a' : '#fff'; c.fillText(t, x, y + 0.5);
@@ -557,7 +571,7 @@ export class MapView {
     if (e.k === 'tir') {
       const { from, to, who, n } = e; this.arrow(c, from, to, e.light ? mix(this.pc[who], WHITE, 0.45) : this.pc[who], Math.max(0.12, u), (e.alpha ?? 1) * (e.light ? 0.8 : 1), !e.light);
       if (n === null) return; // flèche arrivée, qui s'efface
-      const A = this.at(from), B = this.at(to), g = this.arrowGeo(from, to), x = A[0] + (B[0] - A[0]) * u, y = A[1] + (B[1] - A[1]) * u - Math.sin(u * Math.PI) * g.lift * 1.4;
+      const L = this.legsAt(from, to), i = L.length > 1 && u > 0.5 ? 1 : 0, v = L.length > 1 ? u * 2 - i : u, [A, B] = L[i], g = this.arrowGeo(L[i]), x = A[0] + (B[0] - A[0]) * v, y = A[1] + (B[1] - A[1]) * v - Math.sin(v * Math.PI) * g.lift * 1.4;
       const r = this.fxSize(14); c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = css(mix(this.pc[who], BLACK, 0.35)); c.fill(); c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke(); this.text(c, Number.isNaN(n) ? '?' : String(n), x, y + 0.5, r * 1.07, '#fff');
     } else if (e.k === 'texte') {
       const [x, y] = this.at(e.t), z = this.fxSize(21) / 21; c.globalAlpha = u < 0.15 ? u / 0.15 : 1 - Math.max(0, u - 0.5) * 2; this.text(c, e.text, x + e.dx * z, y - (16 + 28 * u) * z, 21 * z, css(e.who < 0 ? WHITE : mix(this.pc[e.who], WHITE, 0.45))); c.globalAlpha = 1;

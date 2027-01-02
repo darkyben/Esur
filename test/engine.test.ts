@@ -369,6 +369,12 @@ describe('les cartes du jeu', () => {
     expect([j.territories.length, j.regions.length, links(j), sum(j)]).toEqual([142, 28, 306, 96]); expect([v(j, 'tokyo'), v(j, 'hokkaido'), v(j, 'kyoto')]).toEqual([[8, 7], [9, 5], [1, 1]]);
     expect([t.territories.length, t.regions.length, links(t), sum(t)]).toEqual([301, 73, 696, 342]); expect([v(t, 'taipei'), v(t, 'north-nantou'), v(t, 'penghu')]).toEqual([[7, 8], [4, 4], [1, 0]]);
   });
+  it('Mini World a les régions, zones, liaisons et bonus de war.app, et fait le tour de la Terre', () => {
+    const m = MAPS.miniworld, at = (id: string) => m.territories.findIndex((t) => t.id === id), v = (id: string) => { const r = m.regions.find((x) => x.id === id)!; return [r.members.length, r.value]; };
+    expect([m.territories.length, m.regions.length, links(m), m.regions.reduce((a, r) => a + r.value, 0)]).toEqual([183, 37, 400, 103]); expect([v('australie'), v('scandinavie'), v('terres-isolees')]).toEqual([[6, 4], [5, 3], [8, 0]]);
+    const [l, r] = m.wrap!, far = m.seaLinks.filter(([a, b]) => Math.abs(m.territories[a].x - m.territories[b].x) > (r - l) / 2).map((p) => p.map((t) => m.territories[t].id).sort().join(' '));
+    expect(far.sort()).toEqual(['bethel tchoukotka', 'hawai iles-salomon', 'hawai japon', 'iles-salomon samoa', 'nouvelle-zelande-du-nord tahiti']); expect(m.territories[at('bethel')].adj).toContain(at('tchoukotka'));
+  });
   it('Tremac : 160 lieux-dits, deux rives reliées par deux ponts', () => { const m = MAPS.tremac; expect([m.territories.length, m.regions.length, m.seaLinks!.length]).toEqual([160, 33, 2]); expect(m.regions.every((r) => r.value === r.members.length - 1)).toBe(true); });
   it.each(['gues', 'cloitre'])('%s : quatre bases aux mêmes distances du centre et de leurs voisines', (id) => {
     const m = MAPS[id], D = distances(m), H = m.starts![4], gap = (a: number[], b: number[]) => Math.min(...a.flatMap((x) => b.map((y) => D[x][y])));
