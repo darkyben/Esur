@@ -386,6 +386,11 @@ describe('les cartes du jeu', () => {
     for (const t of S) { const x = m.territories[t].site!; expect(x.name && x.pic).toBeTruthy(); expect(x.text.length).toBeGreaterThan(40); expect(x.kind === 'merveille' ? x.income : x.kind === 'forteresse' ? x.defense : x.sight).toBeGreaterThan(0); expect(m.territories[t].hill).toBe(false); }
     for (let seed = 1; seed < 8; seed++) { const s = createGame(4, seed, { mapId: id, creep: true }); for (const t of S) { expect(s.owner[t]).toBe(NEUTRAL); expect(s.creeps).not.toContain(t); expect(s.armies[t]).toBe(m.territories[t].site!.neutral); } }
   });
+  it('Paris : la Seine ne se passe que par les ponts de 1789', () => {
+    const m = MAPS.paris, T = m.territories, at = (id: string) => T.findIndex((t) => t.id === id), cut = new Set(m.seaLinks!.map((l) => [...l].sort().join())), seen = new Set([at('le-louvre')]), todo = [...seen];
+    while (todo.length) { const a = todo.pop()!; for (const b of T[a].adj) if (!cut.has([a, b].sort().join()) && !seen.has(b)) { seen.add(b); todo.push(b); } }
+    expect(m.seaLinks!.length).toBe(12); expect(seen.has(at('la-bastille'))).toBe(true); for (const id of ['la-sorbonne', 'les-invalides', 'notre-dame', 'lile-saint-louis']) expect(seen.has(at(id))).toBe(false);
+  });
   it('un monument sert à qui le tient : renforts, défense, vue', () => {
     const s = createGame(2, 1, { mapId: 'france', mode: 'conquete' }), T = MAPS.france.territories, at = (id: string) => T.findIndex((t) => t.id === id), before = incomeOf(s, 0);
     const mont = at('mont-saint-michel'), fort = at('carcassonne'), phare = at('quimper'), D = distances(MAPS.france);
