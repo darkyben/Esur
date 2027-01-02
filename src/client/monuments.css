@@ -1,0 +1,13 @@
+/* Monuments : fiches et listes */
+.site-pic { flex: none; display: block; object-fit: contain; }
+.site-btn { flex: none; display: grid; place-items: center; padding: 3px; border-radius: 6px; background: #7f9d62; border: 1px solid var(--accent); } .site-btn:hover { background: #93b374; }
+.site-card { display: flex; gap: 14px; align-items: flex-start; text-align: left; } .site-card .site-pic { background: #7f9d62; border-radius: 8px; padding: 6px; box-sizing: border-box; } .site-card p + p { margin-top: 8px; }
+.site-card .site-kind { font-size: .9em; opacity: .8; }
+.site-list .zrow .site-pic { background: #7f9d62; border-radius: 4px; padding: 2px; box-sizing: border-box; } .site-list .zrow small { display: block; }
+.site-list .zrow { padding: 4px 10px 4px 6px; }
+.site-news { display: grid; gap: 18px; }
+@media (max-width: 420px) { .site-card .site-pic { width: 84px; height: 84px; } }
+/* Page « Voir les cartes » : toutes les cartes sur une ligne qui défile, la catégorie dans le fil */
+.explore .maps { display: flex; gap: 5px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; } .explore .maps .pick { flex: 0 0 84px; } .explore .maps-head { flex: 0 0 auto; align-self: center; display: block; width: min-content; margin: 0 4px 0 10px; line-height: 1.1; } .explore .maps-head small { display: none; }
+@media (max-width: 999px) { .explore-info:has(.site-card) { max-height: 24dvh; } .explore-side:has(.site-card) { height: 42dvh; } }
+.explore-head > * { min-width: 0; } .explore-head { grid-template-columns: minmax(0, 1fr); } @media (min-width: 1000px) { .explore-head { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }

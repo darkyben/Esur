@@ -1,6 +1,6 @@
 // Mémoire de l'IA : ce qu'elle a vu les tours précédents, et ce qu'elle en déduit. Elle ne lit que des `View`.
 import { log } from './calc';
-import { CREEP_ARMIES, CREEP_SHARE, FACTIONS, MAPS, NEUTRAL, UNKNOWN, attackRate, distances, fight, resolveTurn, sanitize, viewFor, wildDefenseRate, type GameState, type Orders, type View } from '../engine/engine';
+import { CREEP_ARMIES, CREEP_SHARE, FACTIONS, MAPS, NEUTRAL, UNKNOWN, attackRate, distances, fight, resolveTurn, sanitize, viewFor, walled, wildDefenseRate, type GameState, type Orders, type View } from '../engine/engine';
 import { botOrders, type Genome } from './bot';
 
 export interface Memory { turn: number; owner: number[]; armies: number[]; /** Tour de la dernière observation ; 0 = jamais. */ seen: number[]; /** Intention du dernier plan retenu. */ plan?: number[];
@@ -17,7 +17,7 @@ export function wary(m: Memory, v: View): View {
   const cfg = v.settings, f = v.players[v.me].faction; if (!cfg.factions || cfg.fog !== 'normal') return v;
   if (m.turn === v.turn - 1) for (const o of m.orders?.moves ?? []) {
     if (m.owner[o.to] !== NEUTRAL || v.owner[o.to] !== NEUTRAL || v.owner[o.from] !== v.me) continue;
-    if (fight(o.n, m.armies[o.to], attackRate(cfg, f, NEUTRAL), wildDefenseRate(cfg, f), cfg.guard).captured) (m.odd ??= {})[o.to] = { n: Math.max(m.armies[o.to], o.n) + 2, until: v.turn + 5 };
+    if (fight(o.n, m.armies[o.to], attackRate(cfg, f, NEUTRAL), walled(MAPS[cfg.mapId], o.to, wildDefenseRate(cfg, f)), cfg.guard).captured) (m.odd ??= {})[o.to] = { n: Math.max(m.armies[o.to], o.n) + 2, until: v.turn + 5 };
   }
   if (!m.odd) return v;
   return { ...v, armies: v.armies.map((a, t) => { const x = m.odd![t]; return x && x.until > v.turn && v.owner[t] === NEUTRAL && a !== null ? Math.max(a, x.n) : a; }) };

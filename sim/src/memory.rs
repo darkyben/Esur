@@ -24,7 +24,7 @@ pub fn wary(c: &Ctx, m: &mut Memory, v: &View) -> Option<View> {
     if m.turn == v.turn - 1 { if let Some(orders) = &m.orders { for o in &orders.moves {
         let (from, to) = (o.from as usize, o.to as usize);
         if m.owner[to] != NEUTRAL || v.owner[to] != NEUTRAL || v.owner[from] != v.me as i8 { continue }
-        if fight(o.n as f64, m.armies[to] as f64, attack_rate(cfg, f, NEUTRAL, None, false), wild_defense_rate(cfg, f), cfg.guard).captured {
+        if fight(o.n as f64, m.armies[to] as f64, attack_rate(cfg, f, NEUTRAL, None, false), c.map.walled(to, wild_defense_rate(cfg, f)), cfg.guard).captured {
             m.odd.get_or_insert_with(BTreeMap::new).insert(to, (m.armies[to].max(o.n) + 2, v.turn + 5));
         }
     } } }
