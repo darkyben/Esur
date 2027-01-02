@@ -15,6 +15,7 @@ const LOAD: Record<string, () => Promise<unknown>> = {
   miniworld: async () => { MAPS.miniworld = (await import('../engine/maps/miniworld')).miniworld; },
   kelt: async () => { MAPS.kelt = (await import('../engine/maps/kelt')).kelt; },
   france: async () => { MAPS.france = (await import('../engine/maps/france')).france; },
+  paris: async () => { MAPS.paris = (await import('../engine/maps/paris')).paris; },
 };
 /** Attend que cette carte soit dans MAPS. */
 export async function needMap(id: string): Promise<void> {

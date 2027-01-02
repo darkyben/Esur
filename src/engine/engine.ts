@@ -5,9 +5,9 @@ export * from './types';
 /** Dans la page du jeu, une carte n'y est qu'après `needMap` (src/client/cartes.ts). */
 export const MAPS: Record<string, MapDef> = ALL;
 /** Cartes proposées à la création. La première Bretagne reste dans MAPS pour relire les anciennes parties. */
-export const OFFERED = ['bretagne2', 'japon', 'taiwan', 'tremac', 'gues', 'cloitre', 'miniworld', 'kelt', 'france'];
+export const OFFERED = ['bretagne2', 'japon', 'taiwan', 'tremac', 'gues', 'cloitre', 'miniworld', 'kelt', 'france', 'paris'];
 /** Parmi elles, les cartes à monuments, rangées à part sous le nom « Simon's map ». */
-export const SIMON = ['france'];
+export const SIMON = ['france', 'paris'];
 export const isMap = (id: unknown): id is string => typeof id === 'string' && OFFERED.includes(id);
 export const GAME_MODES: GameMode[] = ['conquete', 'collines', 'mission'];
 export const isMode = (m: unknown): m is GameMode => GAME_MODES.includes(m as GameMode);
